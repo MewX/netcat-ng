@@ -100,6 +100,20 @@ export const ja: TranslationDict = {
   'presets.howto.s3': 'Hosts → Presets から「インポート」または現在の設定を「エクスポート」。',
   'presets.downloadDemo': '中立デモパックをダウンロード (.ncng.json)',
 
+  'presets.catalog.title': 'すぐ使えるプリセットカタログ',
+  'presets.catalog.subtitle': '更新可能な HTTPS URL のコピー、JSON のコピー、.ncng.json のダウンロード、ビルダーでのカスタマイズに対応。Google Play 版・GitHub FOSS 版のどちらでもそのままインポートできます。',
+  'presets.catalog.importHint': 'ヒント：「URL をコピー」または「JSON をコピー」→ Netcat NG → ホスト → プリセット → インポート → クリップボードから貼り付け。インポート前に必要なリポジトリだけ選択できます。',
+  'presets.catalog.copyUrl': 'URL をコピー',
+  'presets.catalog.urlCopied': 'URL をコピー済！',
+  'presets.catalog.copyJson': 'JSON をコピー',
+  'presets.catalog.download': 'ダウンロード',
+  'presets.catalog.customize': 'ビルダーで編集',
+  'presets.catalog.loaded': '読み込み完了！',
+  'presets.catalog.badgePs5': 'PS5 · コミュニティ',
+  'presets.catalog.badgePs4': 'PS4 · コミュニティ',
+  'presets.catalog.badgeEmbedded': '組み込み · デモ',
+  'builder.flows': 'クイックフロー',
+
   'builder.title': '対話型ビルダー & スキーマ検証ツール',
   'builder.subtitle':
     'フォームからパックを作成するか、右側の JSON エディタに既存の .ncng.json を貼り付けて Schema v1 をリアルタイム検証できます。',

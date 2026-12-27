@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "packName": "PS4 ELF & BinLoader Pack (ps4upload Catalog)",
+  "description": "Complete PS4 ELF & BinLoader catalog synced from phantomptr/ps4upload & ps5drive (nexHEN, GoldHEN, ps4upload, ps4drive, elfldr, ftpsrv-ps4, klogsrv-ps4, nanoDNS-ps4, np-fake-signin-ps4).",
+  "enableModules": [
+    "stream"
+  ],
+  "endpoints": [
+    {
+      "id": "foss-ps4-9021",
+      "name": "PS4 ELF Loader",
+      "host": "192.168.1.51",
+      "port": 9021,
+      "bindToWifiLan": true,
+      "halfCloseOnEof": true,
+      "readReplyTimeoutMs": 1500,
+      "waitForPortTimeoutSec": 20
+    },
+    {
+      "id": "foss-ps4-9090",
+      "name": "PS4 BinLoader",
+      "host": "192.168.1.51",
+      "port": 9090,
+      "bindToWifiLan": true,
+      "halfCloseOnEof": true,
+      "readReplyTimeoutMs": 1000,
+      "waitForPortTimeoutSec": 20
+    }
+  ],
+  "remoteSources": [
+    {
+      "id": "ps4-ps4upload",
+      "name": "ps4upload (phantomptr)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "phantomptr/ps4upload",
+      "assetPattern": "ps4upload-*.elf"
+    },
+    {
+      "id": "ps4-ps4drive",
+      "name": "PS4Drive (phantomptr)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "phantomptr/ps5drive",
+      "assetPattern": "ps4drive.elf"
+    },
+    {
+      "id": "ps4-nexhen",
+      "name": "nexHEN (PS4)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "ItsJokerZz/nexHEN",
+      "assetPattern": "*nexhen-ps4*.elf"
+    },
+    {
+      "id": "ps4-goldhen",
+      "name": "GoldHEN",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 BIN",
+      "repo": "GoldHEN/GoldHEN",
+      "assetPattern": "*"
+    },
+    {
+      "id": "ps4-elfldr",
+      "name": "elfldr (PS4)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "ps4-payload-dev/elfldr",
+      "assetPattern": "*elfldr*.elf"
+    },
+    {
+      "id": "ps4-ftpsrv",
+      "name": "ftpsrv (PS4)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "ps5-payload-dev/ftpsrv",
+      "assetPattern": "*ftpsrv-ps4*.elf"
+    },
+    {
+      "id": "ps4-klogsrv",
+      "name": "klogsrv (PS4)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "ps5-payload-dev/klogsrv",
+      "assetPattern": "*klogsrv-ps4*.elf"
+    },
+    {
+      "id": "ps4-nanodns",
+      "name": "nanoDNS (PS4)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "drakmor/nanoDNS",
+      "assetPattern": "*nanodns-ps4*.elf"
+    },
+    {
+      "id": "ps4-np-fake-signin",
+      "name": "NP Fake Sign-in (PS4)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS4 ELF",
+      "repo": "https://git.etawen.dev/earthonion/np-fake-signin",
+      "assetPattern": "*np-fake-signin-ps4*.elf"
+    }
+  ]
+}

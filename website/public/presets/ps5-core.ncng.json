@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "packName": "PS5 Core ELF Pack (ps5upload Catalog)",
+  "description": "Essential PS5 ELF loader repos synced from phantomptr/ps5upload (kstuff-ng, ShadowMount+, elfldr, kstuff-lite variants, etaHEN, nexHEN, OnionHEN, ps5drive, ftpsrv, websrv, klogsrv, nanoDNS).",
+  "enableModules": [
+    "stream"
+  ],
+  "endpoints": [
+    {
+      "id": "foss-ps5-9021",
+      "name": "PS5 ELF Loader",
+      "host": "192.168.1.50",
+      "port": 9021,
+      "bindToWifiLan": true,
+      "halfCloseOnEof": true,
+      "readReplyTimeoutMs": 1500,
+      "waitForPortTimeoutSec": 30
+    }
+  ],
+  "remoteSources": [
+    {
+      "id": "ps5-kstuff-ng",
+      "name": "kstuff-ng (EchoStretch)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "EchoStretch/kstuff-ng",
+      "assetPattern": "*kstuff*.elf"
+    },
+    {
+      "id": "ps5-shadowmountplus",
+      "name": "ShadowMount+",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "drakmor/shadowMountPlus",
+      "assetPattern": "*shadowmountplus*.elf"
+    },
+    {
+      "id": "ps5-elfldr",
+      "name": "elfldr",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "ps5-payload-dev/elfldr",
+      "assetPattern": "*elfldr-ps5*.elf"
+    },
+    {
+      "id": "ps5-kstuff-echostretch",
+      "name": "kstuff-lite (EchoStretch)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "EchoStretch/kstuff-lite",
+      "assetPattern": "*kstuff*.elf"
+    },
+    {
+      "id": "ps5-kstuff-drakmor",
+      "name": "kstuff-lite (drakmor)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "drakmor/kstuff-lite",
+      "assetPattern": "*kstuff*.elf"
+    },
+    {
+      "id": "ps5-etahen",
+      "name": "etaHEN",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "etaHEN/etaHEN",
+      "assetPattern": "*etaHEN*"
+    },
+    {
+      "id": "ps5-nexhen",
+      "name": "nexHEN (PS5)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "ItsJokerZz/nexHEN",
+      "assetPattern": "*nexHEN-PS5*.elf"
+    },
+    {
+      "id": "ps5-onionhen",
+      "name": "OnionHEN",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "aydencharles/onionHEN",
+      "assetPattern": "*OnionHEN*.elf"
+    },
+    {
+      "id": "ps5-ps5drive",
+      "name": "PS5Drive (phantomptr)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "phantomptr/ps5drive",
+      "assetPattern": "ps5drive.elf"
+    },
+    {
+      "id": "ps5-ftpsrv",
+      "name": "ftpsrv (PS5)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "ps5-payload-dev/ftpsrv",
+      "assetPattern": "*ftpsrv*ps5*.elf"
+    },
+    {
+      "id": "ps5-websrv",
+      "name": "websrv",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "ps5-payload-dev/websrv",
+      "assetPattern": "*websrv*.elf"
+    },
+    {
+      "id": "ps5-klogsrv",
+      "name": "klogsrv (PS5)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "ps5-payload-dev/klogsrv",
+      "assetPattern": "*klogsrv*ps5*.elf"
+    },
+    {
+      "id": "ps5-nanodns",
+      "name": "nanoDNS (PS5)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "drakmor/nanoDNS",
+      "assetPattern": "nanodns.elf"
+    }
+  ],
+  "flows": [
+    {
+      "id": "foss-ps5-boot-flow",
+      "name": "Connect → kstuff-ng → ShadowMount+",
+      "description": "Connects to your active target (waits up to 30s), sends kstuff-ng, pauses 3s, then sends ShadowMount+.",
+      "steps": [
+        {
+          "type": "WAIT_FOR_PORT",
+          "timeoutSec": 30
+        },
+        {
+          "type": "SEND_SOURCE",
+          "sourceId": "ps5-kstuff-ng"
+        },
+        {
+          "type": "DELAY_MS",
+          "durationMs": 3000
+        },
+        {
+          "type": "SEND_SOURCE",
+          "sourceId": "ps5-shadowmountplus"
+        }
+      ]
+    }
+  ]
+}

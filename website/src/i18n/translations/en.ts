@@ -104,6 +104,20 @@ export const en = {
   'presets.howto.s3': 'Hosts → Presets: tap "Import" to load a pack, or "Export" to share your current setup.',
   'presets.downloadDemo': 'Download Neutral Demo (.ncng.json)',
 
+  'presets.catalog.title': 'Ready-to-Import Preset Catalog',
+  'presets.catalog.subtitle': 'Copy a subscribable HTTPS URL, copy raw JSON, download .ncng.json, or load any pack into the Builder below to cherry-pick repositories — works identically on both Google Play and GitHub FOSS editions.',
+  'presets.catalog.importHint': 'Quick tip: Tap "Copy URL" (enables 1-tap Refresh) or "Copy JSON" → open Netcat NG → Hosts → Presets → Import → Paste from Clipboard. You can cherry-pick individual repos before importing.',
+  'presets.catalog.copyUrl': 'Copy URL',
+  'presets.catalog.urlCopied': 'URL Copied!',
+  'presets.catalog.copyJson': 'Copy JSON',
+  'presets.catalog.download': 'Download',
+  'presets.catalog.customize': 'Customize in Builder',
+  'presets.catalog.loaded': 'Loaded!',
+  'presets.catalog.badgePs5': 'PS5 · Community Catalog',
+  'presets.catalog.badgePs4': 'PS4 · Community Catalog',
+  'presets.catalog.badgeEmbedded': 'Embedded · Neutral Showcase',
+  'builder.flows': 'Quick Flows',
+
   'builder.title': 'Interactive Builder & Live Schema Validator',
   'builder.subtitle':
     'Use the form to compose a pack or paste any .ncng.json into the JSON editor on the right to validate it against Netcat NG Schema v1.',

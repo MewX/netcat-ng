@@ -100,6 +100,20 @@ export const fr: TranslationDict = {
   'presets.howto.s3': 'Hosts → Presets : touchez « Importer » ou « Exporter » pour partager votre configuration.',
   'presets.downloadDemo': 'Télécharger la Démo Neutre (.ncng.json)',
 
+  'presets.catalog.title': 'Catalogue de préréglages prêts à importer',
+  'presets.catalog.subtitle': 'Copiez une URL HTTPS actualisable, copiez le JSON, téléchargez .ncng.json ou chargez un pack dans l\'éditeur pour sélectionner vos dépôts — identique sur Google Play et GitHub FOSS.',
+  'presets.catalog.importHint': 'Astuce : touchez « Copier l\'URL » (permet l\'actualisation en 1 geste) ou « Copier le JSON » → Netcat NG → Hôtes → Préréglages → Importer → Coller du presse-papiers. Vous pourrez cocher uniquement les dépôts souhaités.',
+  'presets.catalog.copyUrl': 'Copier l\'URL',
+  'presets.catalog.urlCopied': 'URL copiée !',
+  'presets.catalog.copyJson': 'Copier le JSON',
+  'presets.catalog.download': 'Télécharger',
+  'presets.catalog.customize': 'Personnaliser',
+  'presets.catalog.loaded': 'Chargé !',
+  'presets.catalog.badgePs5': 'PS5 · Catalogue communautaire',
+  'presets.catalog.badgePs4': 'PS4 · Catalogue communautaire',
+  'presets.catalog.badgeEmbedded': 'Embarqué · Démo neutre',
+  'builder.flows': 'Flux rapides',
+
   'builder.title': 'Constructeur Interactif & Validateur en Direct',
   'builder.subtitle':
     'Composez un pack à gauche ou collez n’importe quel .ncng.json dans l’éditeur de droite pour le valider selon le Schéma v1.',

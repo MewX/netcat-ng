@@ -100,6 +100,20 @@ export const zhCN: TranslationDict = {
   'presets.howto.s3': 'Hosts → Presets：点击「导入」载入配置，或点击「导出」分享你当前的主机与源配置。',
   'presets.downloadDemo': '下载中立示例预设包 (.ncng.json)',
 
+  'presets.catalog.title': '开箱即用预设目录',
+  'presets.catalog.subtitle': '一键复制可刷新 HTTPS 订阅链接、复制完整 JSON、下载 .ncng.json，或直接载入下方构造器自行删减仓库 —— Google Play 版与 GitHub FOSS 版均可通用导入。',
+  'presets.catalog.importHint': '快捷提示：点击「复制链接」（支持后续一键刷新）或「复制 JSON」→ 打开 Netcat NG → 主机 → 预设 → 导入 → 从剪贴板粘贴，导入前支持按需勾选单个仓库（例如只选 kstuff-ng + ShadowMount+）。',
+  'presets.catalog.copyUrl': '复制链接',
+  'presets.catalog.urlCopied': '链接已复制！',
+  'presets.catalog.copyJson': '复制 JSON',
+  'presets.catalog.download': '下载',
+  'presets.catalog.customize': '载入构造器自定义',
+  'presets.catalog.loaded': '已载入！',
+  'presets.catalog.badgePs5': 'PS5 · 社区预设目录',
+  'presets.catalog.badgePs4': 'PS4 · 社区预设目录',
+  'presets.catalog.badgeEmbedded': '嵌入式 · 中性示例',
+  'builder.flows': '快捷流程 (Flows)',
+
   'builder.title': '交互式生成器与实时 Schema 校验器',
   'builder.subtitle':
     '通过左侧表单快速组装预设包，或直接将任意 .ncng.json 粘贴到右侧编辑器实时按 Schema v1 校验。',

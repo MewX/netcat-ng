@@ -1168,6 +1168,83 @@ table.spec-table {
 }
 
 /* ==========================================================================
+   Preset Catalog Cards
+   ========================================================================== */
+.preset-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 860px) {
+  .preset-catalog-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.preset-pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+
+.preset-pack-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-pack-meta {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--nc-ink-subtle);
+}
+
+.preset-repo-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset-repo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--nc-radius-pill);
+  background: var(--nc-surface-container);
+  border: 1px solid var(--nc-border);
+  font-family: var(--nc-font-mono);
+  font-size: 0.74rem;
+  color: var(--nc-ink-muted);
+}
+
+.preset-url-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--nc-surface-container);
+  border: 1px solid var(--nc-border);
+  font-family: var(--nc-font-mono);
+  font-size: 0.76rem;
+  color: var(--nc-primary);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.preset-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* ==========================================================================
    Footer
    ========================================================================== */
 .site-footer {

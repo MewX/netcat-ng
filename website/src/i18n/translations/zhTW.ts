@@ -100,6 +100,20 @@ export const zhTW: TranslationDict = {
   'presets.howto.s3': 'Hosts → Presets：點擊「匯入」載入設定，或點擊「匯出」分享目前配置。',
   'presets.downloadDemo': '下載中立範例預設包 (.ncng.json)',
 
+  'presets.catalog.title': '開箱即用預設目錄',
+  'presets.catalog.subtitle': '一鍵複製可重新整理的 HTTPS 連結、複製完整 JSON、下載 .ncng.json，或載入下方建構器自行刪減儲存庫 —— Google Play 版與 GitHub FOSS 版皆可直接匯入。',
+  'presets.catalog.importHint': '快速提示：點擊「複製連結」（支援後續一鍵更新）或「複製 JSON」→ 開啟 Netcat NG → 主機 → 預設 → 匯入 → 從剪貼簿貼上，匯入前可自由勾選個別項目。',
+  'presets.catalog.copyUrl': '複製連結',
+  'presets.catalog.urlCopied': '連結已複製！',
+  'presets.catalog.copyJson': '複製 JSON',
+  'presets.catalog.download': '下載',
+  'presets.catalog.customize': '載入建構器自訂',
+  'presets.catalog.loaded': '已載入！',
+  'presets.catalog.badgePs5': 'PS5 · 社群預設目錄',
+  'presets.catalog.badgePs4': 'PS4 · 社群預設目錄',
+  'presets.catalog.badgeEmbedded': '嵌入式 · 中性範例',
+  'builder.flows': '快捷流程 (Flows)',
+
   'builder.title': '互動式產生器與即時 Schema 驗證器',
   'builder.subtitle':
     '使用左側表單快速建立預設包，或直接將 .ncng.json 貼入右側編輯器即時依據 Schema v1 驗證。',

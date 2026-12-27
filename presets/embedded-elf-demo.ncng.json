@@ -2,7 +2,11 @@
   "schemaVersion": 1,
   "packName": "Embedded Lab ELF Showcase",
   "description": "100% neutral open-source embedded hardware ELF firmware repositories (Raspberry Pi Debug Probe, Black Magic Probe, RP2350/RP2040 Bootrom) for demonstrating GitHub Release ELF streaming.",
-  "enableModules": ["stream", "listen", "terminal"],
+  "enableModules": [
+    "stream",
+    "listen",
+    "terminal"
+  ],
   "endpoints": [
     {
       "id": "demo-lan-receiver",
@@ -55,8 +59,16 @@
       "name": "Wait Port -> Send Debug Probe ELF",
       "description": "Polls target port for up to 30s, then streams debugprobe.elf over Raw TCP.",
       "steps": [
-        { "type": "WAIT_FOR_PORT", "endpointId": "demo-lan-receiver", "timeoutSec": 30 },
-        { "type": "SEND_SOURCE", "endpointId": "demo-lan-receiver", "sourceId": "demo-rpi-debugprobe" }
+        {
+          "type": "WAIT_FOR_PORT",
+          "endpointId": "demo-lan-receiver",
+          "timeoutSec": 30
+        },
+        {
+          "type": "SEND_SOURCE",
+          "endpointId": "demo-lan-receiver",
+          "sourceId": "demo-rpi-debugprobe"
+        }
       ]
     }
   ],

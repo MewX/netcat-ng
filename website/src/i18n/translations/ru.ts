@@ -100,6 +100,20 @@ export const ru: TranslationDict = {
   'presets.howto.s3': 'Hosts → Presets: «Импорт» для загрузки или «Экспорт» для сохранения вашей конфигурации.',
   'presets.downloadDemo': 'Скачать нейтральное демо (.ncng.json)',
 
+  'presets.catalog.title': 'Готовый каталог пресетов',
+  'presets.catalog.subtitle': 'Скопируйте обновляемый HTTPS URL, скопируйте JSON, скачайте .ncng.json или загрузите пакет в конструктор для выборочного импорта — работает одинаково в версиях Google Play и GitHub FOSS.',
+  'presets.catalog.importHint': 'Совет: нажмите «Копировать URL» (поддерживает обновление в 1 касание) или «Копировать JSON» → Netcat NG → Узлы → Пресеты → Импорт → Вставить из буфера. Перед импортом можно выбрать нужные репозитории.',
+  'presets.catalog.copyUrl': 'Копировать URL',
+  'presets.catalog.urlCopied': 'URL скопирован!',
+  'presets.catalog.copyJson': 'Копировать JSON',
+  'presets.catalog.download': 'Скачать',
+  'presets.catalog.customize': 'Открыть в конструкторе',
+  'presets.catalog.loaded': 'Загружено!',
+  'presets.catalog.badgePs5': 'PS5 · Каталог сообщества',
+  'presets.catalog.badgePs4': 'PS4 · Каталог сообщества',
+  'presets.catalog.badgeEmbedded': 'Embedded · Нейтральное демо',
+  'builder.flows': 'Быстрые потоки',
+
   'builder.title': 'Интерактивный конструктор и валидатор схемы',
   'builder.subtitle':
     'Соберите пакет через форму или вставьте любой .ncng.json в редактор справа для мгновенной проверки по Schema v1.',

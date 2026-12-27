@@ -100,6 +100,20 @@ export const es: TranslationDict = {
   'presets.howto.s3': 'Hosts → Presets: toca "Importar" o "Exportar" para compartir tu configuración.',
   'presets.downloadDemo': 'Descargar Demo Neutral (.ncng.json)',
 
+  'presets.catalog.title': 'Catálogo de Presets listos para importar',
+  'presets.catalog.subtitle': 'Copia una URL HTTPS actualizable, copia el JSON, descarga .ncng.json o carga cualquier paquete en el constructor para elegir repositorios — funciona igual en Google Play y GitHub FOSS.',
+  'presets.catalog.importHint': 'Consejo: Pulsa «Copiar URL» (permite actualizar con 1 toque) o «Copiar JSON» → abre Netcat NG → Hosts → Presets → Importar → Pegar del portapapeles. Puedes elegir solo los repos que necesites.',
+  'presets.catalog.copyUrl': 'Copiar URL',
+  'presets.catalog.urlCopied': '¡URL copiada!',
+  'presets.catalog.copyJson': 'Copiar JSON',
+  'presets.catalog.download': 'Descargar',
+  'presets.catalog.customize': 'Personalizar en el constructor',
+  'presets.catalog.loaded': '¡Cargado!',
+  'presets.catalog.badgePs5': 'PS5 · Catálogo comunitario',
+  'presets.catalog.badgePs4': 'PS4 · Catálogo comunitario',
+  'presets.catalog.badgeEmbedded': 'Embebido · Demo neutral',
+  'builder.flows': 'Flujos rápidos',
+
   'builder.title': 'Constructor Interactivo y Validador en Vivo',
   'builder.subtitle':
     'Usa el formulario para crear un paquete o pega cualquier .ncng.json en el editor de la derecha para validar contra el Esquema v1.',

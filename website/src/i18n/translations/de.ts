@@ -100,6 +100,20 @@ export const de: TranslationDict = {
   'presets.howto.s3': 'Hosts → Presets: „Importieren“ zum Laden oder „Exportieren“ zum Teilen deiner Konfiguration.',
   'presets.downloadDemo': 'Neutrale Demo laden (.ncng.json)',
 
+  'presets.catalog.title': 'Sofort importierbarer Preset-Katalog',
+  'presets.catalog.subtitle': 'Kopiere eine aktualisierbare HTTPS-URL, kopiere das JSON, lade .ncng.json herunter oder öffne ein Paket im Builder zur Einzelauswahl — funktioniert in der Google-Play- und GitHub-FOSS-Edition gleichermaßen.',
+  'presets.catalog.importHint': 'Tipp: „URL kopieren“ (ermöglicht 1-Tap-Refresh) oder „JSON kopieren“ → Netcat NG → Hosts → Presets → Importieren → Aus Zwischenablage einfügen. Vor dem Import lassen sich einzelne Repos auswählen.',
+  'presets.catalog.copyUrl': 'URL kopieren',
+  'presets.catalog.urlCopied': 'URL kopiert!',
+  'presets.catalog.copyJson': 'JSON kopieren',
+  'presets.catalog.download': 'Herunterladen',
+  'presets.catalog.customize': 'Im Builder anpassen',
+  'presets.catalog.loaded': 'Geladen!',
+  'presets.catalog.badgePs5': 'PS5 · Community-Katalog',
+  'presets.catalog.badgePs4': 'PS4 · Community-Katalog',
+  'presets.catalog.badgeEmbedded': 'Embedded · Neutrales Demo',
+  'builder.flows': 'Quick-Flows',
+
   'builder.title': 'Interaktiver Builder & Live-Validator',
   'builder.subtitle':
     'Stelle links ein Paket zusammen oder füge rechts beliebiges .ncng.json ein, um es live gegen Schema v1 zu prüfen.',

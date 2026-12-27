@@ -158,6 +158,9 @@ jobs:
           cache: 'npm'
           cache-dependency-path: website/package-lock.json
 
+      - name: Verify preset packs are synced with FOSS catalog
+        run: python3 scripts/sync_preset_packs.py --check
+
       - name: Install dependencies & build static site
         working-directory: website
         run: |
@@ -170,6 +173,9 @@ jobs:
           test -s website/dist/presets/index.html
           test -s website/dist/privacy/index.html
           test -s website/dist/presets/embedded-elf-demo.ncng.json
+          test -s website/dist/presets/ps5-core.ncng.json
+          test -s website/dist/presets/ps5-extended.ncng.json
+          test -s website/dist/presets/ps4-community.ncng.json
           test -s website/dist/images/screenshots/stream-wavy-transfer.png
           test -s website/dist/images/screenshots/terminal-dual-dark.png
           echo "[PASS] Website routes and assets verified."

@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "packName": "PS5 Extended Utilities Pack (ps5upload Catalog)",
+  "description": "Full extended PS5 utility ELF catalog from phantomptr/ps5upload (shsrv, ps5-mvfg, dumper, Itemzflow, CheatRunner, Autoloader, Payload Manager, BackPork, Hush, Remote Play Unlock, ps5debug-NG, plus Forgejo-hosted tools).",
+  "enableModules": [
+    "stream"
+  ],
+  "remoteSources": [
+    {
+      "id": "ps5-mvfg",
+      "name": "ps5-mvfg",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "Swordpdf/ps5-mvfg",
+      "assetPattern": "*auto-mvfg120*.elf"
+    },
+    {
+      "id": "ps5-app-dumper",
+      "name": "ps5-app-dumper",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "EchoStretch/ps5-app-dumper",
+      "assetPattern": "*dumper*.elf"
+    },
+    {
+      "id": "ps5-itemzflow",
+      "name": "Itemzflow",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "LightningMods/Itemzflow",
+      "assetPattern": "*itemzflow*"
+    },
+    {
+      "id": "ps5-cheatrunner",
+      "name": "CheatRunner",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "notmaj0r/CheatRunner",
+      "assetPattern": "*.elf"
+    },
+    {
+      "id": "ps5-shsrv",
+      "name": "shsrv (Telnet + ELF Launcher)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "ps5-payload-dev/shsrv",
+      "assetPattern": "*shsrv*.elf"
+    },
+    {
+      "id": "ps5-webkit-autoloader",
+      "name": "WebKit Autoloader",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "itsPLK/ps5-webkit-autoloader",
+      "assetPattern": "*webkit-autoloader-installer*.elf"
+    },
+    {
+      "id": "ps5-payload-manager",
+      "name": "Payload Manager (itsPLK)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "itsPLK/ps5-payload-manager",
+      "assetPattern": "*pldmgr*.elf"
+    },
+    {
+      "id": "ps5-backpork",
+      "name": "BackPork",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "BestPig/BackPork",
+      "assetPattern": "*ps5-backpork*.elf"
+    },
+    {
+      "id": "ps5-hush",
+      "name": "Hush",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "disco-trooper/hush",
+      "assetPattern": "*hush*.elf"
+    },
+    {
+      "id": "ps5-remoteplay-unlock",
+      "name": "Remote Play Unlock",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "earthonion/remoteplay_unlock",
+      "assetPattern": "*remoteplay_unlock*.elf"
+    },
+    {
+      "id": "ps5-debug-ng",
+      "name": "ps5debug-NG",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "Pharaoh2k/ps5debug-NG",
+      "assetPattern": "*ps5debug-ng*.elf"
+    },
+    {
+      "id": "ps5-lz4-compression",
+      "name": "LZ4 Compression (Forgejo)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "https://theghostonline.dev/theghostonline/PS5-LZ4-Compression",
+      "assetPattern": "*lz4-compression*.elf"
+    },
+    {
+      "id": "ps5-np-fake-signin",
+      "name": "NP Fake Sign-in (PS5)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "https://git.etawen.dev/earthonion/np-fake-signin",
+      "assetPattern": "*np-fake-signin-ps5*.elf"
+    },
+    {
+      "id": "ps5-garlic-worker",
+      "name": "Garlic Worker (PS5)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "https://git.etawen.dev/earthonion/garlic-worker",
+      "assetPattern": "*garlic-worker-ps5*.elf"
+    },
+    {
+      "id": "ps5-garlic-savemgr",
+      "name": "Garlic SaveMgr",
+      "kind": "GITHUB_RELEASE",
+      "tag": "PS5 ELF",
+      "repo": "https://git.etawen.dev/earthonion/garlic-savemgr",
+      "assetPattern": "*garlic-savemgr*.elf"
+    }
+  ]
+}

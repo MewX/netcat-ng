@@ -1,11 +1,88 @@
 ---
+import fs from 'node:fs';
+import path from 'node:path';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { t } from '../i18n';
+import { t, type TranslationKey } from '../i18n';
+
+interface CatalogMeta {
+  slug: string;
+  fileName: string;
+  badgeKey: TranslationKey;
+  badgeClass: string;
+  rawJson: string;
+  packName: string;
+  description: string;
+  endpointsCount: number;
+  sourcesCount: number;
+  flowsCount: number;
+  macrosCount: number;
+  sourceNames: string[];
+  publicUrl: string;
+}
+
+const CATALOG_SPECS: Array<{
+  slug: string;
+  fileName: string;
+  badgeKey: TranslationKey;
+  badgeClass: string;
+}> = [
+  {
+    slug: 'ps5-core',
+    fileName: 'ps5-core.ncng.json',
+    badgeKey: 'presets.catalog.badgePs5',
+    badgeClass: 'pill-primary',
+  },
+  {
+    slug: 'ps5-extended',
+    fileName: 'ps5-extended.ncng.json',
+    badgeKey: 'presets.catalog.badgePs5',
+    badgeClass: 'pill-primary',
+  },
+  {
+    slug: 'ps4-community',
+    fileName: 'ps4-community.ncng.json',
+    badgeKey: 'presets.catalog.badgePs4',
+    badgeClass: 'pill-primary',
+  },
+  {
+    slug: 'embedded-elf-demo',
+    fileName: 'embedded-elf-demo.ncng.json',
+    badgeKey: 'presets.catalog.badgeEmbedded',
+    badgeClass: 'pill-mint',
+  },
+];
+
+const presetsDir = path.resolve(process.cwd(), 'public/presets');
+const catalogPacks: CatalogMeta[] = CATALOG_SPECS.map((spec) => {
+  const rawJson = fs.readFileSync(path.join(presetsDir, spec.fileName), 'utf-8').trim();
+  const parsed = JSON.parse(rawJson);
+  const sources = Array.isArray(parsed.remoteSources) ? parsed.remoteSources : [];
+  return {
+    slug: spec.slug,
+    fileName: spec.fileName,
+    badgeKey: spec.badgeKey,
+    badgeClass: spec.badgeClass,
+    rawJson,
+    packName: parsed.packName ?? spec.slug,
+    description: parsed.description ?? '',
+    endpointsCount: Array.isArray(parsed.endpoints) ? parsed.endpoints.length : 0,
+    sourcesCount: sources.length,
+    flowsCount: Array.isArray(parsed.flows) ? parsed.flows.length : 0,
+    macrosCount: Array.isArray(parsed.macros) ? parsed.macros.length : 0,
+    sourceNames: sources.map((s: { name?: string }) => s.name ?? '').filter(Boolean),
+    publicUrl: `https://nc.mewx.org/presets/${spec.fileName}`,
+  };
+});
+
+const catalogJsonMap: Record<string, string> = {};
+for (const p of catalogPacks) {
+  catalogJsonMap[p.slug] = p.rawJson;
+}
 ---
 
 <BaseLayout
   title="Preset Packs (.ncng.json) — Netcat NG"
-  description="Schema v1 documentation, interactive builder, and live validator for portable Netcat NG .ncng.json preset packs."
+  description="Ready-to-import PS5, PS4, and embedded ELF .ncng.json preset packs, Schema v1 documentation, interactive builder, and live validator for Netcat NG."
   currentPath="/presets"
 >
   <section class="page-hero">
@@ -14,7 +91,10 @@ import { t } from '../i18n';
       <h1 data-i18n="presets.title">{t('presets.title')}</h1>
       <p data-i18n="presets.subtitle">{t('presets.subtitle')}</p>
       <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:12px;">
-        <a href="/presets/embedded-elf-demo.ncng.json" download class="btn btn-hero-light btn-sm" data-i18n="presets.downloadDemo">
+        <a href="#preset-catalog" class="btn btn-hero-light btn-sm" data-i18n="presets.catalog.title">
+          {t('presets.catalog.title')}
+        </a>
+        <a href="/presets/embedded-elf-demo.ncng.json" download class="btn btn-hero-ghost btn-sm" data-i18n="presets.downloadDemo">
           {t('presets.downloadDemo')}
         </a>
         <a
@@ -30,9 +110,9 @@ import { t } from '../i18n';
   </section>
 
   <!-- Quick Notice + Import Steps -->
-  <section class="section" style="padding-bottom:36px;">
+  <section class="section" style="padding-bottom:28px;">
     <div class="container">
-      <div class="md3-card md3-card-flat" style="border-color:rgba(0,156,123,0.38);background:var(--nc-mint-tint);margin-bottom:24px;">
+      <div class="md3-card md3-card-flat" style="border-color:rgba(0,156,123,0.38);background:var(--nc-mint-tint);margin-bottom:20px;">
         <p style="margin:0;font-weight:700;color:var(--nc-ink);" data-i18n="presets.notice">
           {t('presets.notice')}
         </p>
@@ -51,8 +131,88 @@ import { t } from '../i18n';
     </div>
   </section>
 
+  <!-- Ready-to-Import Preset Catalog (FOSS + Neutral Showcase) -->
+  <section id="preset-catalog" class="section" style="padding-top:16px;">
+    <div class="container">
+      <div class="section-header" style="margin-bottom:22px;">
+        <h2 class="section-title" data-i18n="presets.catalog.title">{t('presets.catalog.title')}</h2>
+        <p class="section-subtitle" data-i18n="presets.catalog.subtitle">{t('presets.catalog.subtitle')}</p>
+      </div>
+
+      <div class="md3-card md3-card-flat" style="margin-bottom:22px;border-color:rgba(67,120,255,0.34);background:var(--nc-surface-container);">
+        <p style="margin:0;font-size:0.92rem;font-weight:600;color:var(--nc-ink);" data-i18n="presets.catalog.importHint">
+          {t('presets.catalog.importHint')}
+        </p>
+      </div>
+
+      <div class="preset-catalog-grid">
+        {catalogPacks.map((pack) => (
+          <article class="md3-card md3-card-flat preset-pack-card" data-pack-slug={pack.slug}>
+            <div class="preset-pack-header">
+              <span class={`pill-badge ${pack.badgeClass}`} data-i18n={pack.badgeKey}>{t(pack.badgeKey)}</span>
+              <span class="preset-pack-meta mono">
+                {pack.sourcesCount} repos · {pack.endpointsCount} hosts · {pack.flowsCount} flows
+              </span>
+            </div>
+
+            <h3 class="card-title" style="margin:0;font-size:1.12rem;">{pack.packName}</h3>
+            <p class="card-desc" style="margin:0;">{pack.description}</p>
+
+            <div class="preset-repo-pills" aria-label="Included repositories">
+              {pack.sourceNames.slice(0, 8).map((name) => (
+                <span class="preset-repo-pill">{name}</span>
+              ))}
+              {pack.sourceNames.length > 8 && (
+                <span class="preset-repo-pill">+{pack.sourceNames.length - 8}</span>
+              )}
+            </div>
+
+            <div class="preset-url-bar" title={pack.publicUrl}>
+              <span>{pack.publicUrl}</span>
+            </div>
+
+            <div class="preset-actions-row">
+              <button
+                type="button"
+                class="btn btn-primary btn-sm js-copy-url"
+                data-url={pack.publicUrl}
+                data-i18n="presets.catalog.copyUrl"
+              >
+                {t('presets.catalog.copyUrl')}
+              </button>
+              <button
+                type="button"
+                class="btn btn-tonal btn-sm js-copy-json"
+                data-slug={pack.slug}
+                data-i18n="presets.catalog.copyJson"
+              >
+                {t('presets.catalog.copyJson')}
+              </button>
+              <button
+                type="button"
+                class="btn btn-outlined btn-sm js-load-builder"
+                data-slug={pack.slug}
+                data-i18n="presets.catalog.customize"
+              >
+                {t('presets.catalog.customize')}
+              </button>
+              <a
+                href={`/presets/${pack.fileName}`}
+                download={pack.fileName}
+                class="btn btn-outlined btn-sm"
+                data-i18n="presets.catalog.download"
+              >
+                {t('presets.catalog.download')}
+              </a>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+
   <!-- Interactive .ncng.json Builder & Live Validator -->
-  <section class="section section-subtle">
+  <section id="preset-builder" class="section section-subtle">
     <div class="container">
       <div class="section-header" style="margin-bottom:28px;">
         <h2 class="section-title" data-i18n="builder.title">{t('builder.title')}</h2>
@@ -135,6 +295,15 @@ import { t } from '../i18n';
             </button>
           </div>
           <div id="pb-src-list" class="item-chip-list"></div>
+
+          <!-- Quick Flows (shown when present in loaded pack) -->
+          <div id="pb-flows-section" style="display:none;">
+            <hr style="border:none;border-top:1px solid var(--nc-border);margin:20px 0;" />
+            <h3 class="card-title" style="font-size:1rem;margin-bottom:10px;" data-i18n="builder.flows">
+              {t('builder.flows')}
+            </h3>
+            <div id="pb-flow-list" class="item-chip-list"></div>
+          </div>
 
           <!-- Terminal Macros -->
           <hr style="border:none;border-top:1px solid var(--nc-border);margin:20px 0;" />
@@ -250,8 +419,9 @@ import { t } from '../i18n';
     </div>
   </section>
 
-  <script is:inline>
+  <script is:inline define:vars={{ catalogJsonMap }}>
     (function () {
+      var CATALOG_PACKS = catalogJsonMap || {};
       var REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
       var VALID_STEP_TYPES = ['WAIT_FOR_PORT', 'SEND_SOURCE', 'DELAY_MS', 'SEND_PACKET'];
       var VALID_FORMATS = ['UTF8', 'HEX'];
@@ -267,6 +437,29 @@ import { t } from '../i18n';
 
       function tr(key) {
         return window.__ncI18n ? window.__ncI18n.t(key) : key;
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).catch(function () {
+            fallbackCopy(text);
+          });
+        }
+        fallbackCopy(text);
+        return Promise.resolve();
+      }
+
+      function fallbackCopy(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+        } catch (e) {}
+        document.body.removeChild(ta);
       }
 
       var state = {
@@ -327,7 +520,6 @@ import { t } from '../i18n';
           errors.push('packName must be a non-empty string.');
         }
 
-        var epIds = {};
         if (obj.endpoints !== undefined) {
           if (!Array.isArray(obj.endpoints)) {
             errors.push('endpoints must be an array.');
@@ -337,7 +529,6 @@ import { t } from '../i18n';
                 errors.push('endpoints[' + i + '] must be an object.');
                 return;
               }
-              if (ep.id) epIds[ep.id] = true;
               if (typeof ep.host !== 'string' || !ep.host.trim()) {
                 errors.push('endpoints[' + i + '].host is required.');
               }
@@ -430,7 +621,23 @@ import { t } from '../i18n';
         var packDescEl = document.getElementById('pb-pack-desc');
         var epListEl = document.getElementById('pb-ep-list');
         var srcListEl = document.getElementById('pb-src-list');
+        var flowsSectionEl = document.getElementById('pb-flows-section');
+        var flowListEl = document.getElementById('pb-flow-list');
         var macroListEl = document.getElementById('pb-macro-list');
+
+        function loadPackIntoBuilder(parsed) {
+          state = {
+            schemaVersion: parsed.schemaVersion || 1,
+            packName: parsed.packName || 'Custom Pack',
+            description: parsed.description || '',
+            enableModules: Array.isArray(parsed.enableModules) ? parsed.enableModules.slice() : ['stream'],
+            endpoints: Array.isArray(parsed.endpoints) ? JSON.parse(JSON.stringify(parsed.endpoints)) : [],
+            remoteSources: Array.isArray(parsed.remoteSources) ? JSON.parse(JSON.stringify(parsed.remoteSources)) : [],
+            flows: Array.isArray(parsed.flows) ? JSON.parse(JSON.stringify(parsed.flows)) : [],
+            macros: Array.isArray(parsed.macros) ? JSON.parse(JSON.stringify(parsed.macros)) : [],
+          };
+          syncFromState();
+        }
 
         function renderValidation() {
           var errs = validatePack(jsonEl.value);
@@ -459,9 +666,9 @@ import { t } from '../i18n';
             row.className = 'item-chip';
             row.innerHTML =
               '<span><strong>' +
-              ep.name.replace(/</g, '&lt;') +
+              String(ep.name || '').replace(/</g, '&lt;') +
               '</strong> · <code class="mono">' +
-              ep.host.replace(/</g, '&lt;') +
+              String(ep.host || '').replace(/</g, '&lt;') +
               ':' +
               ep.port +
               '</code></span>';
@@ -484,7 +691,7 @@ import { t } from '../i18n';
             row.className = 'item-chip';
             row.innerHTML =
               '<span><strong>' +
-              src.name.replace(/</g, '&lt;') +
+              String(src.name || '').replace(/</g, '&lt;') +
               '</strong> · <code class="mono">' +
               String(ref || '').replace(/</g, '&lt;') +
               '</code></span>';
@@ -500,15 +707,42 @@ import { t } from '../i18n';
             srcListEl.appendChild(row);
           });
 
+          flowListEl.innerHTML = '';
+          if (state.flows && state.flows.length > 0) {
+            flowsSectionEl.style.display = '';
+            state.flows.forEach(function (fl, idx) {
+              var row = document.createElement('div');
+              row.className = 'item-chip';
+              row.innerHTML =
+                '<span><strong>' +
+                String(fl.name || '').replace(/</g, '&lt;') +
+                '</strong> · <code class="mono">' +
+                (Array.isArray(fl.steps) ? fl.steps.length : 0) +
+                ' steps</code></span>';
+              var rm = document.createElement('button');
+              rm.type = 'button';
+              rm.className = 'item-chip-remove';
+              rm.textContent = tr('builder.remove');
+              rm.addEventListener('click', function () {
+                state.flows.splice(idx, 1);
+                syncFromState();
+              });
+              row.appendChild(rm);
+              flowListEl.appendChild(row);
+            });
+          } else {
+            flowsSectionEl.style.display = 'none';
+          }
+
           macroListEl.innerHTML = '';
           state.macros.forEach(function (m, idx) {
             var row = document.createElement('div');
             row.className = 'item-chip';
             row.innerHTML =
               '<span><strong>' +
-              m.label.replace(/</g, '&lt;') +
+              String(m.label || '').replace(/</g, '&lt;') +
               '</strong> · <code class="mono">' +
-              m.payload.replace(/</g, '&lt;') +
+              String(m.payload || '').replace(/</g, '&lt;') +
               '</code></span>';
             var rm = document.createElement('button');
             rm.type = 'button';
@@ -530,6 +764,49 @@ import { t } from '../i18n';
           renderChips();
           renderValidation();
         }
+
+        // Catalog quick-action buttons
+        document.querySelectorAll('.js-copy-url').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var url = btn.getAttribute('data-url') || '';
+            copyText(url);
+            btn.textContent = tr('presets.catalog.urlCopied');
+            setTimeout(function () {
+              btn.textContent = tr('presets.catalog.copyUrl');
+            }, 1600);
+          });
+        });
+
+        document.querySelectorAll('.js-copy-json').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var key = btn.getAttribute('data-slug') || '';
+            var raw = CATALOG_PACKS[key] || '';
+            if (raw) copyText(raw);
+            btn.textContent = tr('builder.copied');
+            setTimeout(function () {
+              btn.textContent = tr('presets.catalog.copyJson');
+            }, 1600);
+          });
+        });
+
+        document.querySelectorAll('.js-load-builder').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var key = btn.getAttribute('data-slug') || '';
+            var raw = CATALOG_PACKS[key] || '';
+            if (!raw) return;
+            try {
+              loadPackIntoBuilder(JSON.parse(raw));
+              btn.textContent = tr('presets.catalog.loaded');
+              setTimeout(function () {
+                btn.textContent = tr('presets.catalog.customize');
+              }, 1600);
+              var target = document.getElementById('preset-builder');
+              if (target && target.scrollIntoView) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            } catch (e) {}
+          });
+        });
 
         packNameEl.addEventListener('input', function () {
           state.packName = packNameEl.value;
@@ -606,29 +883,24 @@ import { t } from '../i18n';
         });
 
         document.getElementById('pb-load-demo').addEventListener('click', function () {
+          var raw = CATALOG_PACKS['embedded-elf-demo'];
+          if (raw) {
+            try {
+              loadPackIntoBuilder(JSON.parse(raw));
+              return;
+            } catch (e) {}
+          }
           fetch('/presets/embedded-elf-demo.ncng.json')
             .then(function (r) {
               return r.json();
             })
-            .then(function (demo) {
-              state = {
-                schemaVersion: demo.schemaVersion || 1,
-                packName: demo.packName || 'Embedded Lab ELF Showcase',
-                description: demo.description || '',
-                enableModules: demo.enableModules || ['stream', 'listen', 'terminal'],
-                endpoints: demo.endpoints || [],
-                remoteSources: demo.remoteSources || [],
-                flows: demo.flows || [],
-                macros: demo.macros || [],
-              };
-              syncFromState();
-            })
+            .then(loadPackIntoBuilder)
             .catch(function () {});
         });
 
         var copyBtn = document.getElementById('pb-copy');
         copyBtn.addEventListener('click', function () {
-          navigator.clipboard && navigator.clipboard.writeText(jsonEl.value);
+          copyText(jsonEl.value);
           copyBtn.textContent = tr('builder.copied');
           setTimeout(function () {
             copyBtn.textContent = tr('builder.copy');
