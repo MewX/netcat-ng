@@ -283,7 +283,7 @@ fun TerminalScreen(
                             }
                             if (entry.direction == EntryDirection.SYSTEM || viewFormat != TerminalViewFormat.HEX) {
                                 Text(
-                                    text = entry.utf8Text,
+                                    text = entry.utf8Text.trimEnd('\r', '\n'),
                                     style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall)
                                 )
                             }

@@ -179,7 +179,7 @@ fun StreamScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // 1. Active Target Endpoint Card
@@ -380,20 +380,36 @@ fun StreamScreen(
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
             ) {
-                FilledTonalButton(onClick = { safPicker.launch(arrayOf("*/*")) }) {
+                FilledTonalButton(
+                    onClick = { safPicker.launch(arrayOf("*/*")) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
                     Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.stream_toolbar_local))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.stream_toolbar_local),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Spacer(Modifier.width(6.dp))
-                FilledTonalButton(onClick = { showAddRemoteSourceDialog = true }) {
+                Spacer(Modifier.width(4.dp))
+                FilledTonalButton(
+                    onClick = { showAddRemoteSourceDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
                     Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.stream_toolbar_remote))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.stream_toolbar_remote),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 Box {
                     SplitButtonLayout(
                         leadingButton = {
@@ -401,14 +417,21 @@ fun StreamScreen(
                                 onClick = {
                                     waitForPortOverrideSec = if (waitForPortOverrideSec > 0) 0 else 30
                                 },
+                                contentPadding = PaddingValues(horizontal = 12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             ) {
                                 Text(
-                                    if (waitForPortOverrideSec > 0) stringResource(R.string.stream_mode_wait_sec, waitForPortOverrideSec)
-                                    else stringResource(R.string.stream_mode_direct)
+                                    text = if (waitForPortOverrideSec > 0) {
+                                        stringResource(R.string.stream_mode_wait_sec, waitForPortOverrideSec)
+                                    } else {
+                                        stringResource(R.string.stream_mode_direct)
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         },
@@ -485,7 +508,11 @@ fun StreamScreen(
     }
 
     if (showAddEndpointDialog) {
+        val defaultHostPrefix = remember(lanStatus.localIpv4) {
+            lanStatus.localIpv4?.substringBeforeLast('.')?.plus(".") ?: "192.168.1."
+        }
         QuickAddEndpointDialog(
+            initialHostPrefix = defaultHostPrefix,
             onDismiss = { showAddEndpointDialog = false },
             onSave = { name, host, port ->
                 scope.launch {
@@ -900,11 +927,12 @@ private fun BinarySourceCard(
 
 @Composable
 private fun QuickAddEndpointDialog(
+    initialHostPrefix: String,
     onDismiss: () -> Unit,
     onSave: (name: String, host: String, port: Int) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("192.168.1.") }
+    var host by remember { mutableStateOf(initialHostPrefix) }
     var portText by remember { mutableStateOf("9000") }
 
     AlertDialog(

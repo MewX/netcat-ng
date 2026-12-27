@@ -425,8 +425,11 @@ fun HostsScreen(
     }
 
     if (showAddHostDialog) {
+        val defaultHostPrefix = remember(lanStatus.localIpv4) {
+            lanStatus.localIpv4?.substringBeforeLast('.')?.plus(".") ?: "192.168.1."
+        }
         var name by remember { mutableStateOf("") }
-        var host by remember { mutableStateOf("192.168.1.") }
+        var host by remember { mutableStateOf(defaultHostPrefix) }
         var portText by remember { mutableStateOf("9000") }
         AlertDialog(
             onDismissRequest = { showAddHostDialog = false },

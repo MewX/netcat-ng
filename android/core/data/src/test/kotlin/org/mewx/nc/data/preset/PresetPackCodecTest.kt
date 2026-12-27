@@ -111,4 +111,16 @@ class PresetPackCodecTest {
         assertEquals(true, defaults.defaultBindToWifiLan)
         assertEquals(true, defaults.defaultHalfCloseOnEof)
     }
+
+    @Test
+    fun embeddedElfDemoPresetPackInRepoRootDecodesCleanly() {
+        // Test CWD is android/core/data, so repo root is ../../..
+        val demoFile = java.io.File("../../../presets/embedded-elf-demo.ncng.json")
+        assertTrue("Expected demo preset pack at ${demoFile.canonicalPath}", demoFile.isFile)
+        val pack = PresetPackCodec.decode(demoFile.readText()).getOrThrow()
+        val mapped = PresetPackCodec.toEntities(pack)
+        assertEquals(4, mapped.remoteSources.size)
+        assertTrue(mapped.remoteSources.all { it.kindEnum() == BinarySourceKind.GITHUB_RELEASE })
+        assertTrue(mapped.remoteSources.all { it.assetPattern.endsWith(".elf") })
+    }
 }

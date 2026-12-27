@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -90,6 +91,10 @@ private fun NetcatRootApp(
     var previewDarkMode by remember(settings.darkMode) { mutableStateOf<DarkModePreference?>(null) }
     var selectedTab by remember { mutableStateOf(NetcatTab.STREAM) }
     var showSettings by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showSettings) {
+        showSettings = false
+    }
 
     val importPresetLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()

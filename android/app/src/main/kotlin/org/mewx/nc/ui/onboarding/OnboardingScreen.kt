@@ -405,7 +405,7 @@ private fun StepNetworkPermissions(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (localNetGranted && !requiresLocalNet) {
+                if (localNetGranted) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = extended.online, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
