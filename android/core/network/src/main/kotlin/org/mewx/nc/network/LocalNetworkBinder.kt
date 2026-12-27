@@ -11,20 +11,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.mewx.nc.engine.SocketProvider
 import java.io.Closeable
+import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.Socket
 
 data class LanConnectionStatus(
     val isLanConnected: Boolean = false,
     val transportLabel: String = "Offline",
     val localIpv4: String? = null,
-    val subnetCidr: String? = null
+    val subnetCidr: String? = null,
+    val localIpv6: String? = null
 )
 
 /**
  * Tracks active Wi-Fi / Ethernet LAN [Network] instances without requiring Location permissions,
- * and implements [SocketProvider] to force private LAN traffic over Wi-Fi even when cellular data
- * is active alongside an internet-less local router.
+ * and implements [SocketProvider] to force BOTH TCP and UDP private LAN traffic over Wi-Fi even
+ * when cellular data is active alongside an internet-less local router.
  */
 class LocalNetworkBinder(context: Context) : SocketProvider, Closeable {
 
@@ -82,6 +85,17 @@ class LocalNetworkBinder(context: Context) : SocketProvider, Closeable {
         return Socket()
     }
 
+    override fun createDatagramSocket(host: String, bindToWifiLan: Boolean): DatagramSocket {
+        val ds = DatagramSocket()
+        if (bindToWifiLan && PrivateLanSubnet.isPrivateLanHost(host)) {
+            val lanNet = preferredLanNetwork
+            if (lanNet != null) {
+                runCatching { lanNet.bindSocket(ds) }
+            }
+        }
+        return ds
+    }
+
     override fun close() {
         runCatching { connectivityManager.unregisterNetworkCallback(callback) }
     }
@@ -100,17 +114,22 @@ class LocalNetworkBinder(context: Context) : SocketProvider, Closeable {
             caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
             else -> "LAN"
         }
-        val ipv4 = props?.linkAddresses
-            ?.map { it.address }
-            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+        val addresses = props?.linkAddresses?.map { it.address }.orEmpty()
+        val ipv4 = addresses
+            .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
             ?.hostAddress
+        val ipv6Candidates = addresses.filterIsInstance<Inet6Address>().filterNot { it.isLoopbackAddress }
+        val ipv6 = (ipv6Candidates.firstOrNull { !it.isLinkLocalAddress } ?: ipv6Candidates.firstOrNull())
+            ?.hostAddress
+            ?.substringBefore('%')
 
         preferredLanNetwork = network
         _status.value = LanConnectionStatus(
             isLanConnected = true,
             transportLabel = label,
             localIpv4 = ipv4,
-            subnetCidr = ipv4?.let { PrivateLanSubnet.formatSlash24Cidr(it) }
+            subnetCidr = ipv4?.let { PrivateLanSubnet.formatSlash24Cidr(it) },
+            localIpv6 = ipv6
         )
     }
 }

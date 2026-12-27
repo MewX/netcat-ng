@@ -16,10 +16,13 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -87,7 +90,9 @@ data class SessionSnapshot(
     val boundPort: Int = 0,
     val txBytes: Long = 0L,
     val rxBytes: Long = 0L,
-    val entries: List<TerminalEntry> = emptyList()
+    val entries: List<TerminalEntry> = emptyList(),
+    val outputHalfClosed: Boolean = false,
+    val lastPeer: String? = null
 )
 
 data class TerminalSessionSummary(
@@ -104,6 +109,15 @@ data class TerminalSessionSummary(
 /**
  * Interactive TCP/UDP Client & Server engine backed by a bounded ring buffer ([maxEntries])
  * so high-frequency streams never stall Compose UI rendering.
+ *
+ * Supports full Netcat semantics:
+ * - `-4`/`-6` IP family selection, `-s`/`-p` source/bind addressing, `SO_REUSEADDR`
+ * - `-N` / `Ctrl+D` TCP half-close ([shutdownOutput]) while continuing to read peer responses
+ * - `-k` keep-open vs single-shot `-l` server lifecycle
+ * - `-w` idle read timeout & `-W` receive packet limit
+ * - UDP Wi-Fi LAN binding via [SocketProvider.createDatagramSocket], `SO_BROADCAST`, and
+ *   interactive replies to the latest UDP peer in `UDP_SERVER` mode
+ * - Canonical `nc -o` hexdump and plain-text session log formatting ([formatExportLog])
  */
 class InteractiveSocketSession(
     private val socketProvider: SocketProvider = DefaultSocketProvider,
@@ -135,56 +149,114 @@ class InteractiveSocketSession(
     @Volatile private var activeMode: SessionMode? = null
     @Volatile private var udpRemoteHost: String = ""
     @Volatile private var udpRemotePort: Int = 0
+    @Volatile private var udpIpFamily: IpAddressFamily = IpAddressFamily.AUTO
+    @Volatile private var lastUdpPeer: InetSocketAddress? = null
 
     fun connectTcp(
         host: String,
         port: Int,
         timeoutMs: Int = 5_000,
-        bindToWifiLan: Boolean = true
+        bindToWifiLan: Boolean = true,
+        ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+        sourceAddress: String? = null,
+        sourcePort: Int = 0,
+        idleTimeoutMs: Int = 0,
+        maxRecvPackets: Int = 0,
+        socketConfigurator: ((Socket) -> Socket)? = null
     ) {
         disconnect()
+        val cleanHost = host.trim()
         activeMode = SessionMode.TCP_CLIENT
         val snapNow = _snapshot.value
         val meta = ActiveSessionMeta(
             mode = SessionMode.TCP_CLIENT,
-            host = host.trim(),
+            host = cleanHost,
             port = port,
             startedAtMs = System.currentTimeMillis(),
             txAtStart = snapNow.txBytes,
             rxAtStart = snapNow.rxBytes
         )
         activeSessionMeta.set(meta)
-        _snapshot.update { it.copy(state = SessionState.CONNECTING, statusDetail = "Connecting to $host:$port…") }
+        val displayTarget = NetcatAddresses.formatHostPort(cleanHost, port)
+        _snapshot.update {
+            it.copy(
+                state = SessionState.CONNECTING,
+                statusDetail = "Connecting to $displayTarget…",
+                outputHalfClosed = false,
+                lastPeer = displayTarget
+            )
+        }
 
         activeJob = scope.launch {
             try {
-                val socket = socketProvider.createSocket(host, bindToWifiLan)
-                socket.tcpNoDelay = true
-                socket.connect(InetSocketAddress(host.trim(), port), timeoutMs)
+                val resolved = NetcatAddresses.resolve(cleanHost, ipFamily)
+                val rawSocket = socketProvider.createSocket(cleanHost, bindToWifiLan)
+                if (!sourceAddress.isNullOrBlank() || sourcePort > 0) {
+                    runCatching { rawSocket.reuseAddress = true }
+                    val localAddr = if (!sourceAddress.isNullOrBlank()) {
+                        NetcatAddresses.resolve(sourceAddress, ipFamily)
+                    } else {
+                        null
+                    }
+                    rawSocket.bind(InetSocketAddress(localAddr, sourcePort))
+                }
+                rawSocket.tcpNoDelay = true
+                rawSocket.connect(InetSocketAddress(resolved, port), timeoutMs)
+                val socket = if (socketConfigurator != null) {
+                    socketConfigurator(rawSocket)
+                } else {
+                    rawSocket
+                }
+                if (idleTimeoutMs > 0) {
+                    socket.soTimeout = idleTimeoutMs
+                }
                 tcpSocket = socket
                 meta.connectedOnce = true
-                _snapshot.update { it.copy(state = SessionState.CONNECTED, statusDetail = "Connected to $host:$port") }
-                appendSystem("Connected to $host:$port")
+                _snapshot.update {
+                    it.copy(
+                        state = SessionState.CONNECTED,
+                        statusDetail = "Connected to $displayTarget",
+                        outputHalfClosed = false,
+                        lastPeer = displayTarget
+                    )
+                }
+                appendSystem("Connected to $displayTarget")
 
                 val buf = ByteArray(8192)
                 val inp = socket.getInputStream()
-                while (isActive) {
-                    val n = inp.read(buf)
-                    if (n == -1) break
-                    if (n > 0) {
-                        val copy = buf.copyOf(n)
-                        appendData(EntryDirection.RX, "$host:$port", copy)
+                var recvCount = 0
+                try {
+                    while (isActive) {
+                        val n = inp.read(buf)
+                        if (n == -1) break
+                        if (n > 0) {
+                            val copy = buf.copyOf(n)
+                            appendData(EntryDirection.RX, displayTarget, copy)
+                            recvCount++
+                            if (maxRecvPackets > 0 && recvCount >= maxRecvPackets) {
+                                appendSystem("Reached receive limit ($maxRecvPackets packets)")
+                                break
+                            }
+                        }
                     }
+                    appendSystem("Peer closed connection")
+                    _snapshot.update {
+                        it.copy(state = SessionState.DISCONNECTED, statusDetail = "Disconnected", outputHalfClosed = false)
+                    }
+                    emitSessionEndedIfActive(succeeded = true, errorMessage = null)
+                } catch (_: SocketTimeoutException) {
+                    appendSystem("Idle timeout reached (${idleTimeoutMs} ms)")
+                    _snapshot.update {
+                        it.copy(state = SessionState.DISCONNECTED, statusDetail = "Idle timeout", outputHalfClosed = false)
+                    }
+                    emitSessionEndedIfActive(succeeded = true, errorMessage = null)
                 }
-                appendSystem("Peer closed connection")
-                _snapshot.update { it.copy(state = SessionState.DISCONNECTED, statusDetail = "Disconnected") }
-                emitSessionEndedIfActive(succeeded = true, errorMessage = null)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 val errMsg = t.message ?: t.javaClass.simpleName
                 appendSystem("Error: $errMsg")
-                _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = errMsg) }
+                _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = errMsg, outputHalfClosed = false) }
                 emitSessionEndedIfActive(succeeded = meta.connectedOnce, errorMessage = if (meta.connectedOnce) null else errMsg)
             } finally {
                 runCatching { tcpSocket?.close() }
@@ -193,11 +265,22 @@ class InteractiveSocketSession(
         }
     }
 
-    fun startUdpClient(host: String, port: Int) {
+    fun startUdpClient(
+        host: String,
+        port: Int,
+        bindToWifiLan: Boolean = true,
+        ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+        sourceAddress: String? = null,
+        sourcePort: Int = 0,
+        idleTimeoutMs: Int = 0,
+        broadcast: Boolean = false,
+        maxRecvPackets: Int = 0
+    ) {
         disconnect()
         activeMode = SessionMode.UDP_CLIENT
         udpRemoteHost = host.trim()
         udpRemotePort = port
+        udpIpFamily = ipFamily
         val snapNow = _snapshot.value
         val meta = ActiveSessionMeta(
             mode = SessionMode.UDP_CLIENT,
@@ -209,34 +292,73 @@ class InteractiveSocketSession(
             connectedOnce = true
         )
         activeSessionMeta.set(meta)
+        val displayTarget = NetcatAddresses.formatHostPort(udpRemoteHost, udpRemotePort)
 
         activeJob = scope.launch {
             try {
-                val ds = DatagramSocket()
+                // Validate host resolution early so `-4`/`-6` mismatches report cleanly
+                NetcatAddresses.resolve(udpRemoteHost, ipFamily)
+                val ds = if (!sourceAddress.isNullOrBlank() || sourcePort > 0) {
+                    val unbound = DatagramSocket(null)
+                    runCatching { unbound.reuseAddress = true }
+                    val localAddr = if (!sourceAddress.isNullOrBlank()) {
+                        NetcatAddresses.resolve(sourceAddress, ipFamily)
+                    } else {
+                        null
+                    }
+                    unbound.bind(InetSocketAddress(localAddr, sourcePort))
+                    unbound
+                } else {
+                    socketProvider.createDatagramSocket(udpRemoteHost, bindToWifiLan)
+                }
+                if (broadcast) {
+                    runCatching { ds.broadcast = true }
+                }
+                if (idleTimeoutMs > 0) {
+                    ds.soTimeout = idleTimeoutMs
+                }
                 udpSocket = ds
                 _snapshot.update {
                     it.copy(
                         state = SessionState.CONNECTED,
                         boundPort = ds.localPort,
-                        statusDetail = "UDP ready → $udpRemoteHost:$udpRemotePort (local :${ds.localPort})"
+                        statusDetail = "UDP ready → $displayTarget (local :${ds.localPort})",
+                        outputHalfClosed = false,
+                        lastPeer = displayTarget
                     )
                 }
-                appendSystem("UDP socket open on :${ds.localPort} targeting $udpRemoteHost:$udpRemotePort")
+                appendSystem("UDP socket open on :${ds.localPort} targeting $displayTarget")
 
                 val buf = ByteArray(65_507)
-                while (isActive) {
-                    val pkt = DatagramPacket(buf, buf.size)
-                    ds.receive(pkt)
-                    val data = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
-                    val peer = "${pkt.address.hostAddress}:${pkt.port}"
-                    appendData(EntryDirection.RX, peer, data)
+                var recvCount = 0
+                try {
+                    while (isActive) {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        ds.receive(pkt)
+                        val data = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
+                        val peer = NetcatAddresses.formatHostPort(pkt.address.hostAddress ?: "unknown", pkt.port)
+                        appendData(EntryDirection.RX, peer, data)
+                        recvCount++
+                        if (maxRecvPackets > 0 && recvCount >= maxRecvPackets) {
+                            appendSystem("Reached receive limit ($maxRecvPackets packets)")
+                            break
+                        }
+                    }
+                    _snapshot.update { it.copy(state = SessionState.DISCONNECTED, statusDetail = "Disconnected") }
+                    emitSessionEndedIfActive(succeeded = true, errorMessage = null)
+                } catch (_: SocketTimeoutException) {
+                    appendSystem("UDP idle timeout reached (${idleTimeoutMs} ms)")
+                    _snapshot.update { it.copy(state = SessionState.DISCONNECTED, statusDetail = "Idle timeout") }
+                    emitSessionEndedIfActive(succeeded = true, errorMessage = null)
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                if (udpSocket != null && !udpSocket!!.isClosed) {
-                    appendSystem("UDP error: ${t.message}")
-                    _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = t.message ?: "UDP error") }
+                if (udpSocket == null || !udpSocket!!.isClosed) {
+                    val errMsg = t.message ?: t.javaClass.simpleName
+                    appendSystem("UDP error: $errMsg")
+                    _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = errMsg) }
+                    emitSessionEndedIfActive(succeeded = false, errorMessage = errMsg)
                 }
             } finally {
                 runCatching { udpSocket?.close() }
@@ -248,7 +370,13 @@ class InteractiveSocketSession(
     fun startTcpServer(
         port: Int,
         autoReplyBytes: ByteArray? = null,
-        allowEphemeralZero: Boolean = false
+        allowEphemeralZero: Boolean = false,
+        bindAddress: String? = null,
+        ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+        keepOpen: Boolean = true,
+        idleTimeoutMs: Int = 0,
+        maxRecvPackets: Int = 0,
+        serverSocketFactory: (() -> ServerSocket)? = null
     ) {
         require(port in 1024..65535 || (allowEphemeralZero && port == 0)) {
             "Listen port must be between 1024 and 65535"
@@ -258,29 +386,51 @@ class InteractiveSocketSession(
 
         activeJob = scope.launch {
             try {
-                val ss = ServerSocket(port)
+                val ss = if (serverSocketFactory != null) {
+                    serverSocketFactory()
+                } else {
+                    val created = ServerSocket()
+                    runCatching { created.reuseAddress = true }
+                    val resolvedBind = NetcatAddresses.resolveBindAddress(bindAddress, ipFamily)
+                    val ep = if (resolvedBind != null) InetSocketAddress(resolvedBind, port) else InetSocketAddress(port)
+                    created.bind(ep, 8)
+                    created
+                }
                 tcpServer = ss
+                val modeTag = if (keepOpen) "-lk" else "-l"
                 _snapshot.update {
                     it.copy(
                         state = SessionState.LISTENING,
                         boundPort = ss.localPort,
-                        statusDetail = "Listening TCP :${ss.localPort}"
+                        statusDetail = "Listening TCP ($modeTag) :${ss.localPort}",
+                        outputHalfClosed = false,
+                        lastPeer = null
                     )
                 }
-                appendSystem("TCP server listening on :${ss.localPort}")
+                appendSystem("TCP server listening ($modeTag) on :${ss.localPort}")
 
                 while (isActive) {
                     val client = ss.accept()
                     tcpSocket = client
-                    val peer = "${client.inetAddress.hostAddress}:${client.port}"
+                    if (idleTimeoutMs > 0) {
+                        client.soTimeout = idleTimeoutMs
+                    }
+                    val peer = NetcatAddresses.formatHostPort(client.inetAddress?.hostAddress ?: "unknown", client.port)
+                    _snapshot.update { it.copy(lastPeer = peer, outputHalfClosed = false) }
                     appendSystem("Peer connected: $peer")
                     val buf = ByteArray(8192)
+                    var recvCount = 0
                     try {
                         client.use { s ->
                             val inp = s.getInputStream()
                             val out = s.getOutputStream()
                             while (isActive) {
-                                val n = inp.read(buf)
+                                val n = try {
+                                    inp.read(buf)
+                                } catch (_: SocketTimeoutException) {
+                                    appendSystem("Peer idle timeout ($peer)")
+                                    break
+                                }
                                 if (n == -1) break
                                 if (n > 0) {
                                     val copy = buf.copyOf(n)
@@ -290,20 +440,31 @@ class InteractiveSocketSession(
                                         out.flush()
                                         appendData(EntryDirection.TX, peer, autoReplyBytes)
                                     }
+                                    recvCount++
+                                    if (maxRecvPackets > 0 && recvCount >= maxRecvPackets) {
+                                        appendSystem("Reached receive limit ($maxRecvPackets packets)")
+                                        break
+                                    }
                                 }
                             }
                         }
                     } finally {
                         if (tcpSocket === client) tcpSocket = null
+                        _snapshot.update { it.copy(outputHalfClosed = false) }
                         appendSystem("Peer disconnected: $peer")
+                    }
+                    if (!keepOpen) {
+                        _snapshot.update { it.copy(state = SessionState.DISCONNECTED, statusDetail = "Completed single-shot (-l)") }
+                        break
                     }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                if (tcpServer != null && !tcpServer!!.isClosed) {
-                    appendSystem("Server error: ${t.message}")
-                    _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = t.message ?: "Server error") }
+                if (tcpServer == null || !tcpServer!!.isClosed) {
+                    val msg = t.message ?: t.javaClass.simpleName
+                    appendSystem("Server error: $msg")
+                    _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = msg) }
                 }
             } finally {
                 runCatching { tcpServer?.close() }
@@ -315,51 +476,103 @@ class InteractiveSocketSession(
     fun startUdpServer(
         port: Int,
         autoReplyBytes: ByteArray? = null,
-        allowEphemeralZero: Boolean = false
+        allowEphemeralZero: Boolean = false,
+        bindAddress: String? = null,
+        ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+        keepOpen: Boolean = true,
+        idleTimeoutMs: Int = 0,
+        broadcast: Boolean = false,
+        maxRecvPackets: Int = 0
     ) {
         require(port in 1024..65535 || (allowEphemeralZero && port == 0)) {
             "Listen port must be between 1024 and 65535"
         }
         disconnect()
         activeMode = SessionMode.UDP_SERVER
+        lastUdpPeer = null
 
         activeJob = scope.launch {
             try {
-                val ds = DatagramSocket(port)
+                val ds = DatagramSocket(null)
+                runCatching { ds.reuseAddress = true }
+                val resolvedBind = NetcatAddresses.resolveBindAddress(bindAddress, ipFamily)
+                val ep = if (resolvedBind != null) InetSocketAddress(resolvedBind, port) else InetSocketAddress(port)
+                ds.bind(ep)
+                if (broadcast) {
+                    runCatching { ds.broadcast = true }
+                }
+                if (idleTimeoutMs > 0) {
+                    ds.soTimeout = idleTimeoutMs
+                }
                 udpSocket = ds
+                val modeTag = if (keepOpen) "-luk" else "-lu"
                 _snapshot.update {
                     it.copy(
                         state = SessionState.LISTENING,
                         boundPort = ds.localPort,
-                        statusDetail = "Listening UDP :${ds.localPort}"
+                        statusDetail = "Listening UDP ($modeTag) :${ds.localPort}",
+                        lastPeer = null
                     )
                 }
-                appendSystem("UDP server listening on :${ds.localPort}")
+                appendSystem("UDP server listening ($modeTag) on :${ds.localPort}")
 
                 val buf = ByteArray(65_507)
-                while (isActive) {
-                    val pkt = DatagramPacket(buf, buf.size)
-                    ds.receive(pkt)
-                    val data = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
-                    val peer = "${pkt.address.hostAddress}:${pkt.port}"
-                    appendData(EntryDirection.RX, peer, data)
-                    if (autoReplyBytes != null && autoReplyBytes.isNotEmpty()) {
-                        val replyPkt = DatagramPacket(autoReplyBytes, autoReplyBytes.size, pkt.address, pkt.port)
-                        ds.send(replyPkt)
-                        appendData(EntryDirection.TX, peer, autoReplyBytes)
+                var recvCount = 0
+                try {
+                    while (isActive) {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        ds.receive(pkt)
+                        val data = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
+                        lastUdpPeer = InetSocketAddress(pkt.address, pkt.port)
+                        val peer = NetcatAddresses.formatHostPort(pkt.address.hostAddress ?: "unknown", pkt.port)
+                        _snapshot.update { it.copy(lastPeer = peer) }
+                        appendData(EntryDirection.RX, peer, data)
+                        if (autoReplyBytes != null && autoReplyBytes.isNotEmpty()) {
+                            val replyPkt = DatagramPacket(autoReplyBytes, autoReplyBytes.size, pkt.address, pkt.port)
+                            ds.send(replyPkt)
+                            appendData(EntryDirection.TX, peer, autoReplyBytes)
+                        }
+                        recvCount++
+                        if ((!keepOpen) || (maxRecvPackets > 0 && recvCount >= maxRecvPackets)) {
+                            _snapshot.update { it.copy(state = SessionState.DISCONNECTED, statusDetail = "UDP listener completed") }
+                            break
+                        }
                     }
+                } catch (_: SocketTimeoutException) {
+                    appendSystem("UDP server idle timeout (${idleTimeoutMs} ms)")
+                    _snapshot.update { it.copy(state = SessionState.DISCONNECTED, statusDetail = "Idle timeout") }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                if (udpSocket != null && !udpSocket!!.isClosed) {
-                    appendSystem("UDP server error: ${t.message}")
-                    _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = t.message ?: "UDP server error") }
+                if (udpSocket == null || !udpSocket!!.isClosed) {
+                    val msg = t.message ?: t.javaClass.simpleName
+                    appendSystem("UDP server error: $msg")
+                    _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = msg) }
                 }
             } finally {
                 runCatching { udpSocket?.close() }
                 udpSocket = null
             }
+        }
+    }
+
+    /**
+     * Sends a TCP FIN half-close (`shutdown(SHUT_WR)` / `nc -N` / `Ctrl+D`) on the active TCP
+     * socket while keeping the RX reader open to capture the peer's final reply.
+     */
+    suspend fun shutdownOutput(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val mode = activeMode
+            require(mode == SessionMode.TCP_CLIENT || mode == SessionMode.TCP_SERVER) {
+                "TCP half-close (EOF) is only supported on active TCP connections"
+            }
+            val sock = tcpSocket ?: error("No active TCP connection")
+            if (!sock.isOutputShutdown) {
+                sock.shutdownOutput()
+            }
+            _snapshot.update { it.copy(outputHalfClosed = true) }
+            appendSystem("Sent TCP EOF (half-closed output)")
         }
     }
 
@@ -378,22 +591,57 @@ class InteractiveSocketSession(
             when (activeMode) {
                 SessionMode.TCP_CLIENT, SessionMode.TCP_SERVER -> {
                     val sock = tcpSocket ?: error("No active TCP connection")
+                    if (sock.isOutputShutdown) error("TCP output is already half-closed (EOF sent)")
                     val out = sock.getOutputStream()
                     out.write(bytes)
                     out.flush()
-                    val peer = "${sock.inetAddress?.hostAddress ?: "peer"}:${sock.port}"
+                    val peer = NetcatAddresses.formatHostPort(sock.inetAddress?.hostAddress ?: "peer", sock.port)
                     appendData(EntryDirection.TX, peer, bytes)
                     bytes.size
                 }
                 SessionMode.UDP_CLIENT -> {
                     val ds = udpSocket ?: error("UDP socket not open")
-                    val addr = InetAddress.getByName(udpRemoteHost)
+                    val addr = NetcatAddresses.resolve(udpRemoteHost, udpIpFamily)
                     val pkt = DatagramPacket(bytes, bytes.size, addr, udpRemotePort)
                     ds.send(pkt)
-                    appendData(EntryDirection.TX, "$udpRemoteHost:$udpRemotePort", bytes)
+                    appendData(EntryDirection.TX, NetcatAddresses.formatHostPort(udpRemoteHost, udpRemotePort), bytes)
+                    bytes.size
+                }
+                SessionMode.UDP_SERVER -> {
+                    val ds = udpSocket ?: error("UDP server socket not open")
+                    val peerAddr = lastUdpPeer ?: error("No UDP peer has sent a packet yet")
+                    val pkt = DatagramPacket(bytes, bytes.size, peerAddr.address, peerAddr.port)
+                    ds.send(pkt)
+                    val peer = NetcatAddresses.formatHostPort(peerAddr.address.hostAddress ?: "unknown", peerAddr.port)
+                    appendData(EntryDirection.TX, peer, bytes)
                     bytes.size
                 }
                 else -> error("Session is not in a sendable mode")
+            }
+        }
+    }
+
+    /**
+     * Formats the current session transcript either as timestamped UTF-8 lines or canonical
+     * `nc -o` offset/hex/ASCII hexdump.
+     */
+    fun formatExportLog(asHexDump: Boolean = false): String {
+        val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+        val entries = _snapshot.value.entries
+        if (!asHexDump) {
+            return entries.joinToString("\n") { e ->
+                val ts = fmt.format(Date(e.timestampMs))
+                "[$ts] [${e.direction}] ${e.peer}: ${e.utf8Text.replace("\r", "\\r").replace("\n", "\\n")}"
+            }
+        }
+        return entries.joinToString("\n") { e ->
+            val ts = fmt.format(Date(e.timestampMs))
+            if (e.direction == EntryDirection.SYSTEM || e.bytes.isEmpty()) {
+                "# [$ts] [${e.direction}] ${e.peer}: ${e.utf8Text}"
+            } else {
+                val dirSym = if (e.direction == EntryDirection.TX) ">" else "<"
+                val header = "$dirSym [$ts] ${e.peer} (${e.bytes.size} bytes)"
+                "$header\n${HexCodec.formatCanonicalHexDump(e.bytes)}"
             }
         }
     }
@@ -410,12 +658,13 @@ class InteractiveSocketSession(
         tcpSocket = null
         tcpServer = null
         udpSocket = null
+        lastUdpPeer = null
         activeJob?.cancel()
         activeJob = null
         activeMode = null
         _snapshot.update {
             if (it.state == SessionState.IDLE) it
-            else it.copy(state = SessionState.DISCONNECTED, statusDetail = "Disconnected")
+            else it.copy(state = SessionState.DISCONNECTED, statusDetail = "Disconnected", outputHalfClosed = false)
         }
     }
 

@@ -27,13 +27,25 @@ data class TcpSendConfig(
     val waitForPortPollIntervalMs: Long = 1_000L,
     val bindToWifiLan: Boolean = true,
     val bufferSizeBytes: Int = NetcatEngineInfo.DEFAULT_BUFFER_SIZE_BYTES,
-    val maxReplyBytes: Int = 64 * 1024
+    val maxReplyBytes: Int = 64 * 1024,
+    val ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+    val sourceAddress: String? = null,
+    val sourcePort: Int = 0,
+    val chunkDelayMs: Long = 0L,
+    val socketReceiveBufferBytes: Int = 0
 ) {
     init {
         require(host.isNotBlank()) { "Host must not be blank" }
         require(port in 1..65535) { "Port must be between 1 and 65535, got $port" }
         require(connectTimeoutMs > 0) { "connectTimeoutMs must be > 0" }
+        require(readReplyTimeoutMs >= 0) { "readReplyTimeoutMs must be >= 0" }
+        require(waitForPortTimeoutSec >= 0) { "waitForPortTimeoutSec must be >= 0" }
+        require(waitForPortPollIntervalMs > 0L) { "waitForPortPollIntervalMs must be > 0" }
         require(bufferSizeBytes in 4096..(4 * 1024 * 1024)) { "bufferSizeBytes out of safe range" }
+        require(maxReplyBytes >= 0) { "maxReplyBytes must be >= 0" }
+        require(sourcePort in 0..65535) { "sourcePort must be between 0 and 65535, got $sourcePort" }
+        require(chunkDelayMs >= 0L) { "chunkDelayMs must be >= 0" }
+        require(socketReceiveBufferBytes >= 0) { "socketReceiveBufferBytes must be >= 0" }
     }
 }
 
@@ -94,6 +106,7 @@ sealed interface ProbeResult {
 
 /**
  * Precision Raw TCP file streamer implementing Netcat (`nc host port < file`) semantics:
+ * - Supports `-4`/`-6` IP family filtering, `-s`/`-p` source bind, `-i` chunk interval, and `-O`/`-I` buffer tuning.
  * - Reuses the first connected socket from Wait-for-Port so single-shot `nc -l` peers never drop.
  * - Streams in buffered chunks while computing a live SHA-256 digest.
  * - Sends TCP FIN via [Socket.shutdownOutput] on EOF when [TcpSendConfig.halfCloseOnEof] is true.
@@ -106,15 +119,17 @@ class RawTcpFileSender(
         host: String,
         port: Int,
         timeoutMs: Int = 1_500,
-        bindToWifiLan: Boolean = true
+        bindToWifiLan: Boolean = true,
+        ipFamily: IpAddressFamily = IpAddressFamily.AUTO
     ): ProbeResult = withContext(Dispatchers.IO) {
         if (host.isBlank() || port !in 1..65535) {
             return@withContext ProbeResult.Unreachable("Invalid host or port")
         }
         val startNs = System.nanoTime()
         try {
+            val resolved = NetcatAddresses.resolve(host, ipFamily)
             socketProvider.createSocket(host, bindToWifiLan).use { socket ->
-                socket.connect(InetSocketAddress(host.trim(), port), timeoutMs)
+                socket.connect(InetSocketAddress(resolved, port), timeoutMs)
             }
             val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
             ProbeResult.Reachable(rttMs)
@@ -135,7 +150,7 @@ class RawTcpFileSender(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            emit(TransferEvent.Failed(t.message ?: "Failed to connect to ${config.host}:${config.port}", t))
+            emit(TransferEvent.Failed(t.message ?: "Failed to connect to ${NetcatAddresses.formatHostPort(config.host, config.port)}", t))
             return@flow
         }
 
@@ -145,10 +160,14 @@ class RawTcpFileSender(
             socket.use { activeSocket ->
                 activeSocket.tcpNoDelay = false
                 runCatching { activeSocket.sendBufferSize = config.bufferSizeBytes }
+                if (config.socketReceiveBufferBytes > 0) {
+                    runCatching { activeSocket.receiveBufferSize = config.socketReceiveBufferBytes }
+                }
 
                 var sent = 0L
                 var lastEmitNs = startNs
                 var bytesSinceLastEmit = 0L
+                var chunkIndex = 0L
                 val buffer = ByteArray(config.bufferSizeBytes)
 
                 openInputStream().use { input ->
@@ -159,7 +178,15 @@ class RawTcpFileSender(
                         if (read == -1) break
                         if (read == 0) continue
 
+                        if (config.chunkDelayMs > 0L && chunkIndex > 0L) {
+                            delay(config.chunkDelayMs)
+                        }
+                        chunkIndex++
+
                         out.write(buffer, 0, read)
+                        if (config.chunkDelayMs > 0L) {
+                            out.flush()
+                        }
                         digest.update(buffer, 0, read)
                         sent += read
                         bytesSinceLastEmit += read
@@ -184,7 +211,7 @@ class RawTcpFileSender(
                     activeSocket.shutdownOutput()
                 }
 
-                val replyBytes = if (config.readReplyTimeoutMs > 0) {
+                val replyBytes = if (config.readReplyTimeoutMs > 0 && config.maxReplyBytes > 0) {
                     emit(TransferEvent.WaitingReply(sent))
                     readPeerReply(activeSocket, config.readReplyTimeoutMs, config.maxReplyBytes)
                 } else {
@@ -202,26 +229,41 @@ class RawTcpFileSender(
         }
     }.flowOn(Dispatchers.IO)
 
+    private fun openConfiguredSocket(config: TcpSendConfig, remoteAddr: java.net.InetAddress, connectTimeoutMs: Int): Socket {
+        val s = socketProvider.createSocket(config.host, config.bindToWifiLan)
+        try {
+            if (!config.sourceAddress.isNullOrBlank() || config.sourcePort > 0) {
+                runCatching { s.reuseAddress = true }
+                val localAddr = if (!config.sourceAddress.isNullOrBlank()) {
+                    NetcatAddresses.resolve(config.sourceAddress, config.ipFamily)
+                } else {
+                    null
+                }
+                s.bind(InetSocketAddress(localAddr, config.sourcePort))
+            }
+            s.connect(InetSocketAddress(remoteAddr, config.port), connectTimeoutMs)
+            return s
+        } catch (t: Throwable) {
+            runCatching { s.close() }
+            throw t
+        }
+    }
+
     private suspend fun connectWithOptionalWait(
         config: TcpSendConfig,
         emitEvent: suspend (TransferEvent) -> Unit
     ): Socket {
+        val remoteAddr = NetcatAddresses.resolve(config.host, config.ipFamily)
         val waitTimeoutMs = config.waitForPortTimeoutSec.coerceAtLeast(0) * 1000L
         if (waitTimeoutMs <= 0L) {
             emitEvent(TransferEvent.Connecting)
-            val s = socketProvider.createSocket(config.host, config.bindToWifiLan)
-            try {
-                s.connect(InetSocketAddress(config.host.trim(), config.port), config.connectTimeoutMs)
-                return s
-            } catch (t: Throwable) {
-                runCatching { s.close() }
-                throw t
-            }
+            return openConfiguredSocket(config, remoteAddr, config.connectTimeoutMs)
         }
 
         val startMs = System.currentTimeMillis()
         var attempt = 0
         var lastError: Throwable? = null
+        val targetDisplay = NetcatAddresses.formatHostPort(config.host, config.port)
         while (true) {
             currentCoroutineContext().ensureActive()
             attempt++
@@ -231,28 +273,24 @@ class RawTcpFileSender(
             val remainingMs = waitTimeoutMs - elapsedMs
             if (remainingMs <= 0L && attempt > 1) {
                 throw IOException(
-                    "Timed out after ${config.waitForPortTimeoutSec}s waiting for ${config.host}:${config.port}",
+                    "Timed out after ${config.waitForPortTimeoutSec}s waiting for $targetDisplay",
                     lastError
                 )
             }
 
             val probeTimeout = minOf(config.connectTimeoutMs.toLong(), remainingMs.coerceAtLeast(300L)).toInt()
-            val candidate = socketProvider.createSocket(config.host, config.bindToWifiLan)
             try {
-                candidate.connect(InetSocketAddress(config.host.trim(), config.port), probeTimeout)
-                return candidate
+                return openConfiguredSocket(config, remoteAddr, probeTimeout)
             } catch (ce: CancellationException) {
-                runCatching { candidate.close() }
                 throw ce
             } catch (t: Throwable) {
-                runCatching { candidate.close() }
                 lastError = t
             }
 
             val afterAttemptElapsed = System.currentTimeMillis() - startMs
             if (afterAttemptElapsed >= waitTimeoutMs) {
                 throw IOException(
-                    "Timed out after ${config.waitForPortTimeoutSec}s waiting for ${config.host}:${config.port}",
+                    "Timed out after ${config.waitForPortTimeoutSec}s waiting for $targetDisplay",
                     lastError
                 )
             }

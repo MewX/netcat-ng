@@ -8,17 +8,26 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.OutputStream
-import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 
 data class TcpReceiveConfig(
     val port: Int,
     val allowPrivilegedPort: Boolean = false,
     val allowEphemeralZero: Boolean = false,
-    val bufferSizeBytes: Int = NetcatEngineInfo.DEFAULT_BUFFER_SIZE_BYTES
+    val bufferSizeBytes: Int = NetcatEngineInfo.DEFAULT_BUFFER_SIZE_BYTES,
+    val bindAddress: String? = null,
+    val ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+    val reuseAddress: Boolean = true,
+    val acceptTimeoutMs: Int = 0,
+    val readIdleTimeoutMs: Int = 0,
+    val autoReplyBytes: ByteArray? = null
 ) {
     init {
         val valid = when {
@@ -33,6 +42,39 @@ data class TcpReceiveConfig(
                 "Invalid listen port: $port"
             }
         }
+        require(bufferSizeBytes in 4096..(4 * 1024 * 1024)) { "bufferSizeBytes out of safe range" }
+        require(acceptTimeoutMs >= 0) { "acceptTimeoutMs must be >= 0" }
+        require(readIdleTimeoutMs >= 0) { "readIdleTimeoutMs must be >= 0" }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TcpReceiveConfig) return false
+        return port == other.port &&
+            allowPrivilegedPort == other.allowPrivilegedPort &&
+            allowEphemeralZero == other.allowEphemeralZero &&
+            bufferSizeBytes == other.bufferSizeBytes &&
+            bindAddress == other.bindAddress &&
+            ipFamily == other.ipFamily &&
+            reuseAddress == other.reuseAddress &&
+            acceptTimeoutMs == other.acceptTimeoutMs &&
+            readIdleTimeoutMs == other.readIdleTimeoutMs &&
+            ((autoReplyBytes == null && other.autoReplyBytes == null) ||
+                (autoReplyBytes != null && other.autoReplyBytes != null && autoReplyBytes.contentEquals(other.autoReplyBytes)))
+    }
+
+    override fun hashCode(): Int {
+        var result = port
+        result = 31 * result + allowPrivilegedPort.hashCode()
+        result = 31 * result + allowEphemeralZero.hashCode()
+        result = 31 * result + bufferSizeBytes
+        result = 31 * result + (bindAddress?.hashCode() ?: 0)
+        result = 31 * result + ipFamily.hashCode()
+        result = 31 * result + reuseAddress.hashCode()
+        result = 31 * result + acceptTimeoutMs
+        result = 31 * result + readIdleTimeoutMs
+        result = 31 * result + (autoReplyBytes?.contentHashCode() ?: 0)
+        return result
     }
 }
 
@@ -44,22 +86,52 @@ sealed interface ReceiveEvent {
         val remoteAddress: String,
         val bytesReceived: Long,
         val durationMs: Long,
-        val sha256Hex: String
+        val sha256Hex: String,
+        val connectionIndex: Int = 1
     ) : ReceiveEvent
     data class Failed(val message: String, val cause: Throwable? = null) : ReceiveEvent
 }
 
 /**
- * Implements `nc -l -p <port> > output`: accepts a single incoming TCP connection and streams all
- * received bytes directly into [openOutputStream] while computing a live SHA-256 digest.
+ * Implements `nc -l [-k] [-4|-6] [-s addr] [-w timeout] <port> > output`:
+ * - Dual-stack wildcard bind by default (accepts both IPv4 and IPv6 clients).
+ * - Supports explicit `-s` bind address, `-4`/`-6` family, `SO_REUSEADDR`, `-w` accept/read idle timeouts,
+ *   optional reply bytes after EOF, and `-k` sequential multi-file reception ([receiveMultipleFiles]).
  */
 class TcpFileReceiver {
     fun receiveSingleFile(
         config: TcpReceiveConfig,
         openOutputStream: () -> OutputStream
+    ): Flow<ReceiveEvent> = receiveInternal(
+        config = config,
+        keepOpen = false,
+        maxConnections = 1,
+        openOutputStreamForConnection = { _, _ -> openOutputStream() }
+    )
+
+    /**
+     * Implements `nc -l -k`: stays listening across multiple sequential peer connections until
+     * cancelled or [maxConnections] (if > 0) have completed.
+     */
+    fun receiveMultipleFiles(
+        config: TcpReceiveConfig,
+        maxConnections: Int = 0,
+        openOutputStreamForConnection: (connectionIndex: Int, remoteAddress: String) -> OutputStream
+    ): Flow<ReceiveEvent> = receiveInternal(
+        config = config,
+        keepOpen = true,
+        maxConnections = maxConnections,
+        openOutputStreamForConnection = openOutputStreamForConnection
+    )
+
+    private fun receiveInternal(
+        config: TcpReceiveConfig,
+        keepOpen: Boolean,
+        maxConnections: Int,
+        openOutputStreamForConnection: (connectionIndex: Int, remoteAddress: String) -> OutputStream
     ): Flow<ReceiveEvent> = channelFlow {
         val server = try {
-            ServerSocket(config.port, 1, InetAddress.getByName("0.0.0.0"))
+            openServerSocket(config)
         } catch (t: Throwable) {
             trySend(ReceiveEvent.Failed(t.message ?: "Unable to bind port ${config.port}", t))
             close()
@@ -69,45 +141,33 @@ class TcpFileReceiver {
         val job = launch(Dispatchers.IO) {
             try {
                 trySend(ReceiveEvent.Listening(server.localPort))
-                val client = server.accept()
-                client.use { socket ->
-                    val remoteHost = socket.inetAddress?.hostAddress ?: "unknown"
-                    trySend(ReceiveEvent.PeerConnected(remoteHost, socket.port))
-
-                    val startNs = System.nanoTime()
-                    var lastEmitNs = startNs
-                    var bytesSinceEmit = 0L
-                    var totalReceived = 0L
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    val buf = ByteArray(config.bufferSizeBytes)
-
-                    openOutputStream().use { out ->
-                        val inp = socket.getInputStream()
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val n = inp.read(buf)
-                            if (n == -1) break
-                            if (n == 0) continue
-                            out.write(buf, 0, n)
-                            digest.update(buf, 0, n)
-                            totalReceived += n
-                            bytesSinceEmit += n
-
-                            val nowNs = System.nanoTime()
-                            val deltaNs = nowNs - lastEmitNs
-                            if (deltaNs >= 100_000_000L) {
-                                val bps = (bytesSinceEmit * 1_000_000_000L) / deltaNs.coerceAtLeast(1L)
-                                trySend(ReceiveEvent.Receiving(totalReceived, bps))
-                                lastEmitNs = nowNs
-                                bytesSinceEmit = 0L
-                            }
-                        }
-                        out.flush()
+                var connectionIndex = 0
+                while (isActive) {
+                    val client = try {
+                        server.accept()
+                    } catch (te: SocketTimeoutException) {
+                        trySend(ReceiveEvent.Failed("Timed out waiting for incoming connection after ${config.acceptTimeoutMs} ms", te))
+                        break
+                    }
+                    connectionIndex++
+                    try {
+                        handleClientSocket(
+                            socket = client,
+                            config = config,
+                            connectionIndex = connectionIndex,
+                            openOutputStream = openOutputStreamForConnection,
+                            emitEvent = { trySend(it) }
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        trySend(ReceiveEvent.Failed(t.message ?: "Receive failed", t))
+                        if (!keepOpen) break
                     }
 
-                    val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-                    val shaHex = HexCodec.encode(digest.digest(), spaced = false)
-                    trySend(ReceiveEvent.Completed(remoteHost, totalReceived, durationMs, shaHex))
+                    if (!keepOpen || (maxConnections > 0 && connectionIndex >= maxConnections)) {
+                        break
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -126,4 +186,81 @@ class TcpFileReceiver {
             job.cancel()
         }
     }.flowOn(Dispatchers.IO)
+
+    private suspend fun handleClientSocket(
+        socket: Socket,
+        config: TcpReceiveConfig,
+        connectionIndex: Int,
+        openOutputStream: (connectionIndex: Int, remoteAddress: String) -> OutputStream,
+        emitEvent: (ReceiveEvent) -> Unit
+    ) {
+        socket.use { active ->
+            if (config.readIdleTimeoutMs > 0) {
+                active.soTimeout = config.readIdleTimeoutMs
+            }
+            val remoteHost = active.inetAddress?.hostAddress ?: "unknown"
+            emitEvent(ReceiveEvent.PeerConnected(remoteHost, active.port))
+
+            val startNs = System.nanoTime()
+            var lastEmitNs = startNs
+            var bytesSinceEmit = 0L
+            var totalReceived = 0L
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(config.bufferSizeBytes)
+
+            openOutputStream(connectionIndex, remoteHost).use { out ->
+                val inp = active.getInputStream()
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val n = inp.read(buf)
+                    if (n == -1) break
+                    if (n == 0) continue
+                    out.write(buf, 0, n)
+                    digest.update(buf, 0, n)
+                    totalReceived += n
+                    bytesSinceEmit += n
+
+                    val nowNs = System.nanoTime()
+                    val deltaNs = nowNs - lastEmitNs
+                    if (deltaNs >= 100_000_000L) {
+                        val bps = (bytesSinceEmit * 1_000_000_000L) / deltaNs.coerceAtLeast(1L)
+                        emitEvent(ReceiveEvent.Receiving(totalReceived, bps))
+                        lastEmitNs = nowNs
+                        bytesSinceEmit = 0L
+                    }
+                }
+                out.flush()
+            }
+
+            val reply = config.autoReplyBytes
+            if (reply != null && reply.isNotEmpty()) {
+                runCatching {
+                    val out = active.getOutputStream()
+                    out.write(reply)
+                    out.flush()
+                }
+            }
+
+            val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            val shaHex = HexCodec.encode(digest.digest(), spaced = false)
+            emitEvent(ReceiveEvent.Completed(remoteHost, totalReceived, durationMs, shaHex, connectionIndex))
+        }
+    }
+
+    internal fun openServerSocket(config: TcpReceiveConfig): ServerSocket {
+        val bindAddr = NetcatAddresses.resolveBindAddress(config.bindAddress, config.ipFamily)
+        val ss = ServerSocket()
+        try {
+            runCatching { ss.reuseAddress = config.reuseAddress }
+            val endpoint = if (bindAddr != null) InetSocketAddress(bindAddr, config.port) else InetSocketAddress(config.port)
+            ss.bind(endpoint, 8)
+            if (config.acceptTimeoutMs > 0) {
+                ss.soTimeout = config.acceptTimeoutMs
+            }
+            return ss
+        } catch (t: Throwable) {
+            runCatching { ss.close() }
+            throw t
+        }
+    }
 }

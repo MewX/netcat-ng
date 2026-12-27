@@ -11,9 +11,7 @@ import kotlinx.coroutines.flow.flowOn
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 
 sealed interface FlowStepSpec {
     val label: String
@@ -24,7 +22,8 @@ sealed interface FlowStepSpec {
         val port: Int,
         val timeoutSec: Int = 30,
         val pollIntervalMs: Long = 1_000L,
-        val bindToWifiLan: Boolean = true
+        val bindToWifiLan: Boolean = true,
+        val ipFamily: IpAddressFamily = IpAddressFamily.AUTO
     ) : FlowStepSpec
 
     data class SendStream(
@@ -46,7 +45,9 @@ sealed interface FlowStepSpec {
         val protocol: TransportProtocol = TransportProtocol.TCP,
         val payload: ByteArray,
         val waitForReplyMs: Int = 500,
-        val bindToWifiLan: Boolean = true
+        val bindToWifiLan: Boolean = true,
+        val ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+        val broadcast: Boolean = false
     ) : FlowStepSpec {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -57,7 +58,9 @@ sealed interface FlowStepSpec {
                 protocol == other.protocol &&
                 payload.contentEquals(other.payload) &&
                 waitForReplyMs == other.waitForReplyMs &&
-                bindToWifiLan == other.bindToWifiLan
+                bindToWifiLan == other.bindToWifiLan &&
+                ipFamily == other.ipFamily &&
+                broadcast == other.broadcast
         }
 
         override fun hashCode(): Int {
@@ -68,6 +71,8 @@ sealed interface FlowStepSpec {
             result = 31 * result + payload.contentHashCode()
             result = 31 * result + waitForReplyMs
             result = 31 * result + bindToWifiLan.hashCode()
+            result = 31 * result + ipFamily.hashCode()
+            result = 31 * result + broadcast.hashCode()
             return result
         }
     }
@@ -79,8 +84,32 @@ data class FlowStepResult(
     val summary: String,
     val durationMs: Long,
     val sha256Hex: String? = null,
-    val bytesTransferred: Long = 0L
-)
+    val bytesTransferred: Long = 0L,
+    val replyBytes: ByteArray = ByteArray(0)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is FlowStepResult) return false
+        return stepIndex == other.stepIndex &&
+            label == other.label &&
+            summary == other.summary &&
+            durationMs == other.durationMs &&
+            sha256Hex == other.sha256Hex &&
+            bytesTransferred == other.bytesTransferred &&
+            replyBytes.contentEquals(other.replyBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = stepIndex
+        result = 31 * result + label.hashCode()
+        result = 31 * result + summary.hashCode()
+        result = 31 * result + durationMs.hashCode()
+        result = 31 * result + (sha256Hex?.hashCode() ?: 0)
+        result = 31 * result + bytesTransferred.hashCode()
+        result = 31 * result + replyBytes.contentHashCode()
+        return result
+    }
+}
 
 sealed interface FlowRunEvent {
     data class StepStarted(val stepIndex: Int, val totalSteps: Int, val label: String) : FlowRunEvent
@@ -124,17 +153,18 @@ class FlowRunner(
                         val deadlineMs = System.currentTimeMillis() + step.timeoutSec.coerceAtLeast(1) * 1000L
                         var attempt = 0
                         var reachableRtt = -1L
+                        val displayTarget = NetcatAddresses.formatHostPort(step.host, step.port)
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             attempt++
                             val now = System.currentTimeMillis()
                             val remaining = deadlineMs - now
-                            val fraction = (1f - (remaining.toFloat() / (step.timeoutSec * 1000f))).coerceIn(0f, 1f)
+                            val fraction = (1f - (remaining.toFloat() / (step.timeoutSec.coerceAtLeast(1) * 1000f))).coerceIn(0f, 1f)
                             emit(
                                 FlowRunEvent.StepProgress(
                                     index,
                                     total,
-                                    "Probing ${step.host}:${step.port} (attempt #$attempt)",
+                                    "Probing $displayTarget (attempt #$attempt)",
                                     fraction
                                 )
                             )
@@ -142,7 +172,8 @@ class FlowRunner(
                                 host = step.host,
                                 port = step.port,
                                 timeoutMs = minOf(1_500L, remaining.coerceAtLeast(300L)).toInt(),
-                                bindToWifiLan = step.bindToWifiLan
+                                bindToWifiLan = step.bindToWifiLan,
+                                ipFamily = step.ipFamily
                             )
                             if (probe is ProbeResult.Reachable) {
                                 reachableRtt = probe.rttMs
@@ -153,7 +184,7 @@ class FlowRunner(
                                     FlowRunEvent.FlowFailed(
                                         index,
                                         step.label,
-                                        "Port ${step.host}:${step.port} did not open within ${step.timeoutSec}s"
+                                        "Port $displayTarget did not open within ${step.timeoutSec}s"
                                     )
                                 )
                                 return@flow
@@ -210,7 +241,8 @@ class FlowRunner(
                             summary = "Sent ${HexCodec.formatBytesReadable(done.bytesSent)} in ${done.durationMs} ms",
                             durationMs = done.durationMs,
                             sha256Hex = done.sha256Hex,
-                            bytesTransferred = done.bytesSent
+                            bytesTransferred = done.bytesSent,
+                            replyBytes = done.replyBytes
                         )
                         results += res
                         emit(FlowRunEvent.StepCompleted(index, total, res))
@@ -252,7 +284,8 @@ class FlowRunner(
                                         port = step.port,
                                         halfCloseOnEof = true,
                                         readReplyTimeoutMs = step.waitForReplyMs,
-                                        bindToWifiLan = step.bindToWifiLan
+                                        bindToWifiLan = step.bindToWifiLan,
+                                        ipFamily = step.ipFamily
                                     ),
                                     totalBytes = step.payload.size.toLong(),
                                     openInputStream = { ByteArrayInputStream(step.payload) }
@@ -275,17 +308,33 @@ class FlowRunner(
                                     summary = "Sent ${done.bytesSent} B TCP",
                                     durationMs = done.durationMs,
                                     sha256Hex = done.sha256Hex,
-                                    bytesTransferred = done.bytesSent
+                                    bytesTransferred = done.bytesSent,
+                                    replyBytes = done.replyBytes
                                 )
                                 results += res
                                 emit(FlowRunEvent.StepCompleted(index, total, res))
                             }
 
                             TransportProtocol.UDP -> {
-                                DatagramSocket().use { ds ->
-                                    val addr = InetAddress.getByName(step.host.trim())
+                                var replyBytes = ByteArray(0)
+                                socketProvider.createDatagramSocket(step.host, step.bindToWifiLan).use { ds ->
+                                    if (step.broadcast) {
+                                        runCatching { ds.broadcast = true }
+                                    }
+                                    val addr = NetcatAddresses.resolve(step.host, step.ipFamily)
                                     val pkt = DatagramPacket(step.payload, step.payload.size, addr, step.port)
                                     ds.send(pkt)
+                                    if (step.waitForReplyMs > 0) {
+                                        ds.soTimeout = step.waitForReplyMs
+                                        val rxBuf = ByteArray(8192)
+                                        val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
+                                        try {
+                                            ds.receive(rxPkt)
+                                            replyBytes = rxPkt.data.copyOfRange(rxPkt.offset, rxPkt.offset + rxPkt.length)
+                                        } catch (_: SocketTimeoutException) {
+                                            // No reply received within window
+                                        }
+                                    }
                                 }
                                 val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
                                 val res = FlowStepResult(
@@ -294,7 +343,8 @@ class FlowRunner(
                                     summary = "Sent ${step.payload.size} B UDP",
                                     durationMs = dur,
                                     sha256Hex = HexCodec.sha256Hex(step.payload),
-                                    bytesTransferred = step.payload.size.toLong()
+                                    bytesTransferred = step.payload.size.toLong(),
+                                    replyBytes = replyBytes
                                 )
                                 results += res
                                 emit(FlowRunEvent.StepCompleted(index, total, res))
