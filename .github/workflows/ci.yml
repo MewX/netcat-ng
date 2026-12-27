@@ -1,0 +1,57 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      CI: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK (API 37.2 & Build-Tools 37.0.0)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-37.2
+            build-tools;37.0.0
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+
+      - name: Run pure JVM Netcat engine tests
+        working-directory: android
+        run: ./gradlew :core:netcat:test --stacktrace
+
+      - name: Run Android module & dual-flavor unit tests
+        working-directory: android
+        run: ./gradlew :core:network:testDebugUnitTest :core:data:testDebugUnitTest :app:testPlayDebugUnitTest :app:testFossDebugUnitTest --stacktrace
+
+      - name: Build playRelease AAB/APK and fossRelease APK
+        working-directory: android
+        run: ./gradlew :app:bundlePlayRelease :app:assemblePlayRelease :app:assembleFossRelease --stacktrace
+
+      - name: Verify Google Play compliance gate (permissions, leakage, size)
+        run: python3 scripts/verify_play_compliance.py --android-dir android --variant playRelease --max-mb 6.0

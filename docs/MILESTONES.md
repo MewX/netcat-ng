@@ -5,16 +5,16 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 ---
 
 ## M0 — Repository Layout, Multi-Module Gradle Skeleton & GitHub Actions CI
-- [ ] Finalize top-level directory layout (`android/`, `docs/`, `scripts/`, `.github/`; reserved: `presets/`, `branding/`, `website/`)
-- [ ] Scaffold 4-module Gradle project under `android/`:
+- [x] Finalize top-level directory layout (`android/`, `docs/`, `scripts/`, `.github/`; reserved: `presets/`, `branding/`, `website/`)
+- [x] Scaffold 4-module Gradle project under `android/`:
   - `:app` (Android Application, `org.mewx.nc`, `play` & `foss` product flavors)
   - `:core:netcat` (Pure Kotlin/JVM library, zero Android SDK dependency)
   - `:core:network` (Android Library)
   - `:core:data` (Android Library)
-- [ ] Configure `gradle/libs.versions.toml` with Kotlin, Jetpack Compose BOM + Material 3 Expressive (`1.5.0+`), Room, DataStore, Coroutines, Serialization, and test frameworks
-- [ ] Add automated compliance scripts in `scripts/` (Manifest permission audit + `play` flavor leakage check)
-- [ ] Configure `.github/workflows/ci.yml` (JVM tests, Android unit tests, `play` & `foss` builds, compliance gates)
-- [ ] Verify clean local build & CI green baseline
+- [x] Configure `gradle/libs.versions.toml` with Kotlin, Jetpack Compose BOM + Material 3 Expressive (`1.5.0+`), Room, DataStore, Coroutines, Serialization, and test frameworks
+- [x] Add automated compliance scripts in `scripts/` (Manifest permission audit + `play` flavor leakage check)
+- [x] Configure `.github/workflows/ci.yml` (JVM tests, Android unit tests, `play` & `foss` builds, compliance gates)
+- [x] Verify clean local build & CI green baseline
 
 ## M1 — Pure JVM Netcat Engine (`:core:netcat`) & Loopback Test Suite
 - [ ] `RawTcpFileSender`: buffered 128 KiB streaming, `shutdownOutput()` half-close, configurable peer reply capture (UTF-8/HEX), live `MB/s` + live SHA-256, `Wait-for-Port` polling & cancellation
