@@ -52,10 +52,10 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] ViewModel & state unit tests across features
 
 ## M6 — Release Hardening, Adaptive Icon, Dual-Flavor Gates & Release Workflow
-- [ ] Original Cobalt Blue (`#003791`) + Midnight Black adaptive launcher icon (vector XML, zero trademark symbols)
-- [ ] R8 minification & ProGuard rules, verified `playRelease` AAB (`< 6 MB`) & `fossRelease` APK builds
-- [ ] Automated CI gate verification: Manifest permission allowlist + zero `src/foss/` string leakage in `playRelease`
-- [ ] `.github/workflows/release.yml` for tagged GitHub Releases (`foss` APK + `play` compliance verification)
+- [x] Original Cobalt Blue (`#003791`) + Midnight Black adaptive launcher icon (vector XML, zero trademark symbols)
+- [x] R8 minification & ProGuard rules, verified `playRelease` AAB (`< 6 MB`) & `fossRelease` APK builds
+- [x] Automated CI gate verification: Manifest permission allowlist + zero `src/foss/` string leakage in `playRelease`
+- [x] `.github/workflows/release.yml` for tagged GitHub Releases (`foss` APK + `play` compliance verification)
 
 ## M7 — Official Website (`https://nc.mewx.org`) & Play Store Launch *(Deferred — Final Phase)*
 - [ ] Static landing page + `/privacy` policy in `website/` deployed via `gh-pages`

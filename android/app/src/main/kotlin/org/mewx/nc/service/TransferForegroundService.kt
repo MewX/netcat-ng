@@ -13,6 +13,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.mewx.nc.MainActivity
+import org.mewx.nc.R
 
 class TransferForegroundService : Service() {
 
@@ -89,7 +90,7 @@ class TransferForegroundService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setSmallIcon(R.drawable.ic_stat_stream)
             .setContentTitle(title)
             .setContentText(detail)
             .setOngoing(true)
