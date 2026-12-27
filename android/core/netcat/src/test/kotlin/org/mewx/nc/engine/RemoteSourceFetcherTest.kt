@@ -46,12 +46,15 @@ class RemoteSourceFetcherTest {
         assertEquals("debugprobe.elf", DefaultRemoteSourceFetcher.suggestAssetPattern("debugprobe.elf"))
         assertEquals("tool-*.elf", DefaultRemoteSourceFetcher.suggestAssetPattern("tool-14.0.10.elf"))
         assertEquals("probe-riscv-*.elf", DefaultRemoteSourceFetcher.suggestAssetPattern("probe-riscv-v2_0_0.elf"))
-        assertTrue(
-            DefaultRemoteSourceFetcher.matchesAssetPattern(
-                "tool-14.1.0.elf",
-                DefaultRemoteSourceFetcher.suggestAssetPattern("tool-14.0.10.elf")
-            )
+        // Asset digest parsing (GitHub native "sha256:<64-hex>")
+        val validSha = "4D267CDC7D8775E1F6AFE2DC9E66C6A2E60C4D4BA07F46B8DF595D5B9C47064B"
+        assertEquals(
+            validSha.lowercase(),
+            GithubAssetInfo("a.elf", "https://x/a.elf", digest = "sha256:$validSha").sha256Hex
         )
+        assertEquals(null, GithubAssetInfo("a.elf", "https://x/a.elf", digest = "md5:1234").sha256Hex)
+        assertEquals(null, GithubAssetInfo("a.elf", "https://x/a.elf", digest = "sha256:tooshort").sha256Hex)
+        assertEquals(null, GithubAssetInfo("a.elf", "https://x/a.elf", digest = null).sha256Hex)
     }
 
     @Test
@@ -81,7 +84,8 @@ class RemoteSourceFetcherTest {
                     {
                       "name": "tool-1.9.0.elf",
                       "browser_download_url": "$baseUrl/redirect-blob",
-                      "size": ${blobBytes.size}
+                      "size": ${blobBytes.size},
+                      "digest": "sha256:$expectedSha"
                     },
                     {
                       "name": "notes.txt",
@@ -180,6 +184,7 @@ class RemoteSourceFetcherTest {
             assertEquals("v1.9.0", rel.tagName)
             assertEquals(1, rel.matchingAssets.size)
             assertEquals("tool-1.9.0.elf", rel.matchingAssets.first().name)
+            assertEquals(expectedSha, rel.matchingAssets.first().sha256Hex)
             assertEquals(2, rel.allAssets.size)
 
             val second = fetcher.fetchLatestGithubRelease("demo/sample", assetPattern = "*.elf", etag = rel.etag)

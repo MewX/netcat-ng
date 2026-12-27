@@ -264,4 +264,16 @@
     <string name="action_copy_sha">复制 SHA-256</string>
     <string name="action_copy_command">复制命令</string>
     <string name="action_show_qr">显示二维码</string>
+    <string name="version_badge_changed">%1$s 远端文件已变更</string>
+    <string name="version_badge_removed">仅本地保留（远端已移除）</string>
+    <string name="version_changed_notice">同名标签 %1$s 下的远端文件哈希或内容已发生变化。在您确认替换前，将继续使用本地可信副本。</string>
+    <string name="version_local_hash_label">本地可信副本：%1$s</string>
+    <string name="version_remote_hash_label">远端新文件：%1$s</string>
+    <string name="version_accept_replace">确认并替换 (%1$s)</string>
+    <string name="version_removed_notice">远端已找不到发行版本 %1$s（可能被删除或撤回）。您的本地副本完好无损，仍可随时离线发送。</string>
+    <string name="version_export_backup">导出本地副本备份</string>
+    <string name="toast_same_tag_changed">警告：%1$s 远端二进制已变更（当前保留本地副本）</string>
+    <string name="toast_upstream_removed">远端已移除 %1$s，本地副本完好可用</string>
+    <string name="toast_backup_exported">已导出本地备份：%1$s</string>
+    <string name="toast_backup_failed">导出备份失败：%1$s</string>
 </resources>

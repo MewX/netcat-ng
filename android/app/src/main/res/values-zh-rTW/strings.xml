@@ -264,4 +264,16 @@
     <string name="action_copy_sha">複製 SHA-256</string>
     <string name="action_copy_command">複製指令</string>
     <string name="action_show_qr">顯示 QR 碼</string>
+    <string name="version_badge_changed">%1$s 遠端檔案已變更</string>
+    <string name="version_badge_removed">僅本機保留（遠端已移除）</string>
+    <string name="version_changed_notice">同名標籤 %1$s 下的遠端檔案雜湊或內容已變更。在您確認替換前，將繼續使用本機可信副本。</string>
+    <string name="version_local_hash_label">本機可信副本：%1$s</string>
+    <string name="version_remote_hash_label">遠端新檔案：%1$s</string>
+    <string name="version_accept_replace">確認並替換 (%1$s)</string>
+    <string name="version_removed_notice">遠端已找不到發行版本 %1$s（可能被刪除或撤回）。您的本機副本完好無損，仍可隨時離線傳送。</string>
+    <string name="version_export_backup">匯出本機副本備份</string>
+    <string name="toast_same_tag_changed">警告：%1$s 遠端二進位檔已變更（目前保留本機副本）</string>
+    <string name="toast_upstream_removed">遠端已移除 %1$s，本機副本完好可用</string>
+    <string name="toast_backup_exported">已匯出本機備份：%1$s</string>
+    <string name="toast_backup_failed">匯出備份失敗：%1$s</string>
 </resources>

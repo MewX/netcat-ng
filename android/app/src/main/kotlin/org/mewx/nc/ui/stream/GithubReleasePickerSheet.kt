@@ -17,8 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -341,11 +343,15 @@ fun SourceVersionDialog(
     onCheckUpdates: () -> Unit,
     onApplyUpdate: () -> Unit,
     onRollback: () -> Unit,
+    onExportLocalBackup: () -> Unit,
     onBrowseAllReleases: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val extended = LocalNetcatExtendedColors.current
     val currentTag = source.activeVersionTag
+    val hasLocalFile = remember(source.cachedBlobPath) {
+        source.cachedBlobPath?.let { java.io.File(it) }?.let { it.isFile && it.length() > 0L } == true
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -393,7 +399,119 @@ fun SourceVersionDialog(
                 }
 
                 val latestTag = source.latestAvailableTag
-                if (source.hasPendingUpdate && latestTag != null && currentTag != null) {
+
+                // 1) Same-Tag Binary Mutation Warning (Amber/Error distinct card with side-by-side SHA-256 diff)
+                if (source.isSameTagBinaryChanged && currentTag != null) {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(
+                                    Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.version_badge_changed, currentTag),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.version_changed_notice, currentTag),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            val localDesc = buildString {
+                                source.sha256Hex?.let { append(it.take(14)).append("…") }
+                                if (source.sizeBytes > 0) append(" (${HexCodec.formatBytesReadable(source.sizeBytes)})")
+                            }.ifBlank { "—" }
+                            val remoteDesc = buildString {
+                                source.latestAvailableSha256Hex?.let { append(it.take(14)).append("…") }
+                                    ?: source.latestAvailableUpdatedAt?.take(10)?.let { append(it) }
+                                if (source.latestAvailableSizeBytes > 0) {
+                                    append(" (${HexCodec.formatBytesReadable(source.latestAvailableSizeBytes)})")
+                                }
+                            }.ifBlank { "—" }
+                            Text(
+                                text = stringResource(R.string.version_local_hash_label, localDesc),
+                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = stringResource(R.string.version_remote_hash_label, remoteDesc),
+                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            if (!source.latestAvailableDownloadUrl.isNullOrBlank()) {
+                                Button(
+                                    enabled = !busy,
+                                    onClick = onApplyUpdate,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    )
+                                ) {
+                                    Text(stringResource(R.string.version_accept_replace, currentTag))
+                                }
+                            }
+                        }
+                    }
+                } else if (source.isUpstreamRemoved && currentTag != null) {
+                    // 2) Upstream Deleted / Yanked Release Notice (Local copy remains 100% intact & exportable!)
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                        border = BorderStroke(1.dp, extended.warning),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(
+                                    Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = extended.warning,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.version_badge_removed),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = extended.warning
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.version_removed_notice, currentTag),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (latestTag != null && latestTag != currentTag && !source.latestAvailableDownloadUrl.isNullOrBlank()) {
+                                Button(
+                                    enabled = !busy,
+                                    onClick = onApplyUpdate,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                ) {
+                                    Text(stringResource(R.string.version_update_now, latestTag))
+                                }
+                            }
+                        }
+                    }
+                } else if (source.hasPendingUpdate && latestTag != null && currentTag != null) {
+                    // 3) Normal Newer Release Available Notice (v1.8 -> v1.9)
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -424,6 +542,13 @@ fun SourceVersionDialog(
                 }
 
                 if (source.canRollback && source.previousTag != null) {
+                    val prevSha = source.previousSha256Hex
+                    val prevLabel = buildString {
+                        append(source.previousTag)
+                        if (source.previousTag == currentTag && !prevSha.isNullOrBlank()) {
+                            append(" (${prevSha.take(8)})")
+                        }
+                    }
                     OutlinedButton(
                         enabled = !busy,
                         onClick = onRollback,
@@ -431,7 +556,19 @@ fun SourceVersionDialog(
                     ) {
                         Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.version_rollback, source.previousTag!!))
+                        Text(stringResource(R.string.version_rollback, prevLabel))
+                    }
+                }
+
+                if (hasLocalFile) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = onExportLocalBackup,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.version_export_backup))
                     }
                 }
 
@@ -459,7 +596,7 @@ fun SourceVersionDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(
-                    if (currentTag != null && source.hasPendingUpdate) {
+                    if (currentTag != null && (source.hasPendingUpdate || source.isUpstreamRemoved)) {
                         stringResource(R.string.version_keep_current, currentTag)
                     } else {
                         stringResource(R.string.action_close)

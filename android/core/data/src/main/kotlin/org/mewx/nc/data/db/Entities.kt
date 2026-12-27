@@ -28,6 +28,13 @@ enum class BinarySourceKind {
     HTTPS_URL
 }
 
+enum class UpstreamSyncStatus {
+    NORMAL,
+    UPDATE_AVAILABLE,
+    SAME_TAG_BINARY_CHANGED,
+    UPSTREAM_REMOVED
+}
+
 @Entity(tableName = "binary_sources")
 data class BinarySourceEntity(
     @PrimaryKey val id: String,
@@ -56,24 +63,40 @@ data class BinarySourceEntity(
     val previousFileName: String? = null,
     val previousBlobPath: String? = null,
     val previousSha256Hex: String? = null,
-    val previousSizeBytes: Long = -1L
+    val previousSizeBytes: Long = -1L,
+    // Supply-chain integrity & yanked-release resilience (Room v3)
+    val pinnedAssetUpdatedAt: String? = null,
+    val upstreamStatus: String = UpstreamSyncStatus.NORMAL.name,
+    val latestAvailableSha256Hex: String? = null,
+    val latestAvailableUpdatedAt: String? = null
 ) {
     fun kindEnum(): BinarySourceKind =
         runCatching { BinarySourceKind.valueOf(kind) }.getOrDefault(BinarySourceKind.LOCAL_SAF)
+
+    fun upstreamStatusEnum(): UpstreamSyncStatus =
+        runCatching { UpstreamSyncStatus.valueOf(upstreamStatus) }.getOrDefault(UpstreamSyncStatus.NORMAL)
 
     /** Active version tag currently pinned or cached on disk. */
     val activeVersionTag: String?
         get() = pinnedTag?.takeIf { it.isNotBlank() } ?: cachedTag?.takeIf { it.isNotBlank() }
 
-    /** True when a newer release was detected without overwriting the user's pinned copy. */
+    /** True when the remote binary under the SAME pinned tag has a different hash/size/timestamp. */
+    val isSameTagBinaryChanged: Boolean
+        get() = upstreamStatusEnum() == UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED
+
+    /** True when the upstream release/tag/repo was deleted (404 / yanked) while our local copy remains usable. */
+    val isUpstreamRemoved: Boolean
+        get() = upstreamStatusEnum() == UpstreamSyncStatus.UPSTREAM_REMOVED
+
+    /** True when a newer version OR a same-tag re-upload awaits explicit user approval. */
     val hasPendingUpdate: Boolean
         get() {
             val latest = latestAvailableTag?.takeIf { it.isNotBlank() } ?: return false
             val current = activeVersionTag ?: return false
-            return latest != current
+            return latest != current || isSameTagBinaryChanged
         }
 
-    /** True when a previous downloaded version is retained on disk for instant rollback. */
+    /** True when a previous downloaded version (even under the same tag!) is retained on disk for rollback. */
     val canRollback: Boolean
         get() = !previousTag.isNullOrBlank() && !previousBlobPath.isNullOrBlank()
 }

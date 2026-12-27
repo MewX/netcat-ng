@@ -264,4 +264,16 @@
     <string name="action_copy_sha">Copier SHA-256</string>
     <string name="action_copy_command">Copier la commande</string>
     <string name="action_show_qr">Afficher le code QR</string>
+    <string name="version_badge_changed">Binaire %1$s modifié</string>
+    <string name="version_badge_removed">Local uniquement (retiré en amont)</string>
+    <string name="version_changed_notice">Le binaire distant sous le tag %1$s a changé. Votre copie locale de confiance reste active jusqu\'à ce que vous choisissiez de la remplacer.</string>
+    <string name="version_local_hash_label">Local de confiance : %1$s</string>
+    <string name="version_remote_hash_label">Fichier distant : %1$s</string>
+    <string name="version_accept_replace">Accepter et remplacer (%1$s)</string>
+    <string name="version_removed_notice">La version %1$s n\'est plus disponible en amont. Votre copie locale reste intacte et prête à l\'envoi.</string>
+    <string name="version_export_backup">Exporter la sauvegarde locale</string>
+    <string name="toast_same_tag_changed">Attention : le binaire %1$s a changé en amont (copie locale conservée)</string>
+    <string name="toast_upstream_removed">%1$s retiré en amont — la copie locale est intacte</string>
+    <string name="toast_backup_exported">Sauvegarde locale exportée : %1$s</string>
+    <string name="toast_backup_failed">Échec de l\'export de la sauvegarde : %1$s</string>
 </resources>

@@ -24,8 +24,21 @@ data class GithubAssetInfo(
     @SerialName("browser_download_url") val downloadUrl: String,
     val size: Long = -1L,
     @SerialName("content_type") val contentType: String = "application/octet-stream",
-    @SerialName("updated_at") val updatedAt: String = ""
-)
+    @SerialName("updated_at") val updatedAt: String = "",
+    val digest: String? = null
+) {
+    /**
+     * Extracts normalized 64-char lowercase SHA-256 hex when the host returns `"sha256:<hex>"`
+     * (supported natively by GitHub Releases API). Returns null when absent or unsupported.
+     */
+    val sha256Hex: String?
+        get() {
+            val raw = digest?.trim() ?: return null
+            if (!raw.startsWith("sha256:", ignoreCase = true)) return null
+            val hex = raw.substringAfter(':').trim().lowercase()
+            return if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }) hex else null
+        }
+}
 
 @Serializable
 internal data class GithubReleaseApiDto(

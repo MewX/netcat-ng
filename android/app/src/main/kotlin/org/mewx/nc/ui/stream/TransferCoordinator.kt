@@ -87,7 +87,7 @@ class TransferCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val versionManager = RemoteSourceVersionManager(
-        cacheRootDir = File(appContext.cacheDir, "remote_blobs"),
+        storageRootDir = File(appContext.filesDir, "pinned_blobs"),
         fetcher = remoteFetcher,
         persistSource = { repository.saveBinarySource(it) }
     )
@@ -169,6 +169,15 @@ class TransferCoordinator(
             val result = runCatching { versionManager.rollbackToPreviousVersion(source) }
             onResult(result)
         }
+    }
+
+    /**
+     * Exports the local pinned copy to a user-chosen SAF [Uri] for safe offline backup.
+     */
+    suspend fun exportLocalCopy(source: BinarySourceEntity, destinationUri: Uri): Result<Long> = runCatching {
+        val out = appContext.contentResolver.openOutputStream(destinationUri, "w")
+            ?: throw IOException("Unable to open destination file")
+        out.use { versionManager.exportLocalCopyTo(source, it) }
     }
 
     suspend fun listReleasesForPicker(repoSpec: String): Result<List<GithubReleaseSummary>> =

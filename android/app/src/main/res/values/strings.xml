@@ -269,4 +269,16 @@
     <string name="action_copy_sha">Copy SHA-256</string>
     <string name="action_copy_command">Copy command</string>
     <string name="action_show_qr">Show QR code</string>
+    <string name="version_badge_changed">%1$s binary changed</string>
+    <string name="version_badge_removed">Local only (removed upstream)</string>
+    <string name="version_changed_notice">Upstream binary under tag %1$s changed. Your trusted local copy stays active until you review and replace.</string>
+    <string name="version_local_hash_label">Local trusted: %1$s</string>
+    <string name="version_remote_hash_label">Upstream file: %1$s</string>
+    <string name="version_accept_replace">Accept &amp; Replace (%1$s)</string>
+    <string name="version_removed_notice">Release %1$s is no longer available upstream. Your local copy is intact and ready to send.</string>
+    <string name="version_export_backup">Export Local Backup</string>
+    <string name="toast_same_tag_changed">Warning: %1$s binary changed upstream (keeping local copy)</string>
+    <string name="toast_upstream_removed">%1$s removed upstream — local copy is intact</string>
+    <string name="toast_backup_exported">Exported local backup: %1$s</string>
+    <string name="toast_backup_failed">Backup export failed: %1$s</string>
 </resources>

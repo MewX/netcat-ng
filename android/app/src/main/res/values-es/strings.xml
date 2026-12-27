@@ -264,4 +264,16 @@
     <string name="action_copy_sha">Copiar SHA-256</string>
     <string name="action_copy_command">Copiar comando</string>
     <string name="action_show_qr">Mostrar código QR</string>
+    <string name="version_badge_changed">Binario de %1$s modificado</string>
+    <string name="version_badge_removed">Solo local (eliminado en origen)</string>
+    <string name="version_changed_notice">El binario remoto bajo la etiqueta %1$s cambió. Tu copia local de confianza sigue activa hasta que decidas revisarla y reemplazarla.</string>
+    <string name="version_local_hash_label">Local de confianza: %1$s</string>
+    <string name="version_remote_hash_label">Archivo remoto: %1$s</string>
+    <string name="version_accept_replace">Aceptar y reemplazar (%1$s)</string>
+    <string name="version_removed_notice">La versión %1$s ya no está disponible en el repositorio remoto. Tu copia local sigue intacta y lista para enviar.</string>
+    <string name="version_export_backup">Exportar copia local</string>
+    <string name="toast_same_tag_changed">Aviso: el binario de %1$s cambió en origen (se conserva la copia local)</string>
+    <string name="toast_upstream_removed">%1$s fue eliminado en origen — la copia local sigue intacta</string>
+    <string name="toast_backup_exported">Copia local exportada: %1$s</string>
+    <string name="toast_backup_failed">Error al exportar copia: %1$s</string>
 </resources>

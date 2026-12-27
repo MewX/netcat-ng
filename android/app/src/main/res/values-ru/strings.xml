@@ -264,4 +264,16 @@
     <string name="action_copy_sha">Копировать SHA-256</string>
     <string name="action_copy_command">Копировать команду</string>
     <string name="action_show_qr">Показать QR-код</string>
+    <string name="version_badge_changed">Файл %1$s изменён</string>
+    <string name="version_badge_removed">Только локально (удалён из источника)</string>
+    <string name="version_changed_notice">Бинарный файл в теге %1$s был изменён в репозитории. Ваша проверенная локальная копия остаётся активной, пока вы сами её не замените.</string>
+    <string name="version_local_hash_label">Локальная копия: %1$s</string>
+    <string name="version_remote_hash_label">Файл в источнике: %1$s</string>
+    <string name="version_accept_replace">Принять и заменить (%1$s)</string>
+    <string name="version_removed_notice">Релиз %1$s больше недоступен в источнике. Ваша локальная копия сохранена и готова к отправке.</string>
+    <string name="version_export_backup">Экспорт локальной копии</string>
+    <string name="toast_same_tag_changed">Внимание: файл %1$s изменён в источнике (сохранена локальная копия)</string>
+    <string name="toast_upstream_removed">%1$s удалён из источника — локальная копия цела</string>
+    <string name="toast_backup_exported">Локальная копия экспортирована: %1$s</string>
+    <string name="toast_backup_failed">Ошибка экспорта копии: %1$s</string>
 </resources>

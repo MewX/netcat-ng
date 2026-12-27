@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -148,6 +149,24 @@ fun StreamScreen(
     var showNcOptionsDialog by remember { mutableStateOf(false) }
     var versionDialogSourceId by remember { mutableStateOf<String?>(null) }
     var versionBusy by remember { mutableStateOf(false) }
+    var backupPendingSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val src = backupPendingSource
+        backupPendingSource = null
+        if (uri != null && src != null) {
+            scope.launch {
+                val res = container.transferCoordinator.exportLocalCopy(src, uri)
+                val msg = res.fold(
+                    onSuccess = { context.getString(R.string.toast_backup_exported, src.resolvedFileName.ifBlank { src.name }) },
+                    onFailure = { context.getString(R.string.toast_backup_failed, it.message.orEmpty()) }
+                )
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     var waitForPortOverrideSec by remember(settings.defaultWaitForPortSec) { mutableIntStateOf(settings.defaultWaitForPortSec) }
     var halfCloseOverride by remember(settings.defaultHalfCloseOnEof) { mutableStateOf(settings.defaultHalfCloseOnEof) }
@@ -452,6 +471,14 @@ fun StreamScreen(
                                                     outcome.latestTag,
                                                     outcome.currentTag
                                                 )
+                                                is UpdateCheckOutcome.SameTagBinaryChanged -> context.getString(
+                                                    R.string.toast_same_tag_changed,
+                                                    outcome.tag
+                                                )
+                                                is UpdateCheckOutcome.UpstreamRemoved -> context.getString(
+                                                    R.string.toast_upstream_removed,
+                                                    outcome.pinnedTag
+                                                )
                                                 is UpdateCheckOutcome.UpToDate -> context.getString(
                                                     R.string.toast_up_to_date,
                                                     outcome.currentTag
@@ -709,6 +736,14 @@ fun StreamScreen(
                                         outcome.latestTag,
                                         outcome.currentTag
                                     )
+                                    is UpdateCheckOutcome.SameTagBinaryChanged -> context.getString(
+                                        R.string.toast_same_tag_changed,
+                                        outcome.tag
+                                    )
+                                    is UpdateCheckOutcome.UpstreamRemoved -> context.getString(
+                                        R.string.toast_upstream_removed,
+                                        outcome.pinnedTag
+                                    )
                                     is UpdateCheckOutcome.UpToDate -> context.getString(
                                         R.string.toast_up_to_date,
                                         outcome.currentTag
@@ -753,6 +788,11 @@ fun StreamScreen(
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                 }
+            },
+            onExportLocalBackup = {
+                backupPendingSource = versionDialogSource
+                val suggestedName = versionDialogSource.resolvedFileName.ifBlank { "${versionDialogSource.name}.bin" }
+                exportBackupLauncher.launch(suggestedName)
             },
             onBrowseAllReleases = {
                 githubPickerTargetSource = versionDialogSource
@@ -1394,31 +1434,85 @@ private fun BinarySourceCard(
                 }
             }
 
-            // Non-destructive update notice chip (keeps user's pinned version until they tap to review/update!)
+            // Non-destructive upstream status badges (same-tag mutation warning, upstream removed, or normal update)
+            val extended = LocalNetcatExtendedColors.current
             val latest = source.latestAvailableTag
-            if (kind == BinarySourceKind.GITHUB_RELEASE && source.hasPendingUpdate && latest != null) {
-                AssistChip(
-                    onClick = onOpenVersionDialog,
-                    leadingIcon = {
-                        Icon(
-                            Icons.Rounded.SystemUpdateAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
+            val currentTag = source.activeVersionTag
+            if (kind == BinarySourceKind.GITHUB_RELEASE) {
+                when {
+                    source.isSameTagBinaryChanged && currentTag != null -> {
+                        AssistChip(
+                            onClick = onOpenVersionDialog,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.version_badge_changed, currentTag),
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                         )
-                    },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.version_badge_update, latest),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
+                    }
+                    source.isUpstreamRemoved -> {
+                        AssistChip(
+                            onClick = onOpenVersionDialog,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = extended.warning
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.version_badge_removed),
+                                    color = extended.warning,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ),
+                            border = BorderStroke(1.dp, extended.warning)
                         )
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                )
+                    }
+                    source.hasPendingUpdate && latest != null -> {
+                        AssistChip(
+                            onClick = onOpenVersionDialog,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.SystemUpdateAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.version_badge_update, latest),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                }
             }
         }
     }

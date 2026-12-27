@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TerminalMacroEntity::class,
         TransferHistoryEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class NetcatDatabase : RoomDatabase() {
@@ -48,6 +48,15 @@ abstract class NetcatDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE binary_sources ADD COLUMN pinnedAssetUpdatedAt TEXT")
+                db.execSQL("ALTER TABLE binary_sources ADD COLUMN upstreamStatus TEXT NOT NULL DEFAULT 'NORMAL'")
+                db.execSQL("ALTER TABLE binary_sources ADD COLUMN latestAvailableSha256Hex TEXT")
+                db.execSQL("ALTER TABLE binary_sources ADD COLUMN latestAvailableUpdatedAt TEXT")
+            }
+        }
+
         fun getInstance(context: Context): NetcatDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -55,7 +64,7 @@ abstract class NetcatDatabase : RoomDatabase() {
                     NetcatDatabase::class.java,
                     "netcat_ng.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }
