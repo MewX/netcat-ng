@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Settings
@@ -69,10 +70,15 @@ import org.mewx.nc.data.db.TransferDirection
 import org.mewx.nc.data.db.TransferHistoryEntity
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.InteractiveSocketSession
+import org.mewx.nc.engine.IpAddressFamily
+import org.mewx.nc.engine.LineEnding
+import org.mewx.nc.engine.NetcatCommandFormatter
 import org.mewx.nc.engine.ReceiveEvent
 import org.mewx.nc.engine.SessionState
 import org.mewx.nc.engine.TcpReceiveConfig
+import org.mewx.nc.engine.TransportProtocol
 import org.mewx.nc.service.TransferForegroundService
+import org.mewx.nc.ui.components.IpFamilySelectorRow
 import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
 import org.mewx.nc.ui.components.QrCodeBitmap
@@ -95,6 +101,7 @@ fun ListenScreen(
 
     var fileReceiveMode by remember { mutableStateOf(true) }
     var portText by remember { mutableStateOf(DEFAULT_TCP_PORT.toString()) }
+    var ipFamily by remember { mutableStateOf(IpAddressFamily.AUTO) }
     var broadcastMdns by remember { mutableStateOf(true) }
     var outputUri by remember { mutableStateOf<Uri?>(null) }
     var outputFileName by remember { mutableStateOf("received.bin") }
@@ -109,7 +116,9 @@ fun ListenScreen(
     val logServer = remember { InteractiveSocketSession(container.networkBinder, maxEntries = 2_000) }
     val logSnap by logServer.snapshot.collectAsState()
     var logUseUdp by remember { mutableStateOf(false) }
+    var keepOpen by remember { mutableStateOf(true) }
     var autoReplyText by remember { mutableStateOf("") }
+    var interactiveReplyText by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -135,8 +144,22 @@ fun ListenScreen(
         portNum !in 1024..65535 -> stringResource(R.string.listen_port_err_range)
         else -> null
     }
-    val localIp = lanStatus.localIpv4 ?: "<phone-ip>"
-    val ncCommand = "nc $localIp ${portNum ?: DEFAULT_TCP_PORT} < file.bin"
+    val localIp = when {
+        ipFamily == IpAddressFamily.IPV6_ONLY && !lanStatus.localIpv6.isNullOrBlank() -> lanStatus.localIpv6!!
+        else -> lanStatus.localIpv4 ?: lanStatus.localIpv6 ?: "<phone-ip>"
+    }
+    val ncCommand = NetcatCommandFormatter.formatPeerSendCommand(
+        localAddress = localIp,
+        port = portNum ?: DEFAULT_TCP_PORT,
+        fileName = "file.bin",
+        ipFamily = ipFamily
+    )
+    val serverCliMirror = NetcatCommandFormatter.formatListenCommand(
+        port = portNum ?: DEFAULT_TCP_PORT,
+        protocol = if (logUseUdp) TransportProtocol.UDP else TransportProtocol.TCP,
+        keepOpen = keepOpen,
+        ipFamily = ipFamily
+    )
 
     Scaffold(
         topBar = {
@@ -180,6 +203,11 @@ fun ListenScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            IpFamilySelectorRow(
+                selected = ipFamily,
+                onSelect = { ipFamily = it }
+            )
+
             if (fileReceiveMode) {
                 Card(
                     shape = RoundedCornerShape(22.dp),
@@ -201,6 +229,13 @@ fun ListenScreen(
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.headlineSmall),
                             color = MaterialTheme.colorScheme.primary
                         )
+                        lanStatus.localIpv6?.takeIf { it != localIp }?.let { v6 ->
+                            Text(
+                                text = stringResource(R.string.listen_ipv6_label, v6),
+                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
                             text = statusText,
                             style = MaterialTheme.typography.bodyMedium,
@@ -295,7 +330,7 @@ fun ListenScreen(
                                     TransferForegroundService.startOrUpdate(context, "Listening TCP :$validPort", "Waiting for incoming stream…")
                                     listenJob = scope.launch {
                                         container.tcpReceiver.receiveSingleFile(
-                                            config = TcpReceiveConfig(port = validPort),
+                                            config = TcpReceiveConfig(port = validPort, ipFamily = ipFamily),
                                             openOutputStream = {
                                                 context.contentResolver.openOutputStream(targetUri, "w")
                                                     ?: throw IOException("Unable to open SAF output file")
@@ -371,6 +406,21 @@ fun ListenScreen(
                     ) { Text(stringResource(R.string.listen_udp_server)) }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(stringResource(R.string.listen_keep_open), style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = keepOpen, onCheckedChange = { keepOpen = it })
+                }
+
+                Text(
+                    text = "$ $serverCliMirror",
+                    style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                    color = MaterialTheme.colorScheme.primary
+                )
+
                 OutlinedTextField(
                     value = autoReplyText,
                     onValueChange = { autoReplyText = it },
@@ -388,8 +438,21 @@ fun ListenScreen(
                         } else {
                             val p = portNum ?: return@Button
                             val replyBytes = autoReplyText.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
-                            if (logUseUdp) logServer.startUdpServer(p, replyBytes)
-                            else logServer.startTcpServer(p, replyBytes)
+                            if (logUseUdp) {
+                                logServer.startUdpServer(
+                                    port = p,
+                                    autoReplyBytes = replyBytes,
+                                    ipFamily = ipFamily,
+                                    keepOpen = keepOpen
+                                )
+                            } else {
+                                logServer.startTcpServer(
+                                    port = p,
+                                    autoReplyBytes = replyBytes,
+                                    ipFamily = ipFamily,
+                                    keepOpen = keepOpen
+                                )
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -430,6 +493,35 @@ fun ListenScreen(
                             )
                         }
                     }
+                }
+
+                // Interactive manual reply to active TCP client or last UDP sender
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = interactiveReplyText,
+                        onValueChange = { interactiveReplyText = it },
+                        placeholder = { Text(stringResource(R.string.listen_reply_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TooltipIconButton(
+                        tooltip = stringResource(R.string.action_send),
+                        icon = Icons.AutoMirrored.Rounded.Send,
+                        tint = MaterialTheme.colorScheme.primary,
+                        enabled = serverActive && interactiveReplyText.isNotEmpty(),
+                        onClick = {
+                            val msg = interactiveReplyText
+                            scope.launch {
+                                logServer.sendText(msg, LineEnding.LF)
+                                    .onSuccess { interactiveReplyText = "" }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                            }
+                        }
+                    )
                 }
             }
         }

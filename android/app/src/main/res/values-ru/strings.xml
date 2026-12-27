@@ -398,4 +398,30 @@
     <string name="toast_preset_refreshed">Обновлён «%1$s» (%2$d источников)</string>
     <string name="toast_preset_refresh_failed">Ошибка обновления: %1$s</string>
     <string name="toast_preset_deleted">Пресет «%1$s» удалён</string>
+
+    <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
+    <string name="nc_opt_ip_family">Семейство IP</string>
+    <string name="nc_opt_ip_auto">Авто</string>
+    <string name="nc_opt_connect_timeout">Таймаут подключения (-w)</string>
+    <string name="nc_opt_reply_wait">Ожидание ответа (-q)</string>
+    <string name="nc_opt_idle_timeout">Таймаут простоя (-w)</string>
+    <string name="nc_opt_timeout_none">Выкл</string>
+    <string name="nc_opt_timeout_sec">%1$dс</string>
+    <string name="nc_opt_tls_enable">TLS / SSL (-c)</string>
+    <string name="nc_opt_tls_verify">Проверять сертификат сервера</string>
+    <string name="nc_opt_proxy_label">Прокси (-X / -x, опционально)</string>
+    <string name="nc_opt_proxy_host_hint">хост:порт (пусто = напрямую)</string>
+    <string name="nc_opt_protocol_label">Транспортный протокол</string>
+    <string name="nc_paste_cmd_button">Вставить команду nc…</string>
+    <string name="nc_paste_cmd_title">Импорт команды nc CLI</string>
+    <string name="nc_paste_cmd_hint">напр. nc -N -w 5 192.168.1.50 9021</string>
+    <string name="nc_paste_cmd_apply">Применить</string>
+    <string name="toast_nc_cmd_applied">Применена команда: %1$s</string>
+    <string name="terminal_send_eof">Отправить EOF (-N)</string>
+    <string name="toast_eof_sent">Отправлен TCP EOF (полузакрытие выхода)</string>
+    <string name="action_export_hexdump">Экспорт Hexdump (-o)</string>
+    <string name="action_export_text">Экспорт текста (.txt)</string>
+    <string name="listen_keep_open">Продолжать слушать (-k)</string>
+    <string name="listen_reply_hint">Ответить подключённому пиру / последнему UDP</string>
+    <string name="listen_ipv6_label">IPv6: %1$s</string>
 </resources>

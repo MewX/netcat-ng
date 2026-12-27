@@ -398,4 +398,30 @@
     <string name="toast_preset_refreshed">„%1$s“ aktualisiert (%2$d Quellen)</string>
     <string name="toast_preset_refresh_failed">Aktualisierung fehlgeschlagen: %1$s</string>
     <string name="toast_preset_deleted">Preset „%1$s“ gelöscht</string>
+
+    <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
+    <string name="nc_opt_ip_family">IP-Familie</string>
+    <string name="nc_opt_ip_auto">Auto</string>
+    <string name="nc_opt_connect_timeout">Verbindungs-Timeout (-w)</string>
+    <string name="nc_opt_reply_wait">Antwortwartezeit (-q)</string>
+    <string name="nc_opt_idle_timeout">Leerlauf-Timeout (-w)</string>
+    <string name="nc_opt_timeout_none">Aus</string>
+    <string name="nc_opt_timeout_sec">%1$ds</string>
+    <string name="nc_opt_tls_enable">TLS / SSL (-c)</string>
+    <string name="nc_opt_tls_verify">Serverzertifikat prüfen</string>
+    <string name="nc_opt_proxy_label">Proxy (-X / -x, optional)</string>
+    <string name="nc_opt_proxy_host_hint">Host:Port (leer = direkt)</string>
+    <string name="nc_opt_protocol_label">Transportprotokoll</string>
+    <string name="nc_paste_cmd_button">nc-Befehl einfügen…</string>
+    <string name="nc_paste_cmd_title">nc-CLI-Befehl importieren</string>
+    <string name="nc_paste_cmd_hint">z. B. nc -N -w 5 192.168.1.50 9021</string>
+    <string name="nc_paste_cmd_apply">Anwenden</string>
+    <string name="toast_nc_cmd_applied">Befehl angewendet: %1$s</string>
+    <string name="terminal_send_eof">EOF senden (-N)</string>
+    <string name="toast_eof_sent">TCP-EOF gesendet (Ausgabe halbgeschlossen)</string>
+    <string name="action_export_hexdump">Hexdump exportieren (-o)</string>
+    <string name="action_export_text">Klartext exportieren (.txt)</string>
+    <string name="listen_keep_open">Weiter lauschen (-k)</string>
+    <string name="listen_reply_hint">Antwort an Peer / letzten UDP-Absender</string>
+    <string name="listen_ipv6_label">IPv6: %1$s</string>
 </resources>

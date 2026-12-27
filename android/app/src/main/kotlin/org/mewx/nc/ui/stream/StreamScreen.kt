@@ -91,6 +91,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -140,13 +141,23 @@ import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.DefaultRemoteSourceFetcher
 import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.engine.IpAddressFamily
+import org.mewx.nc.engine.NetcatCommandFormatter
 import org.mewx.nc.engine.ProbeResult
+import org.mewx.nc.engine.ProxyConfig
+import org.mewx.nc.engine.ProxyProtocol
+import org.mewx.nc.engine.TlsConfig
+import org.mewx.nc.engine.TransportProtocol
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
+import org.mewx.nc.ui.components.IpFamilySelectorRow
 import org.mewx.nc.ui.components.NetcatBrandLogo
 import org.mewx.nc.ui.components.NetcatBrandTopBar
+import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
+import org.mewx.nc.ui.components.PasteNcCommandDialog
 import org.mewx.nc.ui.components.PresetPackHelpButton
+import org.mewx.nc.ui.components.ProxyConfigFields
 import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.components.formatEndpointTitle
@@ -198,6 +209,7 @@ fun StreamScreen(
     var editingFlow by remember { mutableStateOf<FlowWithSteps?>(null) }
     var flowInitialSourceIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var showNcOptionsDialog by remember { mutableStateOf(false) }
+    var showPasteNcDialog by remember { mutableStateOf(false) }
     var versionDialogSourceId by remember { mutableStateOf<String?>(null) }
     var versionBusy by remember { mutableStateOf(false) }
     var backupPendingSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
@@ -239,6 +251,14 @@ fun StreamScreen(
 
     var waitForPortOverrideSec by remember(settings.defaultWaitForPortSec) { mutableIntStateOf(settings.defaultWaitForPortSec) }
     var halfCloseOverride by remember(settings.defaultHalfCloseOnEof) { mutableStateOf(settings.defaultHalfCloseOnEof) }
+    var protocolOverride by remember { mutableStateOf(TransportProtocol.TCP) }
+    var ipFamilyOverride by remember { mutableStateOf(IpAddressFamily.AUTO) }
+    var connectTimeoutSecOverride by remember { mutableIntStateOf(5) }
+    var replyTimeoutMsOverride by remember(settings.defaultReadReplyMs) { mutableIntStateOf(settings.defaultReadReplyMs) }
+    var tlsEnabledOverride by remember { mutableStateOf(false) }
+    var tlsVerifyOverride by remember { mutableStateOf(true) }
+    var proxyProtocolOverride by remember { mutableStateOf(ProxyProtocol.SOCKS5) }
+    var proxyEndpointOverride by remember { mutableStateOf("") }
     var showReplyAsHex by remember { mutableStateOf(false) }
 
     // Cached live reachability probe: restores last known status synchronously on Frame 0 when
@@ -580,11 +600,24 @@ fun StreamScreen(
                     val sampleName = sources.firstOrNull()?.resolvedFileName?.takeIf { it.isNotBlank() }
                         ?: sources.firstOrNull()?.name
                         ?: "file.elf"
-                    val flags = buildString {
-                        if (halfCloseOverride) append("-N ")
-                        if (waitForPortOverrideSec > 0) append("-w $waitForPortOverrideSec ")
-                    }
-                    val ncCmd = "nc ${flags}${activeEndpoint.host} ${activeEndpoint.port} < $sampleName"
+                    val ncCmd = NetcatCommandFormatter.formatStreamCommand(
+                        host = activeEndpoint.host,
+                        port = activeEndpoint.port,
+                        fileName = sampleName,
+                        protocol = protocolOverride,
+                        halfCloseOnEof = halfCloseOverride,
+                        connectTimeoutSec = if (connectTimeoutSecOverride != 5) connectTimeoutSecOverride else 0,
+                        postEofWaitSec = if (replyTimeoutMsOverride > 0 && replyTimeoutMsOverride != 1_500) {
+                            (replyTimeoutMsOverride / 1_000).coerceAtLeast(1)
+                        } else {
+                            null
+                        },
+                        ipFamily = ipFamilyOverride,
+                        tlsEnabled = protocolOverride == TransportProtocol.TCP && tlsEnabledOverride,
+                        tlsVerify = tlsVerifyOverride,
+                        proxySpec = if (protocolOverride == TransportProtocol.TCP) proxyEndpointOverride.trim().takeIf { it.isNotEmpty() } else null,
+                        proxyProtocolFlag = if (protocolOverride == TransportProtocol.TCP && proxyEndpointOverride.isNotBlank()) proxyProtocolOverride.openBsdFlag else null
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -882,11 +915,39 @@ fun StreamScreen(
                             if (ep == null) {
                                 Toast.makeText(context, context.getString(R.string.toast_select_endpoint_first), Toast.LENGTH_SHORT).show()
                             } else {
+                                val parsedProxy = if (settings.workspaceMode == WorkspaceMode.PRO &&
+                                    protocolOverride == TransportProtocol.TCP &&
+                                    proxyEndpointOverride.isNotBlank()
+                                ) {
+                                    runCatching { ProxyConfig.parse(proxyEndpointOverride.trim(), proxyProtocolOverride) }.getOrElse { err ->
+                                        Toast.makeText(context, err.message ?: "Invalid proxy", Toast.LENGTH_SHORT).show()
+                                        return@BinarySourceCard
+                                    }
+                                } else {
+                                    null
+                                }
+                                val adv = if (settings.workspaceMode == WorkspaceMode.PRO) {
+                                    StreamSendOptions(
+                                        protocol = protocolOverride,
+                                        ipFamily = ipFamilyOverride,
+                                        connectTimeoutMs = connectTimeoutSecOverride * 1_000,
+                                        readReplyTimeoutMs = replyTimeoutMsOverride,
+                                        tlsConfig = if (protocolOverride == TransportProtocol.TCP && tlsEnabledOverride) {
+                                            TlsConfig(enabled = true, verifyCertificate = tlsVerifyOverride)
+                                        } else {
+                                            null
+                                        },
+                                        proxyConfig = parsedProxy
+                                    )
+                                } else {
+                                    StreamSendOptions()
+                                }
                                 container.transferCoordinator.sendBinarySource(
                                     endpoint = ep,
                                     source = source,
                                     overrideWaitForPortSec = waitForPortOverrideSec,
-                                    overrideHalfClose = halfCloseOverride
+                                    overrideHalfClose = halfCloseOverride,
+                                    advancedOptions = adv
                                 )
                             }
                         },
@@ -1350,11 +1411,50 @@ fun StreamScreen(
     }
 
     if (showNcOptionsDialog) {
-        AlertDialog(
+        val ncOptionsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
             onDismissRequest = { showNcOptionsDialog = false },
-            title = { Text(stringResource(R.string.send_nc_options_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            sheetState = ncOptionsSheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.send_nc_options_title),
+                    style = MaterialTheme.typography.titleLarge
+                )
+                OutlinedButton(
+                    onClick = {
+                        showNcOptionsDialog = false
+                        showPasteNcDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.nc_paste_cmd_button))
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Text(stringResource(R.string.nc_opt_protocol_label), style = MaterialTheme.typography.labelLarge)
+                NetcatConnectedButtonGroup(
+                    labels = listOf("TCP", "UDP (-u)"),
+                    selectedIndex = if (protocolOverride == TransportProtocol.TCP) 0 else 1,
+                    onSelect = { idx ->
+                        protocolOverride = if (idx == 0) TransportProtocol.TCP else TransportProtocol.UDP
+                    }
+                )
+
+                Text(stringResource(R.string.nc_opt_ip_family), style = MaterialTheme.typography.labelLarge)
+                IpFamilySelectorRow(
+                    selected = ipFamilyOverride,
+                    onSelect = { ipFamilyOverride = it }
+                )
+
+                if (protocolOverride == TransportProtocol.TCP) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1384,10 +1484,131 @@ fun StreamScreen(
                             }
                         }
                     }
+
+                    Text(stringResource(R.string.nc_opt_connect_timeout), style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(5, 10, 30).forEach { sec ->
+                            val selected = connectTimeoutSecOverride == sec
+                            FilledTonalButton(
+                                onClick = { connectTimeoutSecOverride = sec },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                colors = if (selected) ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) else ButtonDefaults.filledTonalButtonColors()
+                            ) {
+                                Text(stringResource(R.string.nc_opt_timeout_sec, sec), maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showNcOptionsDialog = false }) { Text(stringResource(R.string.action_close)) }
+
+                Text(stringResource(R.string.nc_opt_reply_wait), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(0, 1_500, 5_000).forEach { ms ->
+                        val selected = replyTimeoutMsOverride == ms
+                        FilledTonalButton(
+                            onClick = { replyTimeoutMsOverride = ms },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            colors = if (selected) ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ) else ButtonDefaults.filledTonalButtonColors()
+                        ) {
+                            Text(
+                                text = when (ms) {
+                                    0 -> stringResource(R.string.nc_opt_timeout_none)
+                                    1_500 -> "1.5s"
+                                    else -> stringResource(R.string.nc_opt_timeout_sec, ms / 1_000)
+                                },
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                if (protocolOverride == TransportProtocol.TCP) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(stringResource(R.string.nc_opt_tls_enable), modifier = Modifier.weight(1f))
+                        Switch(checked = tlsEnabledOverride, onCheckedChange = { tlsEnabledOverride = it })
+                    }
+                    if (tlsEnabledOverride) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.nc_opt_tls_verify), modifier = Modifier.weight(1f))
+                            Switch(checked = tlsVerifyOverride, onCheckedChange = { tlsVerifyOverride = it })
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ProxyConfigFields(
+                        protocol = proxyProtocolOverride,
+                        onSelectProtocol = { proxyProtocolOverride = it },
+                        endpointText = proxyEndpointOverride,
+                        onEndpointChange = { proxyEndpointOverride = it }
+                    )
+                }
+
+                TextButton(
+                    onClick = { showNcOptionsDialog = false },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        }
+    }
+
+    if (showPasteNcDialog) {
+        PasteNcCommandDialog(
+            onDismiss = { showPasteNcDialog = false },
+            onApply = { parsed, raw ->
+                protocolOverride = parsed.protocol
+                ipFamilyOverride = parsed.ipFamily
+                halfCloseOverride = parsed.halfCloseOnEof
+                if (parsed.timeoutSec > 0) connectTimeoutSecOverride = parsed.timeoutSec
+                parsed.postEofWaitSec?.let { q -> if (q >= 0) replyTimeoutMsOverride = q * 1_000 }
+                tlsEnabledOverride = parsed.tlsEnabled
+                tlsVerifyOverride = parsed.tlsVerify
+                parsed.proxyConfig?.let { pc ->
+                    proxyProtocolOverride = pc.protocol
+                    proxyEndpointOverride = pc.formatEndpoint()
+                }
+                val parsedHost = parsed.host
+                if (!parsedHost.isNullOrBlank()) {
+                    scope.launch {
+                        val existing = endpoints.firstOrNull {
+                            it.host.equals(parsedHost, ignoreCase = true) && it.port == parsed.port
+                        }
+                        val epId = if (existing != null) {
+                            existing.id
+                        } else {
+                            val newEp = EndpointEntity(
+                                id = "ep-${UUID.randomUUID()}",
+                                name = "$parsedHost:${parsed.port}",
+                                host = parsedHost,
+                                port = parsed.port,
+                                halfCloseOnEof = parsed.halfCloseOnEof,
+                                readReplyTimeoutMs = replyTimeoutMsOverride
+                            )
+                            container.repository.saveEndpoint(newEp)
+                            newEp.id
+                        }
+                        container.repository.setSelectedEndpointId(epId)
+                    }
+                }
+                showPasteNcDialog = false
+                Toast.makeText(context, context.getString(R.string.toast_nc_cmd_applied, raw), Toast.LENGTH_SHORT).show()
             }
         )
     }

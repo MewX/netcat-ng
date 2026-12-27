@@ -26,6 +26,7 @@ import org.mewx.nc.engine.FlowRunner
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.InteractiveSocketSession
 import org.mewx.nc.engine.RawTcpFileSender
+import org.mewx.nc.engine.RawUdpFileSender
 import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.SessionMode
 import org.mewx.nc.engine.TcpFileReceiver
@@ -103,6 +104,7 @@ class AppContainer(application: Application) {
         }
     }
     val tcpSender: RawTcpFileSender = RawTcpFileSender(networkBinder)
+    val udpSender: RawUdpFileSender = RawUdpFileSender(networkBinder)
     val remoteSourceFetcher: RemoteSourceFetcher = DefaultRemoteSourceFetcher()
     val flowRunner: FlowRunner = FlowRunner(tcpSender, networkBinder)
     val tcpReceiver: TcpFileReceiver = TcpFileReceiver()
@@ -137,7 +139,8 @@ class AppContainer(application: Application) {
         repository = repository,
         sender = tcpSender,
         remoteFetcher = remoteSourceFetcher,
-        flowRunner = flowRunner
+        flowRunner = flowRunner,
+        udpSender = udpSender
     )
 
     fun close() {

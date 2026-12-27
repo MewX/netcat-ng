@@ -398,4 +398,30 @@
     <string name="toast_preset_refreshed">已重新整理「%1$s」（共 %2$d 個來源）</string>
     <string name="toast_preset_refresh_failed">重新整理失敗：%1$s</string>
     <string name="toast_preset_deleted">已刪除預設「%1$s」</string>
+
+    <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
+    <string name="nc_opt_ip_family">IP 協定族</string>
+    <string name="nc_opt_ip_auto">自動</string>
+    <string name="nc_opt_connect_timeout">連線逾時 (-w)</string>
+    <string name="nc_opt_reply_wait">回覆等待 (-q)</string>
+    <string name="nc_opt_idle_timeout">閒置逾時 (-w)</string>
+    <string name="nc_opt_timeout_none">關閉</string>
+    <string name="nc_opt_timeout_sec">%1$d秒</string>
+    <string name="nc_opt_tls_enable">TLS / SSL 加密 (-c)</string>
+    <string name="nc_opt_tls_verify">驗證伺服器憑證</string>
+    <string name="nc_opt_proxy_label">代理通道 (-X / -x，選填)</string>
+    <string name="nc_opt_proxy_host_hint">主機:埠號（留空直連）</string>
+    <string name="nc_opt_protocol_label">傳輸協定</string>
+    <string name="nc_paste_cmd_button">貼上 nc 指令…</string>
+    <string name="nc_paste_cmd_title">匯入 nc CLI 指令</string>
+    <string name="nc_paste_cmd_hint">例如 nc -N -w 5 192.168.1.50 9021</string>
+    <string name="nc_paste_cmd_apply">套用</string>
+    <string name="toast_nc_cmd_applied">已套用指令：%1$s</string>
+    <string name="terminal_send_eof">傳送 EOF (-N)</string>
+    <string name="toast_eof_sent">已傳送 TCP EOF（半關閉輸出）</string>
+    <string name="action_export_hexdump">匯出 Hexdump (-o)</string>
+    <string name="action_export_text">匯出純文字 (.txt)</string>
+    <string name="listen_keep_open">保持監聽 (-k)</string>
+    <string name="listen_reply_hint">回覆目前連線端 / 最近 UDP 來源</string>
+    <string name="listen_ipv6_label">IPv6：%1$s</string>
 </resources>

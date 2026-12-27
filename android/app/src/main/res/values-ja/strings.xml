@@ -398,4 +398,30 @@
     <string name="toast_preset_refreshed">「%1$s」を更新しました（ソース %2$d 件）</string>
     <string name="toast_preset_refresh_failed">更新に失敗しました: %1$s</string>
     <string name="toast_preset_deleted">プリセット「%1$s」を削除しました</string>
+
+    <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
+    <string name="nc_opt_ip_family">IPファミリー</string>
+    <string name="nc_opt_ip_auto">自動</string>
+    <string name="nc_opt_connect_timeout">接続タイムアウト (-w)</string>
+    <string name="nc_opt_reply_wait">応答待機 (-q)</string>
+    <string name="nc_opt_idle_timeout">アイドルタイムアウト (-w)</string>
+    <string name="nc_opt_timeout_none">オフ</string>
+    <string name="nc_opt_timeout_sec">%1$d秒</string>
+    <string name="nc_opt_tls_enable">TLS / SSL (-c)</string>
+    <string name="nc_opt_tls_verify">サーバー証明書を検証</string>
+    <string name="nc_opt_proxy_label">プロキシ (-X / -x、任意)</string>
+    <string name="nc_opt_proxy_host_hint">ホスト:ポート (空欄 = 直接)</string>
+    <string name="nc_opt_protocol_label">トランスポートプロトコル</string>
+    <string name="nc_paste_cmd_button">ncコマンドを貼り付け…</string>
+    <string name="nc_paste_cmd_title">nc CLIコマンドを取り込む</string>
+    <string name="nc_paste_cmd_hint">例: nc -N -w 5 192.168.1.50 9021</string>
+    <string name="nc_paste_cmd_apply">適用</string>
+    <string name="toast_nc_cmd_applied">コマンドを適用しました: %1$s</string>
+    <string name="terminal_send_eof">EOFを送信 (-N)</string>
+    <string name="toast_eof_sent">TCP EOFを送信しました（送信側ハーフクローズ）</string>
+    <string name="action_export_hexdump">Hexダンプを書き出す (-o)</string>
+    <string name="action_export_text">テキストを書き出す (.txt)</string>
+    <string name="listen_keep_open">待機を継続 (-k)</string>
+    <string name="listen_reply_hint">接続中ピア / 直前のUDP送信元へ返信</string>
+    <string name="listen_ipv6_label">IPv6: %1$s</string>
 </resources>
