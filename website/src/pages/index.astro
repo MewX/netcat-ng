@@ -1,0 +1,359 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { t } from '../i18n';
+
+const screenshots = [
+  {
+    src: '/images/screenshots/terminal-dual-dark.png',
+    titleKey: 'shot.dual.title',
+    subKey: 'shot.dual.sub',
+  },
+  {
+    src: '/images/screenshots/listen-dark.png',
+    titleKey: 'shot.listen.title',
+    subKey: 'shot.listen.sub',
+  },
+  {
+    src: '/images/screenshots/terminal-utf8-dark.png',
+    titleKey: 'shot.utf8.title',
+    subKey: 'shot.utf8.sub',
+  },
+  {
+    src: '/images/screenshots/hosts-endpoints-light.png',
+    titleKey: 'shot.hosts.title',
+    subKey: 'shot.hosts.sub',
+  },
+  {
+    src: '/images/screenshots/settings-light.png',
+    titleKey: 'shot.settings.title',
+    subKey: 'shot.settings.sub',
+  },
+] as const;
+---
+
+<BaseLayout
+  title="Netcat NG — Modern Netcat & Raw TCP/ELF Streaming for Android"
+  description="Open-source, serverless Android Netcat client for raw TCP/UDP binary & ELF streaming, chained flows, nc -l listener, and UTF-8/HEX socket console."
+  currentPath="/"
+>
+  <!-- Hero -->
+  <section class="hero-section">
+    <div class="container hero-grid">
+      <div>
+        <div class="hero-eyebrow">
+          <span class="hero-dot" aria-hidden="true"></span>
+          <span data-i18n="hero.eyebrow">{t('hero.eyebrow')}</span>
+        </div>
+
+        <h1 class="hero-title">
+          <span data-i18n="hero.title.line1">{t('hero.title.line1')}</span><br />
+          <span class="hero-title-accent" data-i18n="hero.title.accent">{t('hero.title.accent')}</span><br />
+          <span data-i18n="hero.title.line2">{t('hero.title.line2')}</span>
+        </h1>
+
+        <p class="hero-desc" data-i18n="hero.desc">{t('hero.desc')}</p>
+
+        <div class="hero-cli mono" aria-label="Sample Netcat command">
+          <span class="hero-cli-prompt">$</span>
+          <span>nc -N -w 30 192.168.1.50 9021 &lt; debugprobe.elf</span>
+        </div>
+
+        <div class="hero-actions">
+          <a
+            href="https://github.com/MewX/netcat-ng/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-hero-light"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+            </svg>
+            <span data-i18n="hero.cta.github">{t('hero.cta.github')}</span>
+          </a>
+
+          <a href="/presets" class="btn btn-hero-ghost">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
+            </svg>
+            <span data-i18n="hero.cta.presets">{t('hero.cta.presets')}</span>
+          </a>
+        </div>
+
+        <div class="hero-trust-row">
+          <span class="hero-trust-item">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+            <span data-i18n="hero.trust.local">{t('hero.trust.local')}</span>
+          </span>
+          <span class="hero-trust-item">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+            <span data-i18n="hero.trust.noTelemetry">{t('hero.trust.noTelemetry')}</span>
+          </span>
+          <span class="hero-trust-item">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+            <span data-i18n="hero.trust.sha">{t('hero.trust.sha')}</span>
+          </span>
+          <span class="hero-trust-item">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+            <span data-i18n="hero.trust.android">{t('hero.trust.android')}</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="hero-devices" aria-label="Netcat NG Pixel 8 Previews">
+        <div class="hero-glow-orb" aria-hidden="true"></div>
+        <div class="phone-frame hero-phone-primary">
+          <img
+            src="/images/screenshots/terminal-dual-dark.png"
+            alt="Netcat NG Dual UTF-8 and HEX Socket Terminal on Pixel 8"
+            width="244"
+            height="542"
+          />
+        </div>
+        <div class="phone-frame hero-phone-secondary">
+          <img
+            src="/images/screenshots/listen-dark.png"
+            alt="Netcat NG LAN Listener nc -l on Pixel 8"
+            width="214"
+            height="475"
+          />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Expressive Wavy Divider -->
+  <div class="container" style="margin-top:-1px;">
+    <svg class="wavy-divider" viewBox="0 0 1200 24" preserveAspectRatio="none" fill="none" aria-hidden="true">
+      <path
+        d="M0 12 Q 30 2, 60 12 T 120 12 T 180 12 T 240 12 T 300 12 T 360 12 T 420 12 T 480 12 T 540 12 T 600 12 T 660 12 T 720 12 T 780 12 T 840 12 T 900 12 T 960 12 T 1020 12 T 1080 12 T 1140 12 T 1200 12"
+        stroke="currentColor"
+        stroke-width="3"
+        stroke-linecap="round"
+      />
+    </svg>
+  </div>
+
+  <!-- Features Bento -->
+  <section id="features" class="section">
+    <div class="container">
+      <div class="section-header">
+        <span class="section-eyebrow" data-i18n="features.eyebrow">{t('features.eyebrow')}</span>
+        <h2 class="section-title" data-i18n="features.title">{t('features.title')}</h2>
+        <p class="section-subtitle" data-i18n="features.subtitle">{t('features.subtitle')}</p>
+      </div>
+
+      <div class="bento-grid">
+        <article class="md3-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m22 2-7 20-4-9-9-4Z" />
+              <path d="M22 2 11 13" />
+            </svg>
+          </div>
+          <h3 class="card-title" data-i18n="feat.stream.title">{t('feat.stream.title')}</h3>
+          <p class="card-body" data-i18n="feat.stream.body">{t('feat.stream.body')}</p>
+        </article>
+
+        <article class="md3-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+            </svg>
+          </div>
+          <h3 class="card-title" data-i18n="feat.flows.title">{t('feat.flows.title')}</h3>
+          <p class="card-body" data-i18n="feat.flows.body">{t('feat.flows.body')}</p>
+        </article>
+
+        <article class="md3-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M19.1 4.9c3.9 3.9 3.9 10.3 0 14.2M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5" />
+              <circle cx="12" cy="12" r="2" />
+            </svg>
+          </div>
+          <h3 class="card-title" data-i18n="feat.listen.title">{t('feat.listen.title')}</h3>
+          <p class="card-body" data-i18n="feat.listen.body">{t('feat.listen.body')}</p>
+        </article>
+
+        <article class="md3-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="4 17 10 11 4 5" />
+              <line x1="12" y1="19" x2="20" y2="19" />
+            </svg>
+          </div>
+          <h3 class="card-title" data-i18n="feat.terminal.title">{t('feat.terminal.title')}</h3>
+          <p class="card-body" data-i18n="feat.terminal.body">{t('feat.terminal.body')}</p>
+        </article>
+
+        <article class="md3-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0" />
+              <line x1="12" y1="20" x2="12.01" y2="20" />
+            </svg>
+          </div>
+          <h3 class="card-title" data-i18n="feat.lan.title">{t('feat.lan.title')}</h3>
+          <p class="card-body" data-i18n="feat.lan.body">{t('feat.lan.body')}</p>
+        </article>
+
+        <article class="md3-card">
+          <div class="card-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <path d="M9 15h6M9 11h3" />
+            </svg>
+          </div>
+          <h3 class="card-title" data-i18n="feat.presets.title">{t('feat.presets.title')}</h3>
+          <p class="card-body" data-i18n="feat.presets.body">{t('feat.presets.body')}</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screenshots Gallery -->
+  <section id="screenshots" class="section section-subtle">
+    <div class="container">
+      <div class="section-header center">
+        <span class="section-eyebrow" data-i18n="gallery.eyebrow">{t('gallery.eyebrow')}</span>
+        <h2 class="section-title" data-i18n="gallery.title">{t('gallery.title')}</h2>
+        <p class="section-subtitle" data-i18n="gallery.subtitle">{t('gallery.subtitle')}</p>
+      </div>
+
+      <div class="gallery-grid">
+        {screenshots.map((shot) => (
+          <button
+            type="button"
+            class="shot-card"
+            data-lightbox-src={shot.src}
+            data-lightbox-key={shot.titleKey}
+          >
+            <div class="shot-thumb-wrap">
+              <img src={shot.src} alt={t(shot.titleKey)} loading="lazy" />
+            </div>
+            <div>
+              <div class="shot-caption" data-i18n={shot.titleKey}>{t(shot.titleKey)}</div>
+              <div class="shot-sub" data-i18n={shot.subKey}>{t(shot.subKey)}</div>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Editions & Serverless Guarantee -->
+  <section class="section">
+    <div class="container">
+      <div class="section-header">
+        <span class="section-eyebrow" data-i18n="editions.eyebrow">{t('editions.eyebrow')}</span>
+        <h2 class="section-title" data-i18n="editions.title">{t('editions.title')}</h2>
+        <p class="section-subtitle" data-i18n="editions.subtitle">{t('editions.subtitle')}</p>
+      </div>
+
+      <div class="split-grid">
+        <article class="md3-card">
+          <span class="pill-badge pill-mint" data-i18n="editions.play.badge">{t('editions.play.badge')}</span>
+          <h3 class="card-title" style="margin-top:14px;font-size:1.3rem;" data-i18n="editions.play.title">
+            {t('editions.play.title')}
+          </h3>
+          <p class="card-body" data-i18n="editions.play.desc">{t('editions.play.desc')}</p>
+          <ul class="check-list">
+            <li data-i18n="editions.play.b1">{t('editions.play.b1')}</li>
+            <li data-i18n="editions.play.b2">{t('editions.play.b2')}</li>
+            <li data-i18n="editions.play.b3">{t('editions.play.b3')}</li>
+          </ul>
+          <div style="margin-top:22px;display:flex;flex-wrap:wrap;gap:10px;">
+            <a href="/presets" class="btn btn-tonal btn-sm" data-i18n="hero.cta.presets">{t('hero.cta.presets')}</a>
+            <a href="/privacy" class="btn btn-outlined btn-sm" data-i18n="nav.privacy">{t('nav.privacy')}</a>
+          </div>
+        </article>
+
+        <article class="md3-card">
+          <span class="pill-badge" style="background:var(--nc-primary-container);color:var(--nc-on-primary-container);" data-i18n="editions.foss.badge">
+            {t('editions.foss.badge')}
+          </span>
+          <h3 class="card-title" style="margin-top:14px;font-size:1.3rem;" data-i18n="editions.foss.title">
+            {t('editions.foss.title')}
+          </h3>
+          <p class="card-body" data-i18n="editions.foss.desc">{t('editions.foss.desc')}</p>
+          <ul class="check-list">
+            <li data-i18n="editions.foss.b1">{t('editions.foss.b1')}</li>
+            <li data-i18n="editions.foss.b2">{t('editions.foss.b2')}</li>
+            <li data-i18n="editions.foss.b3">{t('editions.foss.b3')}</li>
+          </ul>
+          <div style="margin-top:22px;display:flex;flex-wrap:wrap;gap:10px;">
+            <a
+              href="https://github.com/MewX/netcat-ng/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-primary btn-sm"
+              data-i18n="hero.cta.github"
+            >
+              {t('hero.cta.github')}
+            </a>
+            <a
+              href="https://github.com/MewX/netcat-ng"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outlined btn-sm"
+              data-i18n="nav.github"
+            >
+              {t('nav.github')}
+            </a>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Lightbox Modal -->
+  <div id="nc-lightbox" class="lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <div class="lightbox-content">
+      <img id="nc-lightbox-img" src="" alt="" />
+      <div class="lightbox-bar">
+        <span id="nc-lightbox-caption"></span>
+        <button id="nc-lightbox-close" type="button" class="btn btn-hero-ghost btn-sm" data-i18n="gallery.close">
+          {t('gallery.close')}
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script is:inline>
+    (function () {
+      document.addEventListener('DOMContentLoaded', function () {
+        var modal = document.getElementById('nc-lightbox');
+        var img = document.getElementById('nc-lightbox-img');
+        var caption = document.getElementById('nc-lightbox-caption');
+        var closeBtn = document.getElementById('nc-lightbox-close');
+        if (!modal || !img || !caption || !closeBtn) return;
+
+        function close() {
+          modal.classList.remove('open');
+        }
+
+        document.querySelectorAll('[data-lightbox-src]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var src = btn.getAttribute('data-lightbox-src');
+            var key = btn.getAttribute('data-lightbox-key');
+            var label = window.__ncI18n && key ? window.__ncI18n.t(key) : '';
+            img.src = src || '';
+            img.alt = label;
+            caption.textContent = label;
+            modal.classList.add('open');
+          });
+        });
+
+        closeBtn.addEventListener('click', close);
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) close();
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') close();
+        });
+      });
+    })();
+  </script>
+</BaseLayout>

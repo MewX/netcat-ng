@@ -82,7 +82,7 @@ netcat-ng/
 │   └── verify_play_compliance.py               # Automated Manifest permission & play flavor zero-leakage gate
 ├── presets/                                    # .ncng.json schema & neutral example preset packs
 ├── branding/                                   # Source logo SVG, full-bleed SVG, and 512x512 Play Store PNG
-├── website/                                    # [RESERVED] https://nc.mewx.org site (/presets, /privacy) deployed via Cloudflare Pages
+├── website/                                    # Astro 5 static site for https://nc.mewx.org (/, /presets, /privacy, 9 locales) on Cloudflare Pages
 └── android/                                    # Android Studio root (settings.gradle.kts)
     ├── gradle/
     │   └── libs.versions.toml                  # Kotlin 2.4+, AGP 9.5+, Compose BOM 2026.12.00 (M3E 1.5.0+), Room, DataStore

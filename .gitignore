@@ -33,3 +33,8 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Website (Astro / Cloudflare Pages)
+website/node_modules/
+website/dist/
+website/.astro/

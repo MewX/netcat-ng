@@ -144,3 +144,43 @@ jobs:
           fail-on-error: false
         env:
           COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
+
+  website-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install dependencies & build static site
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+
+      - name: Verify website routes & Play-store neutrality
+        run: |
+          test -s website/dist/index.html
+          test -s website/dist/presets/index.html
+          test -s website/dist/privacy/index.html
+          python3 -c '
+          import pathlib, sys
+          forbidden = [b"ps5upload", b"ps4upload", b"etahen", b"goldhen", b"kstuff", b"shadowmount", b"jailbreak", b"fpkg", b"playstation"]
+          hits = []
+          for p in pathlib.Path("website/dist").rglob("*"):
+              if p.is_file() and p.suffix.lower() in {".html", ".css", ".js", ".json", ".xml", ".txt", ".svg"}:
+                  blob = p.read_bytes().lower()
+                  for tok in forbidden:
+                      if tok in blob:
+                          hits.append((str(p), tok.decode()))
+          if hits:
+              print("Forbidden tokens in website/dist:", hits)
+              sys.exit(1)
+          print("[PASS] Website routes and Play-store neutrality verified.")
+          '

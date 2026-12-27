@@ -58,7 +58,7 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] Automated CI gate verification: Manifest permission allowlist + zero `src/foss/` string leakage in `playRelease`
 - [x] `.github/workflows/release.yml` for tagged GitHub Releases (`foss` APK + `play` compliance verification)
 
-## M7 — Official Website (`https://nc.mewx.org` via Cloudflare Pages) & Play Store Launch *(Deferred — Final Phase)*
-- [ ] Modern web app in `website/` deployed via **Cloudflare Pages** with landing page, `/presets` interactive `.ncng.json` guide & validator/generator, and `/privacy` policy
-- [ ] Cloudflare domain redirects (`netcat.mewx.org`, `netcat-ng.mewx.org`, `netcatng.mewx.org` → `nc.mewx.org`)
-- [ ] Complete every item in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and submit to Google Play Console
+## M7 — Official Website (`https://nc.mewx.org` via Cloudflare Pages) & Play Store Launch
+- [x] Modern MD3 Expressive static site in `website/` (Astro 5, 9 locales matching app with English default, Cobalt Light & Deep Cobalt Night) with `/` landing + Pixel 8 preview gallery, `/presets` interactive `.ncng.json` builder & validator, and `/privacy` policy ready for **Cloudflare Pages**
+- [ ] Connect `website/` in Cloudflare Pages + configure domain redirects (`netcat.mewx.org`, `netcat-ng.mewx.org`, `netcatng.mewx.org` → `nc.mewx.org`)
+- [ ] Complete remaining items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and submit to Google Play Console

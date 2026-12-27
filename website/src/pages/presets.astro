@@ -1,0 +1,657 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { t } from '../i18n';
+---
+
+<BaseLayout
+  title="Preset Packs (.ncng.json) — Netcat NG"
+  description="Schema v1 documentation, interactive builder, and live validator for portable Netcat NG .ncng.json preset packs."
+  currentPath="/presets"
+>
+  <section class="page-hero">
+    <div class="container">
+      <span class="pill-badge pill-mint" data-i18n="presets.eyebrow">{t('presets.eyebrow')}</span>
+      <h1 data-i18n="presets.title">{t('presets.title')}</h1>
+      <p data-i18n="presets.subtitle">{t('presets.subtitle')}</p>
+      <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:12px;">
+        <a href="/presets/embedded-elf-demo.ncng.json" download class="btn btn-hero-light btn-sm" data-i18n="presets.downloadDemo">
+          {t('presets.downloadDemo')}
+        </a>
+        <a
+          href="https://github.com/MewX/netcat-ng/blob/main/docs/PRESET_PACKS.md"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-hero-ghost btn-sm"
+        >
+          docs/PRESET_PACKS.md ↗
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quick Notice + Import Steps -->
+  <section class="section" style="padding-bottom:36px;">
+    <div class="container">
+      <div class="md3-card md3-card-flat" style="border-color:rgba(0,156,123,0.38);background:var(--nc-mint-tint);margin-bottom:24px;">
+        <p style="margin:0;font-weight:700;color:var(--nc-ink);" data-i18n="presets.notice">
+          {t('presets.notice')}
+        </p>
+      </div>
+
+      <div class="md3-card md3-card-flat">
+        <h2 class="card-title" style="font-size:1.25rem;" data-i18n="presets.howto.title">
+          {t('presets.howto.title')}
+        </h2>
+        <ul class="check-list">
+          <li data-i18n="presets.howto.s1">{t('presets.howto.s1')}</li>
+          <li data-i18n="presets.howto.s2">{t('presets.howto.s2')}</li>
+          <li data-i18n="presets.howto.s3">{t('presets.howto.s3')}</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive .ncng.json Builder & Live Validator -->
+  <section class="section section-subtle">
+    <div class="container">
+      <div class="section-header" style="margin-bottom:28px;">
+        <h2 class="section-title" data-i18n="builder.title">{t('builder.title')}</h2>
+        <p class="section-subtitle" data-i18n="builder.subtitle">{t('builder.subtitle')}</p>
+      </div>
+
+      <div class="workbench-grid">
+        <!-- Left: Visual Form Builder -->
+        <div class="md3-card md3-card-flat">
+          <div class="field-group">
+            <label class="field-label" for="pb-pack-name" data-i18n="builder.packName">{t('builder.packName')}</label>
+            <input id="pb-pack-name" class="field-input" type="text" value="Embedded Lab Setup" />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="pb-pack-desc" data-i18n="builder.packDesc">{t('builder.packDesc')}</label>
+            <input
+              id="pb-pack-desc"
+              class="field-input"
+              type="text"
+              value="Local TCP receiver and open-source ARM/RISC-V firmware releases."
+            />
+          </div>
+
+          <!-- Endpoints -->
+          <hr style="border:none;border-top:1px solid var(--nc-border);margin:20px 0;" />
+          <h3 class="card-title" style="font-size:1rem;margin-bottom:10px;" data-i18n="builder.endpoints">
+            {t('builder.endpoints')}
+          </h3>
+          <div class="field-row">
+            <div class="field-group">
+              <label class="field-label" for="pb-ep-name" data-i18n="builder.epName">{t('builder.epName')}</label>
+              <input id="pb-ep-name" class="field-input" type="text" placeholder="Lab Receiver" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pb-ep-host" data-i18n="builder.epHost">{t('builder.epHost')}</label>
+              <input id="pb-ep-host" class="field-input mono" type="text" placeholder="192.168.1.50" />
+            </div>
+          </div>
+          <div class="field-row" style="align-items:end;">
+            <div class="field-group" style="margin-bottom:0;">
+              <label class="field-label" for="pb-ep-port" data-i18n="builder.epPort">{t('builder.epPort')}</label>
+              <input id="pb-ep-port" class="field-input mono" type="number" min="1" max="65535" value="9021" />
+            </div>
+            <button id="pb-add-ep" type="button" class="btn btn-tonal btn-sm" data-i18n="builder.addEndpoint">
+              {t('builder.addEndpoint')}
+            </button>
+          </div>
+          <div id="pb-ep-list" class="item-chip-list"></div>
+
+          <!-- Remote Sources -->
+          <hr style="border:none;border-top:1px solid var(--nc-border);margin:20px 0;" />
+          <h3 class="card-title" style="font-size:1rem;margin-bottom:10px;" data-i18n="builder.sources">
+            {t('builder.sources')}
+          </h3>
+          <div class="field-row">
+            <div class="field-group">
+              <label class="field-label" for="pb-src-name" data-i18n="builder.srcName">{t('builder.srcName')}</label>
+              <input id="pb-src-name" class="field-input" type="text" placeholder="Debug Probe" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pb-src-kind" data-i18n="builder.srcKind">{t('builder.srcKind')}</label>
+              <select id="pb-src-kind" class="field-select">
+                <option value="GITHUB_RELEASE">GITHUB_RELEASE</option>
+                <option value="HTTPS_URL">HTTPS_URL</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="pb-src-ref" data-i18n="builder.srcRepoOrUrl">{t('builder.srcRepoOrUrl')}</label>
+            <input id="pb-src-ref" class="field-input mono" type="text" placeholder="raspberrypi/debugprobe" />
+          </div>
+          <div class="field-row" style="align-items:end;">
+            <div class="field-group" style="margin-bottom:0;">
+              <label class="field-label" for="pb-src-pattern" data-i18n="builder.srcPattern">{t('builder.srcPattern')}</label>
+              <input id="pb-src-pattern" class="field-input mono" type="text" value="*.elf" />
+            </div>
+            <button id="pb-add-src" type="button" class="btn btn-tonal btn-sm" data-i18n="builder.addSource">
+              {t('builder.addSource')}
+            </button>
+          </div>
+          <div id="pb-src-list" class="item-chip-list"></div>
+
+          <!-- Terminal Macros -->
+          <hr style="border:none;border-top:1px solid var(--nc-border);margin:20px 0;" />
+          <h3 class="card-title" style="font-size:1rem;margin-bottom:10px;" data-i18n="builder.macros">
+            {t('builder.macros')}
+          </h3>
+          <div class="field-row">
+            <div class="field-group">
+              <label class="field-label" for="pb-macro-label" data-i18n="builder.macroLabel">{t('builder.macroLabel')}</label>
+              <input id="pb-macro-label" class="field-input" type="text" placeholder="PING" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pb-macro-payload" data-i18n="builder.macroPayload">{t('builder.macroPayload')}</label>
+              <input id="pb-macro-payload" class="field-input mono" type="text" placeholder="PING" />
+            </div>
+          </div>
+          <button id="pb-add-macro" type="button" class="btn btn-tonal btn-sm" data-i18n="builder.addMacro">
+            {t('builder.addMacro')}
+          </button>
+          <div id="pb-macro-list" class="item-chip-list"></div>
+        </div>
+
+        <!-- Right: Live JSON Editor & Validator -->
+        <div class="md3-card md3-card-flat">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+            <h3 class="card-title" style="margin:0;font-size:1.05rem;" data-i18n="builder.jsonTitle">
+              {t('builder.jsonTitle')}
+            </h3>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button id="pb-load-demo" type="button" class="btn btn-outlined btn-sm" data-i18n="builder.loadDemo">
+                {t('builder.loadDemo')}
+              </button>
+              <button id="pb-format" type="button" class="btn btn-outlined btn-sm" data-i18n="builder.format">
+                {t('builder.format')}
+              </button>
+            </div>
+          </div>
+
+          <textarea id="pb-json" class="field-textarea" spellcheck="false" aria-label=".ncng.json editor"></textarea>
+
+          <div id="pb-validation" class="validation-box validation-ok" role="status">
+            <span data-i18n="builder.validOk">{t('builder.validOk')}</span>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
+            <button id="pb-copy" type="button" class="btn btn-tonal btn-sm" data-i18n="builder.copy">
+              {t('builder.copy')}
+            </button>
+            <button id="pb-download" type="button" class="btn btn-primary btn-sm" data-i18n="builder.download">
+              {t('builder.download')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Schema v1 Reference Table -->
+  <section class="section">
+    <div class="container">
+      <div class="section-header" style="margin-bottom:24px;">
+        <h2 class="section-title" data-i18n="schema.title">{t('schema.title')}</h2>
+      </div>
+
+      <div class="table-wrap">
+        <table class="spec-table">
+          <thead>
+            <tr>
+              <th data-i18n="schema.th.field">{t('schema.th.field')}</th>
+              <th data-i18n="schema.th.type">{t('schema.th.type')}</th>
+              <th data-i18n="schema.th.notes">{t('schema.th.notes')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>schemaVersion</code></td>
+              <td><code>int</code></td>
+              <td data-i18n="schema.f.version">{t('schema.f.version')}</td>
+            </tr>
+            <tr>
+              <td><code>packName</code></td>
+              <td><code>string</code></td>
+              <td data-i18n="schema.f.packName">{t('schema.f.packName')}</td>
+            </tr>
+            <tr>
+              <td><code>enableModules</code></td>
+              <td><code>string[]</code></td>
+              <td data-i18n="schema.f.enableModules">{t('schema.f.enableModules')}</td>
+            </tr>
+            <tr>
+              <td><code>endpoints</code></td>
+              <td><code>Endpoint[]</code></td>
+              <td data-i18n="schema.f.endpoints">{t('schema.f.endpoints')}</td>
+            </tr>
+            <tr>
+              <td><code>remoteSources</code></td>
+              <td><code>RemoteSource[]</code></td>
+              <td data-i18n="schema.f.remoteSources">{t('schema.f.remoteSources')}</td>
+            </tr>
+            <tr>
+              <td><code>flows</code></td>
+              <td><code>Flow[]</code></td>
+              <td data-i18n="schema.f.flows">{t('schema.f.flows')}</td>
+            </tr>
+            <tr>
+              <td><code>macros</code></td>
+              <td><code>Macro[]</code></td>
+              <td data-i18n="schema.f.macros">{t('schema.f.macros')}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <script is:inline>
+    (function () {
+      var REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+      var VALID_STEP_TYPES = ['WAIT_FOR_PORT', 'SEND_SOURCE', 'DELAY_MS', 'SEND_PACKET'];
+      var VALID_FORMATS = ['UTF8', 'HEX'];
+      var VALID_ENDINGS = ['NONE', 'LF', 'CRLF'];
+
+      function slug(str, fallback) {
+        var s = String(str || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        return s || fallback;
+      }
+
+      function tr(key) {
+        return window.__ncI18n ? window.__ncI18n.t(key) : key;
+      }
+
+      var state = {
+        schemaVersion: 1,
+        packName: 'Embedded Lab Setup',
+        description: 'Local TCP receiver and open-source ARM/RISC-V firmware releases.',
+        enableModules: ['stream', 'listen', 'terminal'],
+        endpoints: [
+          {
+            id: 'lab-receiver',
+            name: 'Lab PC Receiver',
+            host: '192.168.1.50',
+            port: 9021,
+            bindToWifiLan: true,
+            halfCloseOnEof: true,
+            readReplyTimeoutMs: 1500,
+            waitForPortTimeoutSec: 0,
+          },
+        ],
+        remoteSources: [
+          {
+            id: 'rpi-debugprobe',
+            name: 'Raspberry Pi Debug Probe',
+            kind: 'GITHUB_RELEASE',
+            tag: 'ARM ELF',
+            repo: 'raspberrypi/debugprobe',
+            assetPattern: 'debugprobe.elf',
+          },
+        ],
+        flows: [
+          {
+            id: 'wait-and-send',
+            name: 'Connect -> Debug Probe ELF',
+            steps: [
+              { type: 'WAIT_FOR_PORT', endpointId: 'lab-receiver', timeoutSec: 30 },
+              { type: 'SEND_SOURCE', endpointId: 'lab-receiver', sourceId: 'rpi-debugprobe' },
+            ],
+          },
+        ],
+        macros: [{ id: 'macro-ping', label: 'PING', payload: 'PING', format: 'UTF8', lineEnding: 'CRLF' }],
+      };
+
+      function validatePack(rawText) {
+        var errors = [];
+        var obj;
+        try {
+          obj = JSON.parse(rawText);
+        } catch (err) {
+          return ['JSON parse error: ' + (err && err.message ? err.message : String(err))];
+        }
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+          return ['Root JSON value must be an object.'];
+        }
+        if (obj.schemaVersion !== 1) {
+          errors.push('schemaVersion must be integer 1.');
+        }
+        if (typeof obj.packName !== 'string' || !obj.packName.trim()) {
+          errors.push('packName must be a non-empty string.');
+        }
+
+        var epIds = {};
+        if (obj.endpoints !== undefined) {
+          if (!Array.isArray(obj.endpoints)) {
+            errors.push('endpoints must be an array.');
+          } else {
+            obj.endpoints.forEach(function (ep, i) {
+              if (!ep || typeof ep !== 'object') {
+                errors.push('endpoints[' + i + '] must be an object.');
+                return;
+              }
+              if (ep.id) epIds[ep.id] = true;
+              if (typeof ep.host !== 'string' || !ep.host.trim()) {
+                errors.push('endpoints[' + i + '].host is required.');
+              }
+              if (typeof ep.port !== 'number' || !Number.isInteger(ep.port) || ep.port < 1 || ep.port > 65535) {
+                errors.push('endpoints[' + i + '].port must be an integer in 1..65535.');
+              }
+            });
+          }
+        }
+
+        var srcIds = {};
+        if (obj.remoteSources !== undefined) {
+          if (!Array.isArray(obj.remoteSources)) {
+            errors.push('remoteSources must be an array.');
+          } else {
+            obj.remoteSources.forEach(function (src, i) {
+              if (!src || typeof src !== 'object') {
+                errors.push('remoteSources[' + i + '] must be an object.');
+                return;
+              }
+              if (src.id) srcIds[src.id] = true;
+              if (typeof src.name !== 'string' || !src.name.trim()) {
+                errors.push('remoteSources[' + i + '].name is required.');
+              }
+              var kind = src.kind || 'GITHUB_RELEASE';
+              if (kind === 'GITHUB_RELEASE') {
+                var repo = String(src.repo || '').trim();
+                var okRepo = REPO_PATTERN.test(repo) || repo.startsWith('https://');
+                if (!okRepo) {
+                  errors.push('remoteSources[' + i + '].repo must be "owner/repo" or an https:// repository URL.');
+                }
+              } else if (kind === 'HTTPS_URL') {
+                var url = String(src.url || '').trim();
+                if (!url.startsWith('https://')) {
+                  errors.push('remoteSources[' + i + '].url must start with https:// (http:// and file:// are rejected).');
+                }
+              } else {
+                errors.push('remoteSources[' + i + '].kind must be GITHUB_RELEASE or HTTPS_URL.');
+              }
+            });
+          }
+        }
+
+        if (obj.flows !== undefined) {
+          if (!Array.isArray(obj.flows)) {
+            errors.push('flows must be an array.');
+          } else {
+            obj.flows.forEach(function (fl, i) {
+              if (!fl || typeof fl !== 'object' || !Array.isArray(fl.steps)) {
+                errors.push('flows[' + i + '] must include a steps array.');
+                return;
+              }
+              fl.steps.forEach(function (st, j) {
+                if (!st || VALID_STEP_TYPES.indexOf(st.type) === -1) {
+                  errors.push('flows[' + i + '].steps[' + j + '].type must be one of ' + VALID_STEP_TYPES.join(', ') + '.');
+                }
+                if (st && st.type === 'SEND_SOURCE' && st.sourceId && Object.keys(srcIds).length && !srcIds[st.sourceId]) {
+                  errors.push('flows[' + i + '].steps[' + j + '].sourceId "' + st.sourceId + '" not found in remoteSources.');
+                }
+              });
+            });
+          }
+        }
+
+        if (obj.macros !== undefined) {
+          if (!Array.isArray(obj.macros)) {
+            errors.push('macros must be an array.');
+          } else {
+            obj.macros.forEach(function (m, i) {
+              if (!m || typeof m.label !== 'string' || !m.label.trim()) {
+                errors.push('macros[' + i + '].label is required.');
+              }
+              if (m && m.format && VALID_FORMATS.indexOf(m.format) === -1) {
+                errors.push('macros[' + i + '].format must be UTF8 or HEX.');
+              }
+              if (m && m.lineEnding && VALID_ENDINGS.indexOf(m.lineEnding) === -1) {
+                errors.push('macros[' + i + '].lineEnding must be NONE, LF, or CRLF.');
+              }
+            });
+          }
+        }
+
+        return errors;
+      }
+
+      document.addEventListener('DOMContentLoaded', function () {
+        var jsonEl = document.getElementById('pb-json');
+        var valEl = document.getElementById('pb-validation');
+        var packNameEl = document.getElementById('pb-pack-name');
+        var packDescEl = document.getElementById('pb-pack-desc');
+        var epListEl = document.getElementById('pb-ep-list');
+        var srcListEl = document.getElementById('pb-src-list');
+        var macroListEl = document.getElementById('pb-macro-list');
+
+        function renderValidation() {
+          var errs = validatePack(jsonEl.value);
+          if (errs.length === 0) {
+            valEl.className = 'validation-box validation-ok';
+            valEl.textContent = '✓ ' + tr('builder.validOk');
+          } else {
+            valEl.className = 'validation-box validation-err';
+            valEl.innerHTML =
+              '<div>' +
+              tr('builder.validErr') +
+              '</div><ul class="validation-list">' +
+              errs
+                .map(function (e) {
+                  return '<li>' + e.replace(/</g, '&lt;') + '</li>';
+                })
+                .join('') +
+              '</ul>';
+          }
+        }
+
+        function renderChips() {
+          epListEl.innerHTML = '';
+          state.endpoints.forEach(function (ep, idx) {
+            var row = document.createElement('div');
+            row.className = 'item-chip';
+            row.innerHTML =
+              '<span><strong>' +
+              ep.name.replace(/</g, '&lt;') +
+              '</strong> · <code class="mono">' +
+              ep.host.replace(/</g, '&lt;') +
+              ':' +
+              ep.port +
+              '</code></span>';
+            var rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'item-chip-remove';
+            rm.textContent = tr('builder.remove');
+            rm.addEventListener('click', function () {
+              state.endpoints.splice(idx, 1);
+              syncFromState();
+            });
+            row.appendChild(rm);
+            epListEl.appendChild(row);
+          });
+
+          srcListEl.innerHTML = '';
+          state.remoteSources.forEach(function (src, idx) {
+            var ref = src.kind === 'HTTPS_URL' ? src.url : src.repo;
+            var row = document.createElement('div');
+            row.className = 'item-chip';
+            row.innerHTML =
+              '<span><strong>' +
+              src.name.replace(/</g, '&lt;') +
+              '</strong> · <code class="mono">' +
+              String(ref || '').replace(/</g, '&lt;') +
+              '</code></span>';
+            var rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'item-chip-remove';
+            rm.textContent = tr('builder.remove');
+            rm.addEventListener('click', function () {
+              state.remoteSources.splice(idx, 1);
+              syncFromState();
+            });
+            row.appendChild(rm);
+            srcListEl.appendChild(row);
+          });
+
+          macroListEl.innerHTML = '';
+          state.macros.forEach(function (m, idx) {
+            var row = document.createElement('div');
+            row.className = 'item-chip';
+            row.innerHTML =
+              '<span><strong>' +
+              m.label.replace(/</g, '&lt;') +
+              '</strong> · <code class="mono">' +
+              m.payload.replace(/</g, '&lt;') +
+              '</code></span>';
+            var rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'item-chip-remove';
+            rm.textContent = tr('builder.remove');
+            rm.addEventListener('click', function () {
+              state.macros.splice(idx, 1);
+              syncFromState();
+            });
+            row.appendChild(rm);
+            macroListEl.appendChild(row);
+          });
+        }
+
+        function syncFromState() {
+          packNameEl.value = state.packName;
+          packDescEl.value = state.description;
+          jsonEl.value = JSON.stringify(state, null, 2);
+          renderChips();
+          renderValidation();
+        }
+
+        packNameEl.addEventListener('input', function () {
+          state.packName = packNameEl.value;
+          jsonEl.value = JSON.stringify(state, null, 2);
+          renderValidation();
+        });
+        packDescEl.addEventListener('input', function () {
+          state.description = packDescEl.value;
+          jsonEl.value = JSON.stringify(state, null, 2);
+          renderValidation();
+        });
+
+        document.getElementById('pb-add-ep').addEventListener('click', function () {
+          var name = document.getElementById('pb-ep-name').value.trim() || 'LAN Target';
+          var host = document.getElementById('pb-ep-host').value.trim() || '192.168.1.50';
+          var port = parseInt(document.getElementById('pb-ep-port').value, 10) || 9021;
+          state.endpoints.push({
+            id: slug(name, 'ep-' + (state.endpoints.length + 1)),
+            name: name,
+            host: host,
+            port: port,
+            bindToWifiLan: true,
+            halfCloseOnEof: true,
+            readReplyTimeoutMs: 1500,
+            waitForPortTimeoutSec: 0,
+          });
+          document.getElementById('pb-ep-name').value = '';
+          document.getElementById('pb-ep-host').value = '';
+          syncFromState();
+        });
+
+        document.getElementById('pb-add-src').addEventListener('click', function () {
+          var name = document.getElementById('pb-src-name').value.trim() || 'Firmware ELF';
+          var kind = document.getElementById('pb-src-kind').value;
+          var ref = document.getElementById('pb-src-ref').value.trim();
+          var pat = document.getElementById('pb-src-pattern').value.trim() || '*.elf';
+          if (!ref) return;
+          var item = { id: slug(name, 'src-' + (state.remoteSources.length + 1)), name: name, kind: kind };
+          if (kind === 'HTTPS_URL') {
+            item.url = ref;
+          } else {
+            item.repo = ref;
+            item.assetPattern = pat;
+          }
+          state.remoteSources.push(item);
+          document.getElementById('pb-src-name').value = '';
+          document.getElementById('pb-src-ref').value = '';
+          syncFromState();
+        });
+
+        document.getElementById('pb-add-macro').addEventListener('click', function () {
+          var label = document.getElementById('pb-macro-label').value.trim() || 'CMD';
+          var payload = document.getElementById('pb-macro-payload').value.trim() || 'STATUS';
+          state.macros.push({
+            id: slug(label, 'macro-' + (state.macros.length + 1)),
+            label: label,
+            payload: payload,
+            format: 'UTF8',
+            lineEnding: 'CRLF',
+          });
+          document.getElementById('pb-macro-label').value = '';
+          document.getElementById('pb-macro-payload').value = '';
+          syncFromState();
+        });
+
+        jsonEl.addEventListener('input', renderValidation);
+
+        document.getElementById('pb-format').addEventListener('click', function () {
+          try {
+            var parsed = JSON.parse(jsonEl.value);
+            jsonEl.value = JSON.stringify(parsed, null, 2);
+          } catch (e) {}
+          renderValidation();
+        });
+
+        document.getElementById('pb-load-demo').addEventListener('click', function () {
+          fetch('/presets/embedded-elf-demo.ncng.json')
+            .then(function (r) {
+              return r.json();
+            })
+            .then(function (demo) {
+              state = {
+                schemaVersion: demo.schemaVersion || 1,
+                packName: demo.packName || 'Embedded Lab ELF Showcase',
+                description: demo.description || '',
+                enableModules: demo.enableModules || ['stream', 'listen', 'terminal'],
+                endpoints: demo.endpoints || [],
+                remoteSources: demo.remoteSources || [],
+                flows: demo.flows || [],
+                macros: demo.macros || [],
+              };
+              syncFromState();
+            })
+            .catch(function () {});
+        });
+
+        var copyBtn = document.getElementById('pb-copy');
+        copyBtn.addEventListener('click', function () {
+          navigator.clipboard && navigator.clipboard.writeText(jsonEl.value);
+          copyBtn.textContent = tr('builder.copied');
+          setTimeout(function () {
+            copyBtn.textContent = tr('builder.copy');
+          }, 1500);
+        });
+
+        document.getElementById('pb-download').addEventListener('click', function () {
+          var fileName = slug(state.packName, 'netcat-ng-pack') + '.ncng.json';
+          var blob = new Blob([jsonEl.value], { type: 'application/json;charset=utf-8' });
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = fileName;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        });
+
+        window.addEventListener('nc-locale-change', function () {
+          renderChips();
+          renderValidation();
+        });
+
+        syncFromState();
+      });
+    })();
+  </script>
+</BaseLayout>

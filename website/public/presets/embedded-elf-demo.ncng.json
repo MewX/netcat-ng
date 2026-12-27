@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "packName": "Embedded Lab ELF Showcase",
+  "description": "100% neutral open-source embedded hardware ELF firmware repositories (Raspberry Pi Debug Probe, Black Magic Probe, RP2350/RP2040 Bootrom) for demonstrating GitHub Release ELF streaming.",
+  "enableModules": ["stream", "listen", "terminal"],
+  "endpoints": [
+    {
+      "id": "demo-lan-receiver",
+      "name": "LAN Receiver (Lab PC)",
+      "host": "192.168.1.50",
+      "port": 9000,
+      "bindToWifiLan": true,
+      "halfCloseOnEof": true,
+      "readReplyTimeoutMs": 1500,
+      "waitForPortTimeoutSec": 0
+    }
+  ],
+  "remoteSources": [
+    {
+      "id": "demo-rpi-debugprobe",
+      "name": "Raspberry Pi Debug Probe",
+      "kind": "GITHUB_RELEASE",
+      "tag": "ARM ELF",
+      "repo": "raspberrypi/debugprobe",
+      "assetPattern": "debugprobe.elf"
+    },
+    {
+      "id": "demo-blackmagic-riscv",
+      "name": "Black Magic Probe (RISC-V)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "RISC-V ELF",
+      "repo": "blackmagic-debug/blackmagic",
+      "assetPattern": "*riscv*.elf"
+    },
+    {
+      "id": "demo-rp2350-bootrom",
+      "name": "RP2350 Bootrom (ARM)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "Bootrom ELF",
+      "repo": "raspberrypi/pico-bootrom-rp2350",
+      "assetPattern": "arm-bootrom.elf"
+    },
+    {
+      "id": "demo-rp2040-bootrom",
+      "name": "RP2040 Bootrom (B2)",
+      "kind": "GITHUB_RELEASE",
+      "tag": "Bootrom ELF",
+      "repo": "raspberrypi/pico-bootrom-rp2040",
+      "assetPattern": "*.elf"
+    }
+  ],
+  "flows": [
+    {
+      "id": "demo-wait-send-elf",
+      "name": "Wait Port -> Send Debug Probe ELF",
+      "description": "Polls target port for up to 30s, then streams debugprobe.elf over Raw TCP.",
+      "steps": [
+        { "type": "WAIT_FOR_PORT", "endpointId": "demo-lan-receiver", "timeoutSec": 30 },
+        { "type": "SEND_SOURCE", "endpointId": "demo-lan-receiver", "sourceId": "demo-rpi-debugprobe" }
+      ]
+    }
+  ],
+  "macros": [
+    {
+      "id": "demo-macro-ping",
+      "label": "PING",
+      "payload": "PING",
+      "format": "UTF8",
+      "lineEnding": "CRLF"
+    },
+    {
+      "id": "demo-macro-status",
+      "label": "STATUS",
+      "payload": "STATUS",
+      "format": "UTF8",
+      "lineEnding": "LF"
+    },
+    {
+      "id": "demo-macro-hex-sync",
+      "label": "SYNC (HEX)",
+      "payload": "AA 55 01 00",
+      "format": "HEX",
+      "lineEnding": "NONE"
+    }
+  ]
+}

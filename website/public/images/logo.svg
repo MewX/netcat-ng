@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="netcat NG app logo">
+  <defs>
+    <clipPath id="cat-head-clip">
+      <path d="M 238.6,183.6 C 261.3,183.6 281.4,187.4 296.5,181.1 C 314.2,173.6 331.8,143.3 345.7,139.5 C 358.3,135.8 370.9,145.8 372.1,163.5 C 374.7,191.2 377.2,218.9 381.0,244.1 C 398.6,292.0 394.8,357.5 357.0,395.3 C 324.3,428.1 281.4,435.6 238.6,435.6 C 195.7,435.6 152.9,428.1 120.1,395.3 C 82.3,357.5 78.6,292.0 96.2,244.1 C 100.0,218.9 102.5,191.2 105.0,163.5 C 106.3,145.8 118.9,135.8 131.5,139.5 C 145.3,143.3 163.0,173.6 180.6,181.1 C 195.7,187.4 215.9,183.6 238.6,183.6 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Background layer: standalone 512x512 icon (remove rx="116" for Google Play full-bleed upload or ic_launcher_background) -->
+  <g id="background">
+    <rect x="0" y="0" width="512" height="512" rx="116" fill="#1240BF"/>
+  </g>
+
+  <!-- Foreground layer: ~70% x 73% of 512px visible icon (~52dp in 72dp viewport, fits Play 75% keyline & 66/72 safe circle) -->
+  <g id="foreground">
+    <!-- Network broadcast signal waves -->
+    <g id="network-waves" fill="none" stroke="#00E8BA" stroke-width="20.2" stroke-linecap="round">
+      <path d="M 363.9,106.5 A 45.4,45.4 0 0 1 399.4,144.6"/>
+      <path d="M 370.7,74.5 A 78.1,78.1 0 0 1 431.9,140.0"/>
+    </g>
+
+    <!-- Minimalist cat head silhouette + Cobalt data wave -->
+    <g id="cat-body">
+      <path d="M 238.6,183.6 C 261.3,183.6 281.4,187.4 296.5,181.1 C 314.2,173.6 331.8,143.3 345.7,139.5 C 358.3,135.8 370.9,145.8 372.1,163.5 C 374.7,191.2 377.2,218.9 381.0,244.1 C 398.6,292.0 394.8,357.5 357.0,395.3 C 324.3,428.1 281.4,435.6 238.6,435.6 C 195.7,435.6 152.9,428.1 120.1,395.3 C 82.3,357.5 78.6,292.0 96.2,244.1 C 100.0,218.9 102.5,191.2 105.0,163.5 C 106.3,145.8 118.9,135.8 131.5,139.5 C 145.3,143.3 163.0,173.6 180.6,181.1 C 195.7,187.4 215.9,183.6 238.6,183.6 Z" fill="#F6F8FF"/>
+      <g clip-path="url(#cat-head-clip)">
+        <path d="M 62.2,367.6 C 127.7,346.4 190.7,351.2 238.6,365.1 C 286.5,378.9 349.5,382.4 415.0,357.5 L 415.0,469.7 L 62.2,469.7 Z" fill="#4378FF"/>
+      </g>
+    </g>
+
+    <!-- Terminal prompt (>_) -->
+    <g id="terminal-prompt">
+      <path d="M 175.6,246.6 L 226.0,276.9 L 175.6,307.1" fill="none" stroke="#0E2E8C" stroke-width="25.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="252.4" y1="307.1" x2="305.4" y2="307.1" stroke="#2860F0" stroke-width="25.8" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

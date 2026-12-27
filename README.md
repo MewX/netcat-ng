@@ -134,6 +134,7 @@ netcat-ng/
 │   ├── generate_launcher_icons.py          # Generates adaptive, monochrome (evenOdd), legacy vectors & Play 512px PNG
 │   ├── verify_i18n.py                      # Enforces <= 10 locales and 100% key/placeholder parity
 │   └── verify_play_compliance.py           # Manifest permission allowlist, size ceiling (< 6 MiB) & play zero-leakage gate
+├── website/                                # Astro 5 static site for https://nc.mewx.org (/, /presets, /privacy, 9 locales) on Cloudflare Pages
 └── android/
     ├── core/
     │   ├── netcat/                         # [:core:netcat] Pure JVM engine (RawTcpFileSender, FlowRunner, TcpFileReceiver, InteractiveSocketSession, RemoteSourceFetcher, HexCodec)
