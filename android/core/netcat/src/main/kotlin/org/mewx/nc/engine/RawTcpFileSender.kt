@@ -16,6 +16,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import javax.net.ssl.SSLSocket
 
 data class TcpSendConfig(
     val host: String,
@@ -32,7 +33,9 @@ data class TcpSendConfig(
     val sourceAddress: String? = null,
     val sourcePort: Int = 0,
     val chunkDelayMs: Long = 0L,
-    val socketReceiveBufferBytes: Int = 0
+    val socketReceiveBufferBytes: Int = 0,
+    val tlsConfig: TlsConfig? = null,
+    val proxyConfig: ProxyConfig? = null
 ) {
     init {
         require(host.isNotBlank()) { "Host must not be blank" }
@@ -73,7 +76,8 @@ sealed interface TransferEvent {
         val bytesSent: Long,
         val durationMs: Long,
         val sha256Hex: String,
-        val replyBytes: ByteArray
+        val replyBytes: ByteArray,
+        val peerCertSha256: String? = null
     ) : TransferEvent {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -81,7 +85,8 @@ sealed interface TransferEvent {
             return bytesSent == other.bytesSent &&
                 durationMs == other.durationMs &&
                 sha256Hex == other.sha256Hex &&
-                replyBytes.contentEquals(other.replyBytes)
+                replyBytes.contentEquals(other.replyBytes) &&
+                peerCertSha256 == other.peerCertSha256
         }
 
         override fun hashCode(): Int {
@@ -89,6 +94,7 @@ sealed interface TransferEvent {
             result = 31 * result + durationMs.hashCode()
             result = 31 * result + sha256Hex.hashCode()
             result = 31 * result + replyBytes.contentHashCode()
+            result = 31 * result + (peerCertSha256?.hashCode() ?: 0)
             return result
         }
     }
@@ -207,8 +213,14 @@ class RawTcpFileSender(
                 val finalBps = (sent * 1_000_000_000L) / elapsedAllNs
                 emit(TransferEvent.Streaming(sent, if (totalBytes > 0) totalBytes else sent, finalBps))
 
-                if (config.halfCloseOnEof && !activeSocket.isOutputShutdown) {
+                if (config.halfCloseOnEof && activeSocket !is SSLSocket && !activeSocket.isOutputShutdown) {
                     activeSocket.shutdownOutput()
+                }
+
+                val peerCertSha = if (activeSocket is SSLSocket) {
+                    TlsSupport.extractPeerInfo(activeSocket)?.sha256Hex
+                } else {
+                    null
                 }
 
                 val replyBytes = if (config.readReplyTimeoutMs > 0 && config.maxReplyBytes > 0) {
@@ -220,7 +232,7 @@ class RawTcpFileSender(
 
                 val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
                 val shaHex = HexCodec.encode(digest.digest(), spaced = false)
-                emit(TransferEvent.Completed(sent, durationMs, shaHex, replyBytes))
+                emit(TransferEvent.Completed(sent, durationMs, shaHex, replyBytes, peerCertSha))
             }
         } catch (ce: CancellationException) {
             throw ce
@@ -229,23 +241,51 @@ class RawTcpFileSender(
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun openConfiguredSocket(config: TcpSendConfig, remoteAddr: java.net.InetAddress, connectTimeoutMs: Int): Socket {
-        val s = socketProvider.createSocket(config.host, config.bindToWifiLan)
-        try {
-            if (!config.sourceAddress.isNullOrBlank() || config.sourcePort > 0) {
-                runCatching { s.reuseAddress = true }
-                val localAddr = if (!config.sourceAddress.isNullOrBlank()) {
-                    NetcatAddresses.resolve(config.sourceAddress, config.ipFamily)
-                } else {
-                    null
+    private fun openConfiguredSocket(config: TcpSendConfig, connectTimeoutMs: Int): Socket {
+        val rawSocket = if (config.proxyConfig != null) {
+            ProxyTunnel.connect(
+                socketProvider = socketProvider,
+                proxy = config.proxyConfig,
+                targetHost = config.host,
+                targetPort = config.port,
+                connectTimeoutMs = connectTimeoutMs,
+                bindToWifiLan = config.bindToWifiLan,
+                ipFamily = config.ipFamily,
+                sourceAddress = config.sourceAddress,
+                sourcePort = config.sourcePort
+            )
+        } else {
+            val remoteAddr = NetcatAddresses.resolve(config.host, config.ipFamily)
+            val s = socketProvider.createSocket(config.host, config.bindToWifiLan)
+            try {
+                if (!config.sourceAddress.isNullOrBlank() || config.sourcePort > 0) {
+                    runCatching { s.reuseAddress = true }
+                    val localAddr = if (!config.sourceAddress.isNullOrBlank()) {
+                        NetcatAddresses.resolve(config.sourceAddress, config.ipFamily)
+                    } else {
+                        null
+                    }
+                    s.bind(InetSocketAddress(localAddr, config.sourcePort))
                 }
-                s.bind(InetSocketAddress(localAddr, config.sourcePort))
+                s.connect(InetSocketAddress(remoteAddr, config.port), connectTimeoutMs)
+                s
+            } catch (t: Throwable) {
+                runCatching { s.close() }
+                throw t
             }
-            s.connect(InetSocketAddress(remoteAddr, config.port), connectTimeoutMs)
-            return s
-        } catch (t: Throwable) {
-            runCatching { s.close() }
-            throw t
+        }
+
+        val tls = config.tlsConfig
+        return if (tls != null && tls.enabled) {
+            TlsSupport.wrapClientSocket(
+                rawSocket = rawSocket,
+                host = config.host,
+                port = config.port,
+                config = tls,
+                handshakeTimeoutMs = connectTimeoutMs
+            )
+        } else {
+            rawSocket
         }
     }
 
@@ -253,11 +293,10 @@ class RawTcpFileSender(
         config: TcpSendConfig,
         emitEvent: suspend (TransferEvent) -> Unit
     ): Socket {
-        val remoteAddr = NetcatAddresses.resolve(config.host, config.ipFamily)
         val waitTimeoutMs = config.waitForPortTimeoutSec.coerceAtLeast(0) * 1000L
         if (waitTimeoutMs <= 0L) {
             emitEvent(TransferEvent.Connecting)
-            return openConfiguredSocket(config, remoteAddr, config.connectTimeoutMs)
+            return openConfiguredSocket(config, config.connectTimeoutMs)
         }
 
         val startMs = System.currentTimeMillis()
@@ -280,7 +319,7 @@ class RawTcpFileSender(
 
             val probeTimeout = minOf(config.connectTimeoutMs.toLong(), remainingMs.coerceAtLeast(300L)).toInt()
             try {
-                return openConfiguredSocket(config, remoteAddr, probeTimeout)
+                return openConfiguredSocket(config, probeTimeout)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {

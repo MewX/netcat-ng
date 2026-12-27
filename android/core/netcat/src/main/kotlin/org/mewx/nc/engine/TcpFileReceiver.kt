@@ -27,7 +27,8 @@ data class TcpReceiveConfig(
     val reuseAddress: Boolean = true,
     val acceptTimeoutMs: Int = 0,
     val readIdleTimeoutMs: Int = 0,
-    val autoReplyBytes: ByteArray? = null
+    val autoReplyBytes: ByteArray? = null,
+    val tlsServerConfig: TlsServerConfig? = null
 ) {
     init {
         val valid = when {
@@ -60,7 +61,8 @@ data class TcpReceiveConfig(
             acceptTimeoutMs == other.acceptTimeoutMs &&
             readIdleTimeoutMs == other.readIdleTimeoutMs &&
             ((autoReplyBytes == null && other.autoReplyBytes == null) ||
-                (autoReplyBytes != null && other.autoReplyBytes != null && autoReplyBytes.contentEquals(other.autoReplyBytes)))
+                (autoReplyBytes != null && other.autoReplyBytes != null && autoReplyBytes.contentEquals(other.autoReplyBytes))) &&
+            tlsServerConfig == other.tlsServerConfig
     }
 
     override fun hashCode(): Int {
@@ -74,6 +76,7 @@ data class TcpReceiveConfig(
         result = 31 * result + acceptTimeoutMs
         result = 31 * result + readIdleTimeoutMs
         result = 31 * result + (autoReplyBytes?.contentHashCode() ?: 0)
+        result = 31 * result + (tlsServerConfig?.hashCode() ?: 0)
         return result
     }
 }
@@ -248,6 +251,17 @@ class TcpFileReceiver {
     }
 
     internal fun openServerSocket(config: TcpReceiveConfig): ServerSocket {
+        val tls = config.tlsServerConfig
+        if (tls != null) {
+            return TlsSupport.createServerSocket(
+                port = config.port,
+                bindAddress = config.bindAddress,
+                ipFamily = config.ipFamily,
+                reuseAddress = config.reuseAddress,
+                acceptTimeoutMs = config.acceptTimeoutMs,
+                serverConfig = tls
+            )
+        }
         val bindAddr = NetcatAddresses.resolveBindAddress(config.bindAddress, config.ipFamily)
         val ss = ServerSocket()
         try {

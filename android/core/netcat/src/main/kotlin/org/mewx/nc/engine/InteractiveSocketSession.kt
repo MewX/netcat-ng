@@ -25,6 +25,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.SSLSocket
 
 enum class SessionMode {
     TCP_CLIENT,
@@ -162,6 +163,8 @@ class InteractiveSocketSession(
         sourcePort: Int = 0,
         idleTimeoutMs: Int = 0,
         maxRecvPackets: Int = 0,
+        tlsConfig: TlsConfig? = null,
+        proxyConfig: ProxyConfig? = null,
         socketConfigurator: ((Socket) -> Socket)? = null
     ) {
         disconnect()
@@ -189,38 +192,74 @@ class InteractiveSocketSession(
 
         activeJob = scope.launch {
             try {
-                val resolved = NetcatAddresses.resolve(cleanHost, ipFamily)
-                val rawSocket = socketProvider.createSocket(cleanHost, bindToWifiLan)
-                if (!sourceAddress.isNullOrBlank() || sourcePort > 0) {
-                    runCatching { rawSocket.reuseAddress = true }
-                    val localAddr = if (!sourceAddress.isNullOrBlank()) {
-                        NetcatAddresses.resolve(sourceAddress, ipFamily)
-                    } else {
-                        null
-                    }
-                    rawSocket.bind(InetSocketAddress(localAddr, sourcePort))
-                }
-                rawSocket.tcpNoDelay = true
-                rawSocket.connect(InetSocketAddress(resolved, port), timeoutMs)
-                val socket = if (socketConfigurator != null) {
-                    socketConfigurator(rawSocket)
+                val baseSocket = if (proxyConfig != null) {
+                    ProxyTunnel.connect(
+                        socketProvider = socketProvider,
+                        proxy = proxyConfig,
+                        targetHost = cleanHost,
+                        targetPort = port,
+                        connectTimeoutMs = timeoutMs,
+                        bindToWifiLan = bindToWifiLan,
+                        ipFamily = ipFamily,
+                        sourceAddress = sourceAddress,
+                        sourcePort = sourcePort
+                    )
                 } else {
-                    rawSocket
+                    val resolved = NetcatAddresses.resolve(cleanHost, ipFamily)
+                    val s = socketProvider.createSocket(cleanHost, bindToWifiLan)
+                    if (!sourceAddress.isNullOrBlank() || sourcePort > 0) {
+                        runCatching { s.reuseAddress = true }
+                        val localAddr = if (!sourceAddress.isNullOrBlank()) {
+                            NetcatAddresses.resolve(sourceAddress, ipFamily)
+                        } else {
+                            null
+                        }
+                        s.bind(InetSocketAddress(localAddr, sourcePort))
+                    }
+                    s.tcpNoDelay = true
+                    s.connect(InetSocketAddress(resolved, port), timeoutMs)
+                    s
+                }
+                baseSocket.tcpNoDelay = true
+                var peerTlsInfo: TlsPeerInfo? = null
+                val tlsWrapped = if (tlsConfig != null && tlsConfig.enabled) {
+                    TlsSupport.wrapClientSocket(
+                        rawSocket = baseSocket,
+                        host = cleanHost,
+                        port = port,
+                        config = tlsConfig,
+                        handshakeTimeoutMs = timeoutMs,
+                        onHandshakeComplete = { peerTlsInfo = it }
+                    )
+                } else {
+                    baseSocket
+                }
+                val socket = if (socketConfigurator != null) {
+                    socketConfigurator(tlsWrapped)
+                } else {
+                    tlsWrapped
                 }
                 if (idleTimeoutMs > 0) {
                     socket.soTimeout = idleTimeoutMs
                 }
                 tcpSocket = socket
                 meta.connectedOnce = true
+                val tlsBadge = peerTlsInfo?.let { " [${it.protocol}]" }.orEmpty()
                 _snapshot.update {
                     it.copy(
                         state = SessionState.CONNECTED,
-                        statusDetail = "Connected to $displayTarget",
+                        statusDetail = "Connected to $displayTarget$tlsBadge",
                         outputHalfClosed = false,
                         lastPeer = displayTarget
                     )
                 }
-                appendSystem("Connected to $displayTarget")
+                if (proxyConfig != null) {
+                    appendSystem("Tunneled via ${proxyConfig.protocol.openBsdFlag} proxy ${proxyConfig.formatEndpoint()}")
+                }
+                appendSystem("Connected to $displayTarget$tlsBadge")
+                peerTlsInfo?.let { info ->
+                    appendSystem("TLS ${info.protocol} (${info.cipherSuite}) • SHA-256 ${info.sha256Hex.take(16)}…")
+                }
 
                 val buf = ByteArray(8192)
                 val inp = socket.getInputStream()
@@ -376,6 +415,7 @@ class InteractiveSocketSession(
         keepOpen: Boolean = true,
         idleTimeoutMs: Int = 0,
         maxRecvPackets: Int = 0,
+        tlsServerConfig: TlsServerConfig? = null,
         serverSocketFactory: (() -> ServerSocket)? = null
     ) {
         require(port in 1024..65535 || (allowEphemeralZero && port == 0)) {
@@ -386,15 +426,23 @@ class InteractiveSocketSession(
 
         activeJob = scope.launch {
             try {
-                val ss = if (serverSocketFactory != null) {
-                    serverSocketFactory()
-                } else {
-                    val created = ServerSocket()
-                    runCatching { created.reuseAddress = true }
-                    val resolvedBind = NetcatAddresses.resolveBindAddress(bindAddress, ipFamily)
-                    val ep = if (resolvedBind != null) InetSocketAddress(resolvedBind, port) else InetSocketAddress(port)
-                    created.bind(ep, 8)
-                    created
+                val ss = when {
+                    serverSocketFactory != null -> serverSocketFactory()
+                    tlsServerConfig != null -> TlsSupport.createServerSocket(
+                        port = port,
+                        bindAddress = bindAddress,
+                        ipFamily = ipFamily,
+                        reuseAddress = true,
+                        serverConfig = tlsServerConfig
+                    )
+                    else -> {
+                        val created = ServerSocket()
+                        runCatching { created.reuseAddress = true }
+                        val resolvedBind = NetcatAddresses.resolveBindAddress(bindAddress, ipFamily)
+                        val ep = if (resolvedBind != null) InetSocketAddress(resolvedBind, port) else InetSocketAddress(port)
+                        created.bind(ep, 8)
+                        created
+                    }
                 }
                 tcpServer = ss
                 val modeTag = if (keepOpen) "-lk" else "-l"
@@ -568,6 +616,9 @@ class InteractiveSocketSession(
                 "TCP half-close (EOF) is only supported on active TCP connections"
             }
             val sock = tcpSocket ?: error("No active TCP connection")
+            if (sock is SSLSocket) {
+                error("TLS sockets do not support TCP half-close; close the session to send TLS close_notify")
+            }
             if (!sock.isOutputShutdown) {
                 sock.shutdownOutput()
             }
