@@ -299,4 +299,12 @@
     <string name="toast_dmca_nocache">%1$s bloqué en amont (451) et sans copie locale</string>
     <string name="toast_upstream_removed_nocache">%1$s introuvable en amont (404) et sans copie locale</string>
     <string name="toast_repo_migrated">Dépôt mis à jour vers %1$s</string>
+    <string name="target_dialog_edit_title">Modifier la cible</string>
+    <string name="target_action_edit">Modifier l\'IP et le port</string>
+    <string name="target_status_checking">Vérification…</string>
+    <string name="target_status_connected">Connecté • %1$d ms</string>
+    <string name="target_status_not_answering">Ne répond pas</string>
+    <string name="target_status_not_answering_retrying">Ne répond pas • Nouvel essai…</string>
+    <string name="target_action_retry">Réessayer</string>
+    <string name="target_action_recheck">Revérifier</string>
 </resources>

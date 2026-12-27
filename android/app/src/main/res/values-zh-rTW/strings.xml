@@ -299,4 +299,12 @@
     <string name="toast_dmca_nocache">%1$s 遠端受限（451）且無本機快取</string>
     <string name="toast_upstream_removed_nocache">%1$s 遠端不存在（404）且無本機快取</string>
     <string name="toast_repo_migrated">已將儲存庫位址更新為 %1$s</string>
+    <string name="target_dialog_edit_title">編輯目標主機</string>
+    <string name="target_action_edit">編輯 IP 與連接埠</string>
+    <string name="target_status_checking">正在偵測連線…</string>
+    <string name="target_status_connected">已連線 • %1$d ms</string>
+    <string name="target_status_not_answering">無回應</string>
+    <string name="target_status_not_answering_retrying">無回應 • 重試中…</string>
+    <string name="target_action_retry">重試</string>
+    <string name="target_action_recheck">重新偵測</string>
 </resources>

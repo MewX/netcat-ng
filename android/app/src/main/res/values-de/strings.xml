@@ -299,4 +299,12 @@
     <string name="toast_dmca_nocache">%1$s extern gesperrt (451) und keine lokale Kopie vorhanden</string>
     <string name="toast_upstream_removed_nocache">%1$s nicht gefunden (404) und keine lokale Kopie vorhanden</string>
     <string name="toast_repo_migrated">Repository aktualisiert auf %1$s</string>
+    <string name="target_dialog_edit_title">Ziel bearbeiten</string>
+    <string name="target_action_edit">IP &amp; Port bearbeiten</string>
+    <string name="target_status_checking">Prüfe…</string>
+    <string name="target_status_connected">Verbunden • %1$d ms</string>
+    <string name="target_status_not_answering">Keine Antwort</string>
+    <string name="target_status_not_answering_retrying">Keine Antwort • Neuer Versuch…</string>
+    <string name="target_action_retry">Erneut versuchen</string>
+    <string name="target_action_recheck">Neu prüfen</string>
 </resources>

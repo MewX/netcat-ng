@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Settings
@@ -66,8 +67,12 @@ import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
+import org.mewx.nc.ui.components.EndpointEditorDialog
+import org.mewx.nc.ui.components.EndpointOctetBadge
 import org.mewx.nc.ui.components.PresetPackHelpButton
+import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.components.TooltipIconButton
+import org.mewx.nc.ui.components.formatEndpointTitle
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 import java.text.SimpleDateFormat
@@ -93,7 +98,8 @@ fun HostsScreen(
 
     var subTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=History, 2=Presets
     var showDiscovery by remember { mutableStateOf(false) }
-    var showAddHostDialog by remember { mutableStateOf(false) }
+    var showHostEditorDialog by remember { mutableStateOf(false) }
+    var editingEndpoint by remember { mutableStateOf<EndpointEntity?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -194,7 +200,13 @@ fun HostsScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.stream_scan_lan))
                         }
-                        OutlinedButton(onClick = { showAddHostDialog = true }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = {
+                                editingEndpoint = null
+                                showHostEditorDialog = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.hosts_add_host))
@@ -217,16 +229,18 @@ fun HostsScreen(
                                         .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    EndpointOctetBadge(
+                                        host = ep.host,
+                                        port = ep.port,
+                                        probeStatus = ep.lastRttMs?.let { TargetProbeStatus.Connected(it) },
+                                        ringColor = MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                    Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(ep.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            text = "${ep.host}:${ep.port}",
-                                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        Text(formatEndpointTitle(ep.name, ep.host, ep.port), style = MaterialTheme.typography.titleSmall)
                                         ep.lastRttMs?.let { rtt ->
                                             Text(
-                                                text = stringResource(R.string.hosts_last_rtt, rtt),
+                                                text = stringResource(R.string.target_status_connected, rtt),
                                                 style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
                                                 color = extended.online
                                             )
@@ -234,7 +248,11 @@ fun HostsScreen(
                                     }
                                     TextButton(onClick = {
                                         scope.launch {
-                                            val res = container.lanDiscovery.pingEndpoint(ep.host, ep.port)
+                                            val res = container.lanDiscovery.pingEndpoint(
+                                                host = ep.host,
+                                                port = ep.port,
+                                                bindToWifiLan = ep.bindToWifiLan
+                                            )
                                             val rtt = (res as? ProbeResult.Reachable)?.rttMs
                                             container.repository.updateEndpointRtt(ep.id, rtt)
                                             val msg = when (res) {
@@ -244,6 +262,14 @@ fun HostsScreen(
                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         }
                                     }) { Text(stringResource(R.string.action_ping)) }
+                                    TooltipIconButton(
+                                        tooltip = stringResource(R.string.target_action_edit),
+                                        icon = Icons.Rounded.Edit,
+                                        onClick = {
+                                            editingEndpoint = ep
+                                            showHostEditorDialog = true
+                                        }
+                                    )
                                     TooltipIconButton(
                                         tooltip = stringResource(R.string.action_delete),
                                         icon = Icons.Rounded.DeleteOutline,
@@ -454,49 +480,41 @@ fun HostsScreen(
         )
     }
 
-    if (showAddHostDialog) {
+    if (showHostEditorDialog) {
         val defaultHostPrefix = remember(lanStatus.localIpv4) {
             lanStatus.localIpv4?.substringBeforeLast('.')?.plus(".") ?: "192.168.1."
         }
-        var name by remember { mutableStateOf("") }
-        var host by remember { mutableStateOf(defaultHostPrefix) }
-        var portText by remember { mutableStateOf(DEFAULT_TCP_PORT.toString()) }
-        AlertDialog(
-            onDismissRequest = { showAddHostDialog = false },
-            title = { Text(stringResource(R.string.stream_dialog_add_endpoint)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.label_name)) }, singleLine = true)
-                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text(stringResource(R.string.label_host_ip)) }, singleLine = true)
-                    OutlinedTextField(
-                        value = portText,
-                        onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                        label = { Text(stringResource(R.string.label_port)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
-                }
+        val currentEditing = editingEndpoint
+        EndpointEditorDialog(
+            existing = currentEditing,
+            initialHostPrefix = defaultHostPrefix,
+            onDismiss = {
+                showHostEditorDialog = false
+                editingEndpoint = null
             },
-            confirmButton = {
-                val p = portText.toIntOrNull()
-                Button(
-                    enabled = host.isNotBlank() && p != null && p in 1..65535,
-                    onClick = {
-                        scope.launch {
-                            val ep = EndpointEntity(
-                                id = "ep-${UUID.randomUUID()}",
-                                name = name.ifBlank { "${host.trim()}:$p" },
-                                host = host.trim(),
-                                port = p!!
-                            )
-                            container.repository.saveEndpoint(ep)
-                            container.repository.setSelectedEndpointId(ep.id)
-                        }
-                        showAddHostDialog = false
+            onSave = { name, host, port ->
+                scope.launch {
+                    val ep = if (currentEditing != null) {
+                        currentEditing.copy(
+                            name = name,
+                            host = host,
+                            port = port,
+                            lastRttMs = null
+                        )
+                    } else {
+                        EndpointEntity(
+                            id = "ep-${UUID.randomUUID()}",
+                            name = name,
+                            host = host,
+                            port = port
+                        )
                     }
-                ) { Text(stringResource(R.string.action_save)) }
-            },
-            dismissButton = { TextButton(onClick = { showAddHostDialog = false }) { Text(stringResource(R.string.action_cancel)) } }
+                    container.repository.saveEndpoint(ep)
+                    container.repository.setSelectedEndpointId(ep.id)
+                }
+                showHostEditorDialog = false
+                editingEndpoint = null
+            }
         )
     }
 }

@@ -299,4 +299,12 @@
     <string name="toast_dmca_nocache">%1$s 远端受限（451）且无本地缓存</string>
     <string name="toast_upstream_removed_nocache">%1$s 远端不存在（404）且无本地缓存</string>
     <string name="toast_repo_migrated">已将仓库地址更新为 %1$s</string>
+    <string name="target_dialog_edit_title">编辑目标主机</string>
+    <string name="target_action_edit">编辑 IP 与端口</string>
+    <string name="target_status_checking">正在检测连接…</string>
+    <string name="target_status_connected">已连接 • %1$d ms</string>
+    <string name="target_status_not_answering">无响应</string>
+    <string name="target_status_not_answering_retrying">无响应 • 重试中…</string>
+    <string name="target_action_retry">重试</string>
+    <string name="target_action_recheck">重新检测</string>
 </resources>

@@ -299,4 +299,12 @@
     <string name="toast_dmca_nocache">%1$s は配信制限中（451）でローカル版もありません</string>
     <string name="toast_upstream_removed_nocache">%1$s は配信元から削除され（404）、ローカル版もありません</string>
     <string name="toast_repo_migrated">リポジトリを %1$s に更新しました</string>
+    <string name="target_dialog_edit_title">接続先を編集</string>
+    <string name="target_action_edit">IP とポートを編集</string>
+    <string name="target_status_checking">接続を確認中…</string>
+    <string name="target_status_connected">接続済み • %1$d ms</string>
+    <string name="target_status_not_answering">応答なし</string>
+    <string name="target_status_not_answering_retrying">応答なし • 再試行中…</string>
+    <string name="target_action_retry">再試行</string>
+    <string name="target_action_recheck">再確認</string>
 </resources>

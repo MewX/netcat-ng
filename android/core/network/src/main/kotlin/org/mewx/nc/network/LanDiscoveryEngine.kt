@@ -57,8 +57,13 @@ class LanDiscoveryEngine(
 ) {
     private val sender = RawTcpFileSender(socketProvider)
 
-    suspend fun pingEndpoint(host: String, port: Int, timeoutMs: Int = 1_500): ProbeResult =
-        sender.probePort(host = host, port = port, timeoutMs = timeoutMs, bindToWifiLan = true)
+    suspend fun pingEndpoint(
+        host: String,
+        port: Int,
+        timeoutMs: Int = 1_500,
+        bindToWifiLan: Boolean = true
+    ): ProbeResult =
+        sender.probePort(host = host, port = port, timeoutMs = timeoutMs, bindToWifiLan = bindToWifiLan)
 
     fun scanSinglePortOnPrivateSlash24(
         localIpv4: String,

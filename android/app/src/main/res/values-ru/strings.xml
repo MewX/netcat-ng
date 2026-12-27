@@ -299,4 +299,12 @@
     <string name="toast_dmca_nocache">%1$s заблокирован (451), локальной копии нет</string>
     <string name="toast_upstream_removed_nocache">%1$s недоступен (404), локальной копии нет</string>
     <string name="toast_repo_migrated">Репозиторий обновлён на %1$s</string>
+    <string name="target_dialog_edit_title">Изменить цель</string>
+    <string name="target_action_edit">Изменить IP и порт</string>
+    <string name="target_status_checking">Проверка…</string>
+    <string name="target_status_connected">Подключено • %1$d ms</string>
+    <string name="target_status_not_answering">Нет ответа</string>
+    <string name="target_status_not_answering_retrying">Нет ответа • Повтор…</string>
+    <string name="target_action_retry">Повторить</string>
+    <string name="target_action_recheck">Проверить снова</string>
 </resources>

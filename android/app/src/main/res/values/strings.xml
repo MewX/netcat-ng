@@ -304,4 +304,12 @@
     <string name="toast_dmca_nocache">%1$s blocked upstream (451) and no local copy exists</string>
     <string name="toast_upstream_removed_nocache">%1$s unavailable upstream (404) and no local copy exists</string>
     <string name="toast_repo_migrated">Repository updated to %1$s</string>
+    <string name="target_dialog_edit_title">Edit Target</string>
+    <string name="target_action_edit">Edit IP &amp; port</string>
+    <string name="target_status_checking">Checking…</string>
+    <string name="target_status_connected">Connected • %1$d ms</string>
+    <string name="target_status_not_answering">Not answering</string>
+    <string name="target_status_not_answering_retrying">Not answering • Retrying…</string>
+    <string name="target_action_retry">Retry</string>
+    <string name="target_action_recheck">Re-check</string>
 </resources>

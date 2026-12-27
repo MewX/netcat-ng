@@ -37,11 +37,13 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -54,6 +56,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +85,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +97,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
 import org.mewx.nc.DEFAULT_TCP_PORT
@@ -111,8 +120,12 @@ import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.engine.DefaultRemoteSourceFetcher
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
+import org.mewx.nc.ui.components.EndpointEditorDialog
+import org.mewx.nc.ui.components.EndpointOctetBadge
 import org.mewx.nc.ui.components.PresetPackHelpButton
+import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.components.TooltipIconButton
+import org.mewx.nc.ui.components.formatEndpointTitle
 import org.mewx.nc.ui.hosts.LanDiscoveryBottomSheet
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
@@ -145,7 +158,8 @@ fun StreamScreen(
 
     var showDiscoverySheet by remember { mutableStateOf(false) }
     var showTargetSwitcherSheet by remember { mutableStateOf(false) }
-    var showAddEndpointDialog by remember { mutableStateOf(false) }
+    var showEndpointEditorDialog by remember { mutableStateOf(false) }
+    var editingEndpoint by remember { mutableStateOf<EndpointEntity?>(null) }
     var showAddMenuSheet by remember { mutableStateOf(false) }
     var showGithubPickerSheet by remember { mutableStateOf(false) }
     var githubPickerTargetSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
@@ -175,8 +189,78 @@ fun StreamScreen(
 
     var waitForPortOverrideSec by remember(settings.defaultWaitForPortSec) { mutableIntStateOf(settings.defaultWaitForPortSec) }
     var halfCloseOverride by remember(settings.defaultHalfCloseOnEof) { mutableStateOf(settings.defaultHalfCloseOnEof) }
-    var pinging by remember { mutableStateOf(false) }
     var showReplyAsHex by remember { mutableStateOf(false) }
+
+    // Live automatic reachability probe: checks immediately on load/switch/edit and gently retries
+    // every 4.5s ONLY while `NotAnswering` in foreground (stops automatically once Connected!).
+    var probeStatus by remember(activeEndpoint?.id, activeEndpoint?.host, activeEndpoint?.port) {
+        mutableStateOf<TargetProbeStatus>(TargetProbeStatus.Checking)
+    }
+    var manualProbeNonce by remember { mutableIntStateOf(0) }
+    val isTransferActive by rememberUpdatedState(activeTransfer.isActive)
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(
+        activeEndpoint?.id,
+        activeEndpoint?.host,
+        activeEndpoint?.port,
+        activeEndpoint?.bindToWifiLan,
+        lanStatus.localIpv4,
+        manualProbeNonce,
+        lifecycleOwner
+    ) {
+        val ep = activeEndpoint ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var firstAttempt = true
+            while (true) {
+                if (isTransferActive) {
+                    delay(1_500)
+                    continue
+                }
+                probeStatus = if (firstAttempt) {
+                    TargetProbeStatus.Checking
+                } else {
+                    val prevReason = (probeStatus as? TargetProbeStatus.NotAnswering)?.reason
+                    TargetProbeStatus.NotAnswering(reason = prevReason, retrying = true)
+                }
+                firstAttempt = false
+                val res = container.lanDiscovery.pingEndpoint(
+                    host = ep.host,
+                    port = ep.port,
+                    timeoutMs = 1_200,
+                    bindToWifiLan = ep.bindToWifiLan
+                )
+                when (res) {
+                    is ProbeResult.Reachable -> {
+                        container.repository.updateEndpointRtt(ep.id, res.rttMs)
+                        probeStatus = TargetProbeStatus.Connected(res.rttMs)
+                        break
+                    }
+                    is ProbeResult.Unreachable -> {
+                        container.repository.updateEndpointRtt(ep.id, null)
+                        probeStatus = TargetProbeStatus.NotAnswering(reason = res.reason, retrying = false)
+                        delay(4_500)
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeTransfer.phase) {
+        when (activeTransfer.phase) {
+            TransferPhase.COMPLETED -> {
+                if (probeStatus !is TargetProbeStatus.Connected) {
+                    probeStatus = TargetProbeStatus.Connected(activeEndpoint?.lastRttMs ?: 1L)
+                }
+            }
+            TransferPhase.FAILED -> {
+                if (activeTransfer.errorDetail != "Cancelled by user") {
+                    manualProbeNonce++
+                }
+            }
+            else -> Unit
+        }
+    }
 
     val versionDialogSource = remember(sources, versionDialogSourceId) {
         versionDialogSourceId?.let { id -> sources.firstOrNull { it.id == id } }
@@ -279,29 +363,14 @@ fun StreamScreen(
                 } else {
                     CompactTargetBar(
                         endpoint = activeEndpoint,
-                        pinging = pinging,
+                        probeStatus = probeStatus,
                         autoWaitEnabled = waitForPortOverrideSec > 0,
-                        autoWaitSec = waitForPortOverrideSec,
-                        onOpenSwitcher = { showTargetSwitcherSheet = true },
-                        onPing = {
-                            pinging = true
-                            scope.launch {
-                                val res = container.lanDiscovery.pingEndpoint(activeEndpoint.host, activeEndpoint.port)
-                                val rtt = (res as? ProbeResult.Reachable)?.rttMs
-                                container.repository.updateEndpointRtt(activeEndpoint.id, rtt)
-                                pinging = false
-                                val msg = when (res) {
-                                    is ProbeResult.Reachable -> context.getString(
-                                        R.string.toast_ping_open,
-                                        activeEndpoint.host,
-                                        activeEndpoint.port,
-                                        res.rttMs
-                                    )
-                                    is ProbeResult.Unreachable -> context.getString(R.string.toast_ping_unreachable, res.reason)
-                                }
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            }
+                        onEditTarget = {
+                            editingEndpoint = activeEndpoint
+                            showEndpointEditorDialog = true
                         },
+                        onOpenSwitcher = { showTargetSwitcherSheet = true },
+                        onRetryProbe = { manualProbeNonce++ },
                         onToggleAutoWait = {
                             waitForPortOverrideSec = if (waitForPortOverrideSec > 0) 0 else 30
                         }
@@ -595,18 +664,43 @@ fun StreamScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            EndpointOctetBadge(
+                                host = ep.host,
+                                port = ep.port,
+                                probeStatus = when {
+                                    isSelected -> probeStatus
+                                    ep.lastRttMs != null -> TargetProbeStatus.Connected(ep.lastRttMs!!)
+                                    else -> null
+                                },
+                                ringColor = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh
+                                else MaterialTheme.colorScheme.surfaceContainer
+                            )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(ep.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = formatEndpointTitle(ep.name, ep.host, ep.port),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     text = "${ep.host}:${ep.port}",
                                     style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            TooltipIconButton(
+                                tooltip = stringResource(R.string.target_action_edit),
+                                icon = Icons.Rounded.Edit,
+                                onClick = {
+                                    showTargetSwitcherSheet = false
+                                    editingEndpoint = ep
+                                    showEndpointEditorDialog = true
+                                }
+                            )
                             if (isSelected) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
@@ -632,7 +726,8 @@ fun StreamScreen(
                     OutlinedButton(
                         onClick = {
                             showTargetSwitcherSheet = false
-                            showAddEndpointDialog = true
+                            editingEndpoint = null
+                            showEndpointEditorDialog = true
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -861,26 +956,42 @@ fun StreamScreen(
         )
     }
 
-    if (showAddEndpointDialog) {
-        QuickAddEndpointDialog(
+    if (showEndpointEditorDialog) {
+        val currentEditing = editingEndpoint
+        EndpointEditorDialog(
+            existing = currentEditing,
             initialHostPrefix = defaultHostPrefix,
-            onDismiss = { showAddEndpointDialog = false },
+            onDismiss = {
+                showEndpointEditorDialog = false
+                editingEndpoint = null
+            },
             onSave = { name, host, port ->
                 scope.launch {
-                    val ep = EndpointEntity(
-                        id = "ep-${UUID.randomUUID()}",
-                        name = name,
-                        host = host,
-                        port = port,
-                        bindToWifiLan = settings.defaultBindToWifiLan,
-                        halfCloseOnEof = settings.defaultHalfCloseOnEof,
-                        readReplyTimeoutMs = settings.defaultReadReplyMs,
-                        waitForPortTimeoutSec = settings.defaultWaitForPortSec
-                    )
+                    val ep = if (currentEditing != null) {
+                        currentEditing.copy(
+                            name = name,
+                            host = host,
+                            port = port,
+                            lastRttMs = null
+                        )
+                    } else {
+                        EndpointEntity(
+                            id = "ep-${UUID.randomUUID()}",
+                            name = name,
+                            host = host,
+                            port = port,
+                            bindToWifiLan = settings.defaultBindToWifiLan,
+                            halfCloseOnEof = settings.defaultHalfCloseOnEof,
+                            readReplyTimeoutMs = settings.defaultReadReplyMs,
+                            waitForPortTimeoutSec = settings.defaultWaitForPortSec
+                        )
+                    }
                     container.repository.saveEndpoint(ep)
                     container.repository.setSelectedEndpointId(ep.id)
+                    manualProbeNonce++
                 }
-                showAddEndpointDialog = false
+                showEndpointEditorDialog = false
+                editingEndpoint = null
             }
         )
     }
@@ -959,55 +1070,94 @@ private fun InlineFirstTargetCard(
 @Composable
 private fun CompactTargetBar(
     endpoint: EndpointEntity,
-    pinging: Boolean,
+    probeStatus: TargetProbeStatus,
     autoWaitEnabled: Boolean,
-    autoWaitSec: Int,
+    onEditTarget: () -> Unit,
     onOpenSwitcher: () -> Unit,
-    onPing: () -> Unit,
+    onRetryProbe: () -> Unit,
     onToggleAutoWait: () -> Unit
 ) {
     val extended = LocalNetcatExtendedColors.current
+    val isNotAnswering = probeStatus is TargetProbeStatus.NotAnswering
+    val isChecking = probeStatus is TargetProbeStatus.Checking
+    val borderColor = when (probeStatus) {
+        is TargetProbeStatus.Connected -> extended.online.copy(alpha = 0.55f)
+        is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+        TargetProbeStatus.Checking -> MaterialTheme.colorScheme.outlineVariant
+    }
+
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable(onClick = onOpenSwitcher),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (endpoint.lastRttMs != null) extended.online
-                            else MaterialTheme.colorScheme.primary
-                        )
+                EndpointOctetBadge(
+                    host = endpoint.host,
+                    port = endpoint.port,
+                    probeStatus = probeStatus,
+                    ringColor = MaterialTheme.colorScheme.surfaceContainer
                 )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = endpoint.name,
-                        style = MaterialTheme.typography.titleSmall,
+                        text = formatEndpointTitle(endpoint.name, endpoint.host, endpoint.port),
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "${endpoint.host}:${endpoint.port}",
-                        style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isChecking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.8.dp
+                            )
+                        }
+                        val statusText = when (probeStatus) {
+                            TargetProbeStatus.Checking -> stringResource(R.string.target_status_checking)
+                            is TargetProbeStatus.Connected -> stringResource(R.string.target_status_connected, probeStatus.rttMs)
+                            is TargetProbeStatus.NotAnswering -> if (probeStatus.retrying) {
+                                stringResource(R.string.target_status_not_answering_retrying)
+                            } else {
+                                stringResource(R.string.target_status_not_answering)
+                            }
+                        }
+                        val statusColor = when (probeStatus) {
+                            is TargetProbeStatus.Connected -> extended.online
+                            is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.error
+                            TargetProbeStatus.Checking -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Text(
+                            text = statusText,
+                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = stringResource(R.string.send_target_switch),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                TooltipIconButton(
+                    tooltip = stringResource(R.string.target_action_edit),
+                    icon = Icons.Rounded.Edit,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onEditTarget
+                )
+                TooltipIconButton(
+                    tooltip = stringResource(R.string.send_target_switch),
+                    icon = Icons.Rounded.MoreHoriz,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onOpenSwitcher
                 )
             }
 
@@ -1017,17 +1167,26 @@ private fun CompactTargetBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilledTonalButton(
-                    enabled = !pinging,
-                    onClick = onPing,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    enabled = !isChecking,
+                    onClick = onRetryProbe,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = if (isNotAnswering) {
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    } else {
+                        ButtonDefaults.filledTonalButtonColors()
+                    }
                 ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = when {
-                            pinging -> stringResource(R.string.stream_pinging)
-                            endpoint.lastRttMs != null -> "${endpoint.lastRttMs} ms"
-                            else -> stringResource(R.string.action_ping)
+                            isChecking -> stringResource(R.string.stream_pinging)
+                            isNotAnswering -> stringResource(R.string.target_action_retry)
+                            else -> stringResource(R.string.target_action_recheck)
                         },
-                        style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelLarge),
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1539,43 +1698,6 @@ private fun BinarySourceCard(
             }
         }
     }
-}
-
-@Composable
-private fun QuickAddEndpointDialog(
-    initialHostPrefix: String,
-    onDismiss: () -> Unit,
-    onSave: (name: String, host: String, port: Int) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf(initialHostPrefix) }
-    var portText by remember { mutableStateOf(DEFAULT_TCP_PORT.toString()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.stream_dialog_add_endpoint)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.stream_endpoint_label_hint)) }, singleLine = true)
-                OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text(stringResource(R.string.label_host_ip)) }, singleLine = true)
-                OutlinedTextField(
-                    value = portText,
-                    onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                    label = { Text(stringResource(R.string.label_port_range)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-            }
-        },
-        confirmButton = {
-            val port = portText.toIntOrNull()
-            Button(
-                enabled = host.isNotBlank() && port != null && port in 1..65535,
-                onClick = { onSave(name.ifBlank { "${host.trim()}:$port" }, host.trim(), port!!) }
-            ) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
-    )
 }
 
 @Composable
