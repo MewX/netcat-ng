@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation -->
+    <string name="nav_stream">Отправка</string>
+    <string name="nav_listen">Приём</string>
+    <string name="nav_terminal">Терминал</string>
+    <string name="nav_hosts">Хосты</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_back">Назад</string>
+    <string name="action_next">Далее</string>
+    <string name="action_skip">Пропустить</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_add">Добавить</string>
+    <string name="action_create">Создать</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_close">Закрыть</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_copy">Копировать</string>
+    <string name="action_send">Отправить</string>
+    <string name="action_run">Запуск</string>
+    <string name="action_scan">Поиск</string>
+    <string name="action_ping">Пинг</string>
+    <string name="action_settings">Настройки</string>
+    <string name="action_dismiss">Скрыть</string>
+    <string name="action_choose">Выбрать</string>
+    <string name="action_import">Импорт</string>
+    <string name="action_export">Экспорт</string>
+    <string name="action_clear_all">Очистить всё</string>
+    <string name="action_open">Открыть</string>
+    <string name="action_stop">Стоп</string>
+    <string name="label_host_ip">Хост / IP</string>
+    <string name="label_port">Порт</string>
+    <string name="label_port_range">Порт (1–65535)</string>
+    <string name="label_name">Имя</string>
+    <string name="lan_offline">LAN не подключена</string>
+    <string name="lan_connected">Подключено</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_start">Начать работу</string>
+    <string name="onboarding_workspace_title">Выберите модули</string>
+    <string name="onboarding_workspace_subtitle">В панели навигации отображаются только выбранные модули. Их всегда можно изменить в настройках.</string>
+    <string name="module_stream_title">Передача файлов и цепочки</string>
+    <string name="module_stream_subtitle">Базовый модуль: Raw TCP передача BIN/ELF (nc &lt; файл), ожидание порта, SHA-256 и цепочки шагов.</string>
+    <string name="module_listen_title">LAN-приёмник (nc -l)</string>
+    <string name="module_listen_subtitle">Приём входящего TCP-потока напрямую в файл или временный TCP/UDP-сервер журнала.</string>
+    <string name="module_terminal_title">Сокет-терминал</string>
+    <string name="module_terminal_subtitle">Интерактивная TCP/UDP-консоль с UTF-8 / HEX и кнопками быстрых макросов для IoT и Linux.</string>
+    <string name="onboarding_import_preset">Импорт набора пресетов (.ncng.json)</string>
+    <string name="onboarding_network_title">Локальная сеть готова</string>
+    <string name="onboarding_network_subtitle">Netcat NG работает на 100% локально: без серверов, без аналитики и без доступа к геолокации.</string>
+    <string name="onboarding_wifi_card_title">Привязка к Wi-Fi LAN и доступ к сети</string>
+    <string name="onboarding_wifi_android17_desc">Android 17 требует разрешение «Устройства поблизости / Локальная сеть» для обращения к частным IP без таймаутов. Уведомления сохраняют передачу в фоне.</string>
+    <string name="onboarding_wifi_legacy_desc">Разрешите уведомления, чтобы передача файлов и сервер nc -l не прерывались при блокировке экрана.</string>
+    <string name="onboarding_sockets_ready">Локальные сокеты готовы</string>
+    <string name="onboarding_grant_local_and_notif">Разрешить локальную сеть и уведомления</string>
+    <string name="onboarding_grant_notif">Разрешить уведомления</string>
+    <string name="onboarding_oss_title">Открытый код и законное использование</string>
+    <string name="onboarding_oss_desc">Открытая лицензия Apache-2.0 (github.com/MewX/netcat-ng). Используйте только на своих или явно разрешённых устройствах и сетях.</string>
+    <string name="onboarding_theme_title">Тема «Кобальт и Полночь»</string>
+    <string name="onboarding_theme_subtitle">Кобальтовый синий (#003791) и полуночный чёрный (#090A0F) с контрастностью WCAG AAA.</string>
+    <string name="theme_midnight_title">Полуночный чёрный (по умолчанию)</string>
+    <string name="theme_midnight_desc">День: светлый кобальт • Ночь: #090A0F + #003791</string>
+    <string name="theme_oled_title">Чистый OLED чёрный</string>
+    <string name="theme_oled_desc">Истинный чёрный #000000 OLED и контейнеры #003791</string>
+    <string name="theme_cobalt_title">Глубокий кобальт</string>
+    <string name="theme_cobalt_desc">Тёмно-синие поверхности #050D21 с акцентом #00439C</string>
+    <string name="theme_dynamic_title">Динамические цвета системы</string>
+    <string name="theme_dynamic_desc">Палитра обоев Android 12+</string>
+    <string name="brightness_mode">Режим яркости</string>
+    <string name="brightness_system">Системный</string>
+    <string name="brightness_dark">Тёмный</string>
+    <string name="brightness_light">Светлый</string>
+
+    <!-- Settings -->
+    <string name="settings_section_modules">Модули рабочего пространства</string>
+    <string name="settings_section_theme">Тема «Кобальт и Полночь»</string>
+    <string name="settings_section_stream_defaults">Параметры Raw TCP по умолчанию</string>
+    <string name="settings_wifi_bind_title">Принудительная привязка к Wi-Fi / Ethernet</string>
+    <string name="settings_wifi_bind_subtitle">Направлять частный трафик RFC1918 через Wi-Fi даже при активной мобильной сети</string>
+    <string name="settings_half_close_title">Полузакрытие TCP по EOF (shutdownOutput)</string>
+    <string name="settings_half_close_subtitle">Сразу отправлять EOF после последнего байта, сохраняя чтение ответа</string>
+    <string name="settings_section_about">О приложении и лицензии</string>
+    <string name="settings_edition_play">Сборка Play</string>
+    <string name="settings_edition_foss">Сборка FOSS (GitHub)</string>
+    <string name="settings_about_desc">100% локальная бессерверная утилита Apache-2.0. Используйте только на собственных или авторизованных устройствах.</string>
+    <string name="settings_open_source_licenses">Лицензии открытого ПО (Apache-2.0)</string>
+    <string name="settings_licenses_title">Лицензии открытого ПО</string>
+    <string name="settings_licenses_body">Netcat NG распространяется по лицензии Apache License, Version 2.0.\n\nОсновные компоненты:\n• AndroidX Jetpack Compose &amp; Material 3 Expressive (Apache-2.0)\n• Kotlin Coroutines &amp; Serialization (Apache-2.0)\n• AndroidX Room &amp; DataStore (Apache-2.0)\n• ZXing Core (Apache-2.0)</string>
+
+    <!-- Stream Screen -->
+    <string name="stream_target_endpoint">Целевой хост</string>
+    <string name="stream_scan_lan">Поиск LAN</string>
+    <string name="stream_new_endpoint">+ Новый</string>
+    <string name="stream_no_endpoint_hint">Нет сохранённых хостов. Добавьте Хост:Порт или просканируйте Wi-Fi подсеть.</string>
+    <string name="stream_pinging">Проверка…</string>
+    <string name="stream_quick_flows">Быстрые цепочки</string>
+    <string name="stream_new_flow">Новая цепочка</string>
+    <string name="stream_flows_empty_hint">Объединяйте шаги: Ждать порт → Отправить файл 1 → Пауза 3с → Отправить файл 2 в одно нажатие.</string>
+    <string name="stream_binary_sources">Источники файлов (SAF и сеть)</string>
+    <string name="stream_sources_saved_count">Сохранено: %1$d</string>
+    <string name="stream_no_sources_title">Источников пока нет</string>
+    <string name="stream_no_sources_hint">Выберите локальный .bin / .elf через Android SAF или добавьте публичный GitHub-репозиторий (owner/repo) или HTTPS URL.</string>
+    <string name="stream_pick_local_file">Локальный файл</string>
+    <string name="stream_add_github_url">GitHub / URL</string>
+    <string name="stream_toolbar_local">Файл</string>
+    <string name="stream_toolbar_remote">GitHub/URL</string>
+    <string name="stream_mode_direct">Сразу</string>
+    <string name="stream_mode_wait_sec">Ждать %1$dс</string>
+    <string name="stream_opt_half_close_on">✓ Полузакрытие TCP по EOF</string>
+    <string name="stream_opt_half_close_off">Полузакрытие TCP по EOF</string>
+    <string name="stream_opt_wait_off">Ожидание порта: Выкл (сразу)</string>
+    <string name="stream_opt_wait_30s">Ожидание порта: 30 с</string>
+    <string name="stream_opt_wait_60s">Ожидание порта: 60 с</string>
+    <string name="stream_peer_reply">Ответ узла</string>
+    <string name="stream_view_utf8">UTF-8</string>
+    <string name="stream_view_hex">HEX</string>
+    <string name="stream_dialog_add_endpoint">Добавить хост</string>
+    <string name="stream_endpoint_label_hint">Название (напр. Lab Board)</string>
+    <string name="stream_dialog_add_remote">Добавить сетевой источник</string>
+    <string name="stream_github_repo">GitHub репо</string>
+    <string name="stream_https_url">HTTPS URL</string>
+    <string name="stream_display_name">Отображаемое имя</string>
+    <string name="stream_github_hint">owner/repo или ссылка GitHub</string>
+    <string name="stream_https_hint">https://example.com/file.elf</string>
+    <string name="stream_asset_filter">Фильтр файла (напр. *.elf, *.bin, *)</string>
+    <string name="stream_remote_disclaimer">Загружается напрямую по вашему URL (без промежуточного сервера) как неисполняемые данные для LAN-передачи.</string>
+    <string name="stream_dialog_create_flow">Создать цепочку</string>
+    <string name="stream_flow_name">Название цепочки</string>
+    <string name="stream_flow_wait_first">Ждать порт (30 с) в начале</string>
+    <string name="stream_flow_delay_ms">Пауза между файлами (мс)</string>
+    <string name="stream_flow_pick_sources">Нажимайте файлы в порядке отправки:</string>
+    <string name="stream_flow_need_source">Сначала добавьте хотя бы один источник файла.</string>
+    <string name="stream_flow_clear_selected">Сбросить выбор (%1$d)</string>
+    <string name="toast_sha_copied">SHA-256 скопирован</string>
+    <string name="toast_added_source">Добавлен %1$s</string>
+    <string name="toast_select_endpoint_first">Сначала добавьте или выберите целевой хост</string>
+    <string name="toast_ping_open">%1$s:%2$d доступен (%3$d мс)</string>
+    <string name="toast_ping_unreachable">Недоступен: %1$s</string>
+    <string name="toast_checking_remote">Проверка %1$s…</string>
+    <string name="toast_updated_remote">Обновлён %1$s (%2$s)</string>
+    <string name="toast_refresh_failed">Ошибка обновления: %1$s</string>
+
+    <!-- Listen Screen -->
+    <string name="listen_title">Приём (nc -l)</string>
+    <string name="listen_tab_file">Принять файл</string>
+    <string name="listen_tab_server">TCP/UDP-сервер</string>
+    <string name="listen_port_label">Локальный порт (1024–65535)</string>
+    <string name="listen_port_err_empty">Введите номер порта</string>
+    <string name="listen_port_err_privileged">Порты &lt; 1024 требуют root на Android (используйте 1024–65535)</string>
+    <string name="listen_port_err_range">Порт должен быть в диапазоне 1024–65535</string>
+    <string name="listen_output_file_label">Файл сохранения (SAF)</string>
+    <string name="listen_output_file_hint">Нажмите «Выбрать» для указания файла</string>
+    <string name="listen_broadcast_mdns">Анонс через mDNS (_netcat-ng._tcp)</string>
+    <string name="listen_start">Запустить приём (nc -l)</string>
+    <string name="listen_stop">Остановить приём</string>
+    <string name="listen_status_idle">Ожидание</string>
+    <string name="listen_status_stopped">Остановлено</string>
+    <string name="listen_tcp_server">TCP-сервер</string>
+    <string name="listen_udp_server">UDP-сервер</string>
+    <string name="listen_auto_reply_label">Статический автоответ (необязательно, UTF-8)</string>
+    <string name="listen_start_server">Запустить сервер</string>
+    <string name="listen_stop_server">Остановить сервер (:%1$d)</string>
+    <string name="listen_qr_title">QR-код команды</string>
+    <string name="toast_copied_command">Команда скопирована</string>
+
+    <!-- Terminal Screen -->
+    <string name="terminal_title">Сокет-терминал</string>
+    <string name="terminal_input_utf8_hint">Введите UTF-8 текст…</string>
+    <string name="terminal_input_hex_hint">HEX напр. AA 55 01 00</string>
+    <string name="terminal_add_macro">Макрос</string>
+    <string name="terminal_dialog_macro_title">Новый быстрый макрос</string>
+    <string name="terminal_macro_label_hint">Подпись кнопки (напр. PING)</string>
+    <string name="terminal_macro_hex_hint">Байты HEX (напр. FF 01)</string>
+    <string name="terminal_macro_text_hint">Текстовая строка</string>
+    <string name="terminal_macro_send_hex">Отправлять как HEX-байты</string>
+    <string name="toast_log_exported">Журнал сессии экспортирован</string>
+    <string name="toast_invalid_host_port">Введите корректный хост и порт</string>
+
+    <!-- Hosts & Discovery -->
+    <string name="hosts_title">Хосты и пресеты</string>
+    <string name="hosts_tab_endpoints">Хосты</string>
+    <string name="hosts_tab_history">История</string>
+    <string name="hosts_tab_presets">Пресеты</string>
+    <string name="hosts_add_host">Новый хост</string>
+    <string name="hosts_last_rtt">Последний RTT: %1$d мс</string>
+    <string name="hosts_recorded_count">Записей передачи: %1$d</string>
+    <string name="hosts_presets_title">Пакеты пресетов (.ncng.json)</string>
+    <string name="hosts_presets_desc">Импорт и экспорт JSON-наборов с хостами, источниками GitHub/HTTPS, цепочками и макросами.</string>
+    <string name="hosts_builtin_packs">Встроенные наборы</string>
+    <string name="hosts_load_pack">Загрузить набор</string>
+    <string name="discovery_title">Поиск в локальной сети</string>
+    <string name="discovery_subnet_hint">Только частная подсеть %1$s</string>
+    <string name="discovery_connect_wifi_hint">Подключитесь к Wi-Fi / Ethernet LAN для поиска</string>
+    <string name="discovery_mode_port">Один порт /24</string>
+    <string name="discovery_mode_mdns">mDNS Zero-Conf</string>
+    <string name="discovery_target_port">Целевой порт</string>
+    <string name="discovery_start_mdns">Запустить mDNS</string>
+    <string name="discovery_stop_mdns">Остановить mDNS</string>
+    <string name="discovery_probed_progress">Проверено %1$d / %2$d локальных узлов…</string>
+    <string name="discovery_empty_hint">Узлы пока не найдены. Укажите порт и нажмите «Поиск» или перейдите в mDNS.</string>
+    <string name="toast_preset_imported">Импортирован %1$s (хостов: %2$d, файлов: %3$d, цепочек: %4$d)</string>
+    <string name="toast_preset_exported">Пакет .ncng.json экспортирован</string>
+    <string name="toast_preset_empty">Файл пресета пуст</string>
+    <string name="toast_preset_invalid">Некорректный пресет: %1$s</string>
+    <string name="toast_loaded_pack">Загружен %1$s</string>
+
+    <!-- Incoming Share Sheet -->
+    <string name="share_no_endpoints">Нет сохранённых хостов. Сохраните файл в источники и добавьте Хост:Порт.</string>
+    <string name="share_stream_to">Отправить на хост:</string>
+    <string name="share_save_to_sources">В источники</string>
+    <string name="share_stream_now">Отправить</string>
+    <string name="toast_saved_to_sources">%1$s сохранён в источники</string>
+</resources>

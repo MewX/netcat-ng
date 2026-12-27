@@ -38,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.mewx.nc.R
 import org.mewx.nc.network.DiscoveredLanHost
 import org.mewx.nc.network.LanConnectionStatus
 import org.mewx.nc.network.LanDiscoveryEngine
@@ -89,10 +91,10 @@ fun LanDiscoveryBottomSheet(
                 Icon(Icons.Rounded.Radar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Column {
-                    Text("LAN Discovery", style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.discovery_title), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = lanStatus.subnetCidr?.let { "Scoped to private subnet $it" }
-                            ?: "Connect to Wi-Fi / Ethernet LAN to scan",
+                        text = lanStatus.subnetCidr?.let { stringResource(R.string.discovery_subnet_hint, it) }
+                            ?: stringResource(R.string.discovery_connect_wifi_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -114,7 +116,7 @@ fun LanDiscoveryBottomSheet(
                         )
                     } else ButtonDefaults.filledTonalButtonColors()
                 ) {
-                    Text("Single-Port /24")
+                    Text(stringResource(R.string.discovery_mode_port))
                 }
                 FilledTonalButton(
                     onClick = {
@@ -130,7 +132,7 @@ fun LanDiscoveryBottomSheet(
                         )
                     } else ButtonDefaults.filledTonalButtonColors()
                 ) {
-                    Text("mDNS Zero-Conf")
+                    Text(stringResource(R.string.discovery_mode_mdns))
                 }
             }
 
@@ -139,7 +141,7 @@ fun LanDiscoveryBottomSheet(
                     OutlinedTextField(
                         value = portText,
                         onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                        label = { Text("Target Port") },
+                        label = { Text(stringResource(R.string.discovery_target_port)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
@@ -167,7 +169,7 @@ fun LanDiscoveryBottomSheet(
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     ) {
-                        Text("Scan")
+                        Text(stringResource(R.string.action_scan))
                     }
                 }
             } else {
@@ -192,7 +194,7 @@ fun LanDiscoveryBottomSheet(
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 ) {
-                    Text(if (scanning) "Stop mDNS Discovery" else "Start mDNS Discovery")
+                    Text(stringResource(if (scanning) R.string.discovery_stop_mdns else R.string.discovery_start_mdns))
                 }
             }
 
@@ -203,7 +205,7 @@ fun LanDiscoveryBottomSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "Probed $scannedCount / $totalCount private hosts…",
+                        text = stringResource(R.string.discovery_probed_progress, scannedCount, totalCount),
                         style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -214,7 +216,7 @@ fun LanDiscoveryBottomSheet(
 
             if (results.isEmpty() && !scanning) {
                 Text(
-                    text = "No matching LAN hosts found yet. Enter a port and tap Scan, or switch to mDNS.",
+                    text = stringResource(R.string.discovery_empty_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -262,7 +264,7 @@ fun LanDiscoveryBottomSheet(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                     }
-                                    Icon(Icons.Rounded.Add, contentDescription = "Save host", tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.action_save), tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }

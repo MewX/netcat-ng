@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation -->
+    <string name="nav_stream">串流</string>
+    <string name="nav_listen">監聽</string>
+    <string name="nav_terminal">終端</string>
+    <string name="nav_hosts">主機</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_back">返回</string>
+    <string name="action_next">下一步</string>
+    <string name="action_skip">略過</string>
+    <string name="action_save">儲存</string>
+    <string name="action_add">新增</string>
+    <string name="action_create">建立</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_close">關閉</string>
+    <string name="action_delete">刪除</string>
+    <string name="action_copy">複製</string>
+    <string name="action_send">傳送</string>
+    <string name="action_run">執行</string>
+    <string name="action_scan">掃描</string>
+    <string name="action_ping">測連線</string>
+    <string name="action_settings">設定</string>
+    <string name="action_dismiss">忽略</string>
+    <string name="action_choose">選擇</string>
+    <string name="action_import">匯入</string>
+    <string name="action_export">匯出</string>
+    <string name="action_clear_all">全部清除</string>
+    <string name="action_open">連線</string>
+    <string name="action_stop">停止</string>
+    <string name="label_host_ip">主機 / IP</string>
+    <string name="label_port">連接埠</string>
+    <string name="label_port_range">連接埠 (1–65535)</string>
+    <string name="label_name">名稱</string>
+    <string name="lan_offline">區網離線</string>
+    <string name="lan_connected">已連線</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_start">開始使用</string>
+    <string name="onboarding_workspace_title">選擇工作區模組</string>
+    <string name="onboarding_workspace_subtitle">導覽列只會顯示已勾選的模組，您隨時可在設定中切換。</string>
+    <string name="module_stream_title">二進位串流與流程</string>
+    <string name="module_stream_subtitle">核心模組：Raw TCP BIN/ELF 檔案傳送 (nc &lt; file)、等待連接埠、SHA-256 驗證與串聯流程。</string>
+    <string name="module_listen_title">區網監聽 (nc -l)</string>
+    <string name="module_listen_subtitle">接收連入的 TCP 二進位串流存為檔案，或啟動臨時 TCP/UDP 日誌伺服器。</string>
+    <string name="module_terminal_title">Socket 互動終端</string>
+    <string name="module_terminal_subtitle">支援 UTF-8 / HEX 檢視與單鍵巨集的即時 TCP/UDP 除錯主控台（適用於 IoT 與 Linux）。</string>
+    <string name="onboarding_import_preset">匯入預設設定包 (.ncng.json)</string>
+    <string name="onboarding_network_title">區域網路就緒</string>
+    <string name="onboarding_network_subtitle">Netcat NG 100% 本機運作，無後端伺服器、零數據追蹤、不需定位權限。</string>
+    <string name="onboarding_wifi_card_title">Wi-Fi 區網綁定與本機存取</string>
+    <string name="onboarding_wifi_android17_desc">Android 17 需授予「鄰近裝置 / 區域網路」權限才能連線至私有區網 IP，避免靜默逾時；通知權限用於維持背景傳輸不中斷。</string>
+    <string name="onboarding_wifi_legacy_desc">授予通知權限可確保鎖定螢幕時，檔案傳輸與 nc -l 監聽持續運作。</string>
+    <string name="onboarding_sockets_ready">區域網路 Socket 已就緒</string>
+    <string name="onboarding_grant_local_and_notif">授予區域網路與通知權限</string>
+    <string name="onboarding_grant_notif">授予通知權限</string>
+    <string name="onboarding_oss_title">開源與合法授權使用</string>
+    <string name="onboarding_oss_desc">採 Apache-2.0 開源授權 (github.com/MewX/netcat-ng)。請僅在您擁有或已獲明確授權的裝置與網路中使用。</string>
+    <string name="onboarding_theme_title">鈷藍與午夜黑主題</string>
+    <string name="onboarding_theme_subtitle">依 WCAG AAA 標準調校的深鈷藍 (#003791) 與午夜黑 (#090A0F)。</string>
+    <string name="theme_midnight_title">午夜黑（預設）</string>
+    <string name="theme_midnight_desc">日間：陶瓷冷白鈷藍 • 夜間：午夜黑 #090A0F + #003791</string>
+    <string name="theme_oled_title">純黑 OLED</string>
+    <string name="theme_oled_desc">純粹 #000000 OLED 黑底搭配 #003791 深鈷藍容器</string>
+    <string name="theme_cobalt_title">深海鈷藍夜間</string>
+    <string name="theme_cobalt_desc">深邃 #050D21 深藍介面搭配 #00439C 強調色</string>
+    <string name="theme_dynamic_title">系統動態配色</string>
+    <string name="theme_dynamic_desc">跟隨 Android 12+ 桌布色盤</string>
+    <string name="brightness_mode">明暗模式</string>
+    <string name="brightness_system">跟隨系統</string>
+    <string name="brightness_dark">夜間</string>
+    <string name="brightness_light">日間</string>
+
+    <!-- Settings -->
+    <string name="settings_section_modules">工作區模組管理</string>
+    <string name="settings_section_theme">鈷藍與午夜黑主題</string>
+    <string name="settings_section_stream_defaults">Raw TCP 預設傳送選項</string>
+    <string name="settings_wifi_bind_title">強制綁定 Wi-Fi / 有線區網</string>
+    <string name="settings_wifi_bind_subtitle">啟用行動網路時仍優先透過 Wi-Fi 存取私有 RFC1918 區網位址</string>
+    <string name="settings_half_close_title">EOF 自動 TCP 半關閉 (shutdownOutput)</string>
+    <string name="settings_half_close_subtitle">傳完最後位元組後立即送出 EOF，並維持讀取對端回應</string>
+    <string name="settings_section_about">關於與開源授權</string>
+    <string name="settings_edition_play">Play 版</string>
+    <string name="settings_edition_foss">FOSS 開源版 (GitHub)</string>
+    <string name="settings_about_desc">100% 本機運作、無伺服器的 Apache-2.0 開源網路工具。請僅用於您擁有或獲授權的裝置與網路。</string>
+    <string name="settings_open_source_licenses">開源授權條款 (Apache-2.0)</string>
+    <string name="settings_licenses_title">開源授權條款</string>
+    <string name="settings_licenses_body">Netcat NG 採 Apache License, Version 2.0 授權。\n\n核心相依套件：\n• AndroidX Jetpack Compose &amp; Material 3 Expressive (Apache-2.0)\n• Kotlin Coroutines &amp; Serialization (Apache-2.0)\n• AndroidX Room &amp; DataStore (Apache-2.0)\n• ZXing Core (Apache-2.0)</string>
+
+    <!-- Stream Screen -->
+    <string name="stream_target_endpoint">目標端點</string>
+    <string name="stream_scan_lan">掃描區網</string>
+    <string name="stream_new_endpoint">+ 新增</string>
+    <string name="stream_no_endpoint_hint">尚未儲存目標端點。請新增主機:連接埠，或掃描目前 Wi-Fi 子網。</string>
+    <string name="stream_pinging">偵測中…</string>
+    <string name="stream_quick_flows">快捷流程 (Flows)</string>
+    <string name="stream_new_flow">新增流程</string>
+    <string name="stream_flows_empty_hint">可將「等待連接埠 → 傳檔案 1 → 延遲 3 秒 → 傳檔案 2」串聯為單鍵執行流程。</string>
+    <string name="stream_binary_sources">二進位來源庫 (SAF &amp; 遠端)</string>
+    <string name="stream_sources_saved_count">已儲存 %1$d 項</string>
+    <string name="stream_no_sources_title">尚無二進位來源</string>
+    <string name="stream_no_sources_hint">透過系統 SAF 選取本機 .bin / .elf 檔案，或手動新增公開 GitHub 專案 (owner/repo) / HTTPS 網址。</string>
+    <string name="stream_pick_local_file">選擇本機檔案</string>
+    <string name="stream_add_github_url">新增 GitHub / 網址</string>
+    <string name="stream_toolbar_local">本機檔案</string>
+    <string name="stream_toolbar_remote">GitHub/網址</string>
+    <string name="stream_mode_direct">直傳</string>
+    <string name="stream_mode_wait_sec">等埠 %1$ds</string>
+    <string name="stream_opt_half_close_on">✓ EOF 時半關閉 TCP</string>
+    <string name="stream_opt_half_close_off">EOF 時半關閉 TCP</string>
+    <string name="stream_opt_wait_off">等待連接埠：關（直傳）</string>
+    <string name="stream_opt_wait_30s">等待連接埠：30 秒</string>
+    <string name="stream_opt_wait_60s">等待連接埠：60 秒</string>
+    <string name="stream_peer_reply">對端回應</string>
+    <string name="stream_view_utf8">檢視 UTF-8</string>
+    <string name="stream_view_hex">檢視 HEX</string>
+    <string name="stream_dialog_add_endpoint">新增端點</string>
+    <string name="stream_endpoint_label_hint">標籤（如：開發板）</string>
+    <string name="stream_dialog_add_remote">新增遠端二進位來源</string>
+    <string name="stream_github_repo">GitHub 專案</string>
+    <string name="stream_https_url">HTTPS 網址</string>
+    <string name="stream_display_name">顯示名稱</string>
+    <string name="stream_github_hint">owner/repo 或 GitHub 網址</string>
+    <string name="stream_https_hint">https://example.com/file.elf</string>
+    <string name="stream_asset_filter">檔案過濾條件（如 *.elf, *.bin, *）</string>
+    <string name="stream_remote_disclaimer">直接由您輸入的網址下載（無中繼伺服器），僅作為非執行位元組串流進行區網轉發。</string>
+    <string name="stream_dialog_create_flow">建立串聯流程</string>
+    <string name="stream_flow_name">流程名稱</string>
+    <string name="stream_flow_wait_first">開始前先等待連接埠開啟 (30秒)</string>
+    <string name="stream_flow_delay_ms">檔案間隔延遲 (ms)</string>
+    <string name="stream_flow_pick_sources">依傳送順序點選來源：</string>
+    <string name="stream_flow_need_source">請先至少新增一個二進位來源。</string>
+    <string name="stream_flow_clear_selected">清除已選 (%1$d)</string>
+    <string name="toast_sha_copied">已複製 SHA-256</string>
+    <string name="toast_added_source">已新增 %1$s</string>
+    <string name="toast_select_endpoint_first">請先新增或選擇一個目標端點</string>
+    <string name="toast_ping_open">%1$s:%2$d 連接埠開啟 (%3$d ms)</string>
+    <string name="toast_ping_unreachable">無法連線：%1$s</string>
+    <string name="toast_checking_remote">正在檢查 %1$s…</string>
+    <string name="toast_updated_remote">已更新 %1$s (%2$s)</string>
+    <string name="toast_refresh_failed">更新失敗：%1$s</string>
+
+    <!-- Listen Screen -->
+    <string name="listen_title">本機監聽 (nc -l)</string>
+    <string name="listen_tab_file">接收檔案</string>
+    <string name="listen_tab_server">TCP/UDP 伺服器</string>
+    <string name="listen_port_label">本機監聽連接埠 (1024–65535)</string>
+    <string name="listen_port_err_empty">請輸入連接埠號</string>
+    <string name="listen_port_err_privileged">Android 非 Root 無法綁定 1024 以下連接埠（請用 1024–65535）</string>
+    <string name="listen_port_err_range">連接埠須介於 1024–65535</string>
+    <string name="listen_output_file_label">輸出 SAF 檔案</string>
+    <string name="listen_output_file_hint">點選「選擇」以指定檔案儲存位置</string>
+    <string name="listen_broadcast_mdns">透過 mDNS 區網廣播 (_netcat-ng._tcp)</string>
+    <string name="listen_start">開始監聽 (nc -l)</string>
+    <string name="listen_stop">停止監聽</string>
+    <string name="listen_status_idle">待機</string>
+    <string name="listen_status_stopped">已停止</string>
+    <string name="listen_tcp_server">TCP 伺服器</string>
+    <string name="listen_udp_server">UDP 伺服器</string>
+    <string name="listen_auto_reply_label">選用固定自動回覆 (UTF-8)</string>
+    <string name="listen_start_server">啟動伺服器</string>
+    <string name="listen_stop_server">停止伺服器 (:%1$d)</string>
+    <string name="listen_qr_title">監聽指令 QR 碼</string>
+    <string name="toast_copied_command">已複製指令</string>
+
+    <!-- Terminal Screen -->
+    <string name="terminal_title">Socket 終端</string>
+    <string name="terminal_input_utf8_hint">輸入 UTF-8 文字傳送…</string>
+    <string name="terminal_input_hex_hint">輸入 HEX 如 AA 55 01 00</string>
+    <string name="terminal_add_macro">巨集</string>
+    <string name="terminal_dialog_macro_title">新增快捷巨集</string>
+    <string name="terminal_macro_label_hint">按鈕名稱（如 PING）</string>
+    <string name="terminal_macro_hex_hint">HEX 位元組（如 FF 01）</string>
+    <string name="terminal_macro_text_hint">文字內容</string>
+    <string name="terminal_macro_send_hex">以 HEX 位元組傳送</string>
+    <string name="toast_log_exported">已匯出工作階段日誌</string>
+    <string name="toast_invalid_host_port">請輸入有效的主機與連接埠</string>
+
+    <!-- Hosts & Discovery -->
+    <string name="hosts_title">主機與設定包</string>
+    <string name="hosts_tab_endpoints">端點</string>
+    <string name="hosts_tab_history">紀錄</string>
+    <string name="hosts_tab_presets">設定包</string>
+    <string name="hosts_add_host">新增主機</string>
+    <string name="hosts_last_rtt">最近延遲：%1$d ms</string>
+    <string name="hosts_recorded_count">共 %1$d 筆傳輸紀錄</string>
+    <string name="hosts_presets_title">預設設定包 (.ncng.json)</string>
+    <string name="hosts_presets_desc">匯入或匯出可分享的 JSON 設定包，內含端點、遠端 GitHub/HTTPS 來源、串聯流程與終端巨集。</string>
+    <string name="hosts_builtin_packs">內建社群設定包</string>
+    <string name="hosts_load_pack">載入設定包</string>
+    <string name="discovery_title">區域網路裝置探索</string>
+    <string name="discovery_subnet_hint">僅限私有子網 %1$s</string>
+    <string name="discovery_connect_wifi_hint">請先連線至 Wi-Fi 或有線區網</string>
+    <string name="discovery_mode_port">單一連接埠 /24</string>
+    <string name="discovery_mode_mdns">mDNS 零組態</string>
+    <string name="discovery_target_port">目標連接埠</string>
+    <string name="discovery_start_mdns">開始 mDNS 探索</string>
+    <string name="discovery_stop_mdns">停止 mDNS 探索</string>
+    <string name="discovery_probed_progress">已探測私有主機 %1$d / %2$d…</string>
+    <string name="discovery_empty_hint">尚未找到相符的區網主機。請輸入連接埠並點選掃描，或切換至 mDNS。</string>
+    <string name="toast_preset_imported">已匯入 %1$s（%2$d 端點、%3$d 來源、%4$d 流程）</string>
+    <string name="toast_preset_exported">已匯出 .ncng.json 設定包</string>
+    <string name="toast_preset_empty">設定檔內容為空</string>
+    <string name="toast_preset_invalid">無效設定包：%1$s</string>
+    <string name="toast_loaded_pack">已載入 %1$s</string>
+
+    <!-- Incoming Share Sheet -->
+    <string name="share_no_endpoints">尚未儲存任何端點。請先儲存至來源庫，再新增目標主機:連接埠。</string>
+    <string name="share_stream_to">串流至目標端點：</string>
+    <string name="share_save_to_sources">儲存至來源庫</string>
+    <string name="share_stream_now">立即傳送</string>
+    <string name="toast_saved_to_sources">已將 %1$s 儲存至來源庫</string>
+</resources>

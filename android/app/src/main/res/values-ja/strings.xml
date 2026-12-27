@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation -->
+    <string name="nav_stream">送信</string>
+    <string name="nav_listen">待受</string>
+    <string name="nav_terminal">端末</string>
+    <string name="nav_hosts">ホスト</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_back">戻る</string>
+    <string name="action_next">次へ</string>
+    <string name="action_skip">スキップ</string>
+    <string name="action_save">保存</string>
+    <string name="action_add">追加</string>
+    <string name="action_create">作成</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_close">閉じる</string>
+    <string name="action_delete">削除</string>
+    <string name="action_copy">コピー</string>
+    <string name="action_send">送信</string>
+    <string name="action_run">実行</string>
+    <string name="action_scan">スキャン</string>
+    <string name="action_ping">疎通確認</string>
+    <string name="action_settings">設定</string>
+    <string name="action_dismiss">閉じる</string>
+    <string name="action_choose">選択</string>
+    <string name="action_import">インポート</string>
+    <string name="action_export">エクスポート</string>
+    <string name="action_clear_all">すべて消去</string>
+    <string name="action_open">接続</string>
+    <string name="action_stop">停止</string>
+    <string name="label_host_ip">ホスト / IP</string>
+    <string name="label_port">ポート</string>
+    <string name="label_port_range">ポート (1–65535)</string>
+    <string name="label_name">名前</string>
+    <string name="lan_offline">LAN オフライン</string>
+    <string name="lan_connected">接続済み</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_start">開始する</string>
+    <string name="onboarding_workspace_title">ワークスペースを選択</string>
+    <string name="onboarding_workspace_subtitle">選択した機能のみナビゲーションバーに表示されます。設定からいつでも変更できます。</string>
+    <string name="module_stream_title">バイナリ送信 &amp; フロー</string>
+    <string name="module_stream_subtitle">コア機能：Raw TCP BIN/ELF ストリーム送信 (nc &lt; file)、ポート待機、SHA-256 検証、連続フロー実行。</string>
+    <string name="module_listen_title">LAN リスナー (nc -l)</string>
+    <string name="module_listen_subtitle">受信した TCP バイナリストリームをファイルへ保存、または一時 TCP/UDP ログサーバーを起動します。</string>
+    <string name="module_terminal_title">ソケット端末</string>
+    <string name="module_terminal_subtitle">UTF-8 / HEX 表示とワンタップマクロを備えた対話型 TCP/UDP コンソール（IoT・Linux 向け）。</string>
+    <string name="onboarding_import_preset">プリセットパックを読み込む (.ncng.json)</string>
+    <string name="onboarding_network_title">ローカルネットワーク設定</string>
+    <string name="onboarding_network_subtitle">Netcat NG は 100% ローカル動作。専用サーバー・解析・位置情報権限は一切不要です。</string>
+    <string name="onboarding_wifi_card_title">Wi-Fi LAN バインドとローカルアクセス</string>
+    <string name="onboarding_wifi_android17_desc">Android 17 ではプライベート LAN IP へ到達するため「付近のデバイス / ローカルネットワーク」権限が必要です。通知権限によりバックグラウンド転送を安定維持します。</string>
+    <string name="onboarding_wifi_legacy_desc">画面ロック中も転送や nc -l 待受が途切れないよう、通知権限を許可してください。</string>
+    <string name="onboarding_sockets_ready">ローカルネットワーク接続の準備完了</string>
+    <string name="onboarding_grant_local_and_notif">ローカルネットワークと通知を許可</string>
+    <string name="onboarding_grant_notif">通知権限を許可</string>
+    <string name="onboarding_oss_title">オープンソースと正当な利用</string>
+    <string name="onboarding_oss_desc">Apache-2.0 オープンソース (github.com/MewX/netcat-ng)。自身が所有または明示的許可を得た機器・ネットワークのみで使用してください。</string>
+    <string name="onboarding_theme_title">コバルト &amp; ミッドナイトテーマ</string>
+    <string name="onboarding_theme_subtitle">WCAG AAA 基準で設計されたコバルトブルー (#003791) とミッドナイトブラック (#090A0F)。</string>
+    <string name="theme_midnight_title">ミッドナイトブラック（標準）</string>
+    <string name="theme_midnight_desc">昼：セラミックコバルト • 夜：ミッドナイトブラック #090A0F + #003791</string>
+    <string name="theme_oled_title">ピュア OLED ブラック</string>
+    <string name="theme_oled_desc">純黒 #000000 OLED 背景と #003791 コバルトコンテナ</string>
+    <string name="theme_cobalt_title">ディープコバルトナイト</string>
+    <string name="theme_cobalt_desc">深みのある #050D21 コバルト面と #00439C アクセント</string>
+    <string name="theme_dynamic_title">システムダイナミックカラー</string>
+    <string name="theme_dynamic_desc">Android 12+ の壁紙パレットに連動</string>
+    <string name="brightness_mode">明暗モード</string>
+    <string name="brightness_system">システム</string>
+    <string name="brightness_dark">ダーク</string>
+    <string name="brightness_light">ライト</string>
+
+    <!-- Settings -->
+    <string name="settings_section_modules">ワークスペース機能</string>
+    <string name="settings_section_theme">コバルト &amp; ミッドナイトテーマ</string>
+    <string name="settings_section_stream_defaults">Raw TCP 送信の既定設定</string>
+    <string name="settings_wifi_bind_title">Wi-Fi / 有線 LAN を強制バインド</string>
+    <string name="settings_wifi_bind_subtitle">モバイル通信が有効でもプライベート RFC1918 宛先を Wi-Fi 経由で送信します</string>
+    <string name="settings_half_close_title">EOF 時に TCP ハーフクローズ (shutdownOutput)</string>
+    <string name="settings_half_close_subtitle">最終バイト送信直後に EOF を通知しつつ、相手からの応答受信を維持します</string>
+    <string name="settings_section_about">アプリ情報 &amp; オープンソース</string>
+    <string name="settings_edition_play">Play エディション</string>
+    <string name="settings_edition_foss">FOSS エディション (GitHub)</string>
+    <string name="settings_about_desc">100% ローカル・サーバーレスの Apache-2.0 オープンソースツール。所有または許可された機器・ネットワークのみで使用してください。</string>
+    <string name="settings_open_source_licenses">オープンソースライセンス (Apache-2.0)</string>
+    <string name="settings_licenses_title">オープンソースライセンス</string>
+    <string name="settings_licenses_body">Netcat NG は Apache License, Version 2.0 の下で公開されています。\n\n主な依存ライブラリ：\n• AndroidX Jetpack Compose &amp; Material 3 Expressive (Apache-2.0)\n• Kotlin Coroutines &amp; Serialization (Apache-2.0)\n• AndroidX Room &amp; DataStore (Apache-2.0)\n• ZXing Core (Apache-2.0)</string>
+
+    <!-- Stream Screen -->
+    <string name="stream_target_endpoint">送信先エンドポイント</string>
+    <string name="stream_scan_lan">LAN 検索</string>
+    <string name="stream_new_endpoint">+ 新規</string>
+    <string name="stream_no_endpoint_hint">送信先が未登録です。ホスト:ポートを追加するか、Wi-Fi LAN をスキャンしてください。</string>
+    <string name="stream_pinging">確認中…</string>
+    <string name="stream_quick_flows">クイックフロー</string>
+    <string name="stream_new_flow">新規フロー</string>
+    <string name="stream_flows_empty_hint">ポート待機 → ファイル1送信 → 3秒待機 → ファイル2送信 のような手順をワンタップ実行できます。</string>
+    <string name="stream_binary_sources">バイナリソース (SAF &amp; リモート)</string>
+    <string name="stream_sources_saved_count">%1$d 件保存済み</string>
+    <string name="stream_no_sources_title">バイナリソースがありません</string>
+    <string name="stream_no_sources_hint">Android SAF でローカルの .bin / .elf を選ぶか、公開 GitHub リポジトリ (owner/repo) や HTTPS URL を追加してください。</string>
+    <string name="stream_pick_local_file">ローカルファイルを選択</string>
+    <string name="stream_add_github_url">GitHub / URL を追加</string>
+    <string name="stream_toolbar_local">ローカル</string>
+    <string name="stream_toolbar_remote">GitHub/URL</string>
+    <string name="stream_mode_direct">即時送信</string>
+    <string name="stream_mode_wait_sec">待機 %1$d秒</string>
+    <string name="stream_opt_half_close_on">✓ EOF 時に TCP ハーフクローズ</string>
+    <string name="stream_opt_half_close_off">EOF 時に TCP ハーフクローズ</string>
+    <string name="stream_opt_wait_off">ポート待機：オフ（即時）</string>
+    <string name="stream_opt_wait_30s">ポート待機：30秒</string>
+    <string name="stream_opt_wait_60s">ポート待機：60秒</string>
+    <string name="stream_peer_reply">相手からの応答</string>
+    <string name="stream_view_utf8">UTF-8 表示</string>
+    <string name="stream_view_hex">HEX 表示</string>
+    <string name="stream_dialog_add_endpoint">エンドポイントを追加</string>
+    <string name="stream_endpoint_label_hint">ラベル（例：Lab Board）</string>
+    <string name="stream_dialog_add_remote">リモートバイナリソースを追加</string>
+    <string name="stream_github_repo">GitHub リポジトリ</string>
+    <string name="stream_https_url">HTTPS URL</string>
+    <string name="stream_display_name">表示名</string>
+    <string name="stream_github_hint">owner/repo または GitHub URL</string>
+    <string name="stream_https_hint">https://example.com/file.elf</string>
+    <string name="stream_asset_filter">アセット絞り込み (例: *.elf, *.bin, *)</string>
+    <string name="stream_remote_disclaimer">入力した URL から中継サーバーなしで直接取得し、非実行データとして LAN 送信にのみ使用します。</string>
+    <string name="stream_dialog_create_flow">連続フローを作成</string>
+    <string name="stream_flow_name">フロー名</string>
+    <string name="stream_flow_wait_first">開始前にポート待機 (30秒)</string>
+    <string name="stream_flow_delay_ms">ファイル間の待機時間 (ms)</string>
+    <string name="stream_flow_pick_sources">送信する順番にソースをタップ：</string>
+    <string name="stream_flow_need_source">先にバイナリソースを1つ以上追加してください。</string>
+    <string name="stream_flow_clear_selected">選択をクリア (%1$d)</string>
+    <string name="toast_sha_copied">SHA-256 をコピーしました</string>
+    <string name="toast_added_source">%1$s を追加しました</string>
+    <string name="toast_select_endpoint_first">先に送信先エンドポイントを選択または追加してください</string>
+    <string name="toast_ping_open">%1$s:%2$d 接続可能 (%3$d ms)</string>
+    <string name="toast_ping_unreachable">到達不可: %1$s</string>
+    <string name="toast_checking_remote">%1$s を確認中…</string>
+    <string name="toast_updated_remote">%1$s を更新しました (%2$s)</string>
+    <string name="toast_refresh_failed">更新失敗: %1$s</string>
+
+    <!-- Listen Screen -->
+    <string name="listen_title">待受 (nc -l)</string>
+    <string name="listen_tab_file">ファイル受信</string>
+    <string name="listen_tab_server">TCP/UDP サーバー</string>
+    <string name="listen_port_label">ローカル待受ポート (1024–65535)</string>
+    <string name="listen_port_err_empty">ポート番号を入力してください</string>
+    <string name="listen_port_err_privileged">1024 未満のポートは Android 非 root では使用不可 (1024–65535)</string>
+    <string name="listen_port_err_range">ポートは 1024–65535 の範囲で指定してください</string>
+    <string name="listen_output_file_label">保存先 SAF ファイル</string>
+    <string name="listen_output_file_hint">「選択」をタップして保存先を指定</string>
+    <string name="listen_broadcast_mdns">mDNS で公開 (_netcat-ng._tcp)</string>
+    <string name="listen_start">待受を開始 (nc -l)</string>
+    <string name="listen_stop">待受を停止</string>
+    <string name="listen_status_idle">待機中</string>
+    <string name="listen_status_stopped">停止しました</string>
+    <string name="listen_tcp_server">TCP サーバー</string>
+    <string name="listen_udp_server">UDP サーバー</string>
+    <string name="listen_auto_reply_label">固定自動応答（任意・UTF-8）</string>
+    <string name="listen_start_server">サーバー開始</string>
+    <string name="listen_stop_server">サーバー停止 (:%1$d)</string>
+    <string name="listen_qr_title">待受コマンド QR</string>
+    <string name="toast_copied_command">コマンドをコピーしました</string>
+
+    <!-- Terminal Screen -->
+    <string name="terminal_title">ソケット端末</string>
+    <string name="terminal_input_utf8_hint">UTF-8 テキストを送信…</string>
+    <string name="terminal_input_hex_hint">HEX 例: AA 55 01 00</string>
+    <string name="terminal_add_macro">マクロ</string>
+    <string name="terminal_dialog_macro_title">クイック送信マクロを作成</string>
+    <string name="terminal_macro_label_hint">ボタン名（例：PING）</string>
+    <string name="terminal_macro_hex_hint">HEX バイト列（例：FF 01）</string>
+    <string name="terminal_macro_text_hint">送信テキスト</string>
+    <string name="terminal_macro_send_hex">HEX バイトとして送信</string>
+    <string name="toast_log_exported">セッションログを書き出しました</string>
+    <string name="toast_invalid_host_port">有効なホストとポートを入力してください</string>
+
+    <!-- Hosts & Discovery -->
+    <string name="hosts_title">ホスト &amp; プリセット</string>
+    <string name="hosts_tab_endpoints">エンドポイント</string>
+    <string name="hosts_tab_history">履歴</string>
+    <string name="hosts_tab_presets">プリセット</string>
+    <string name="hosts_add_host">ホスト追加</string>
+    <string name="hosts_last_rtt">前回 RTT: %1$d ms</string>
+    <string name="hosts_recorded_count">%1$d 件の転送履歴</string>
+    <string name="hosts_presets_title">プリセットパック (.ncng.json)</string>
+    <string name="hosts_presets_desc">エンドポイント、GitHub/HTTPS ソース、連続フロー、端末マクロを含む JSON パックをインポート・エクスポートできます。</string>
+    <string name="hosts_builtin_packs">内蔵コミュニティパック</string>
+    <string name="hosts_load_pack">パックを読み込む</string>
+    <string name="discovery_title">LAN デバイス検出</string>
+    <string name="discovery_subnet_hint">プライベートサブネット %1$s のみ対象</string>
+    <string name="discovery_connect_wifi_hint">スキャンするには Wi-Fi / 有線 LAN に接続してください</string>
+    <string name="discovery_mode_port">単一ポート /24</string>
+    <string name="discovery_mode_mdns">mDNS ゼロ構成</string>
+    <string name="discovery_target_port">対象ポート</string>
+    <string name="discovery_start_mdns">mDNS 検出を開始</string>
+    <string name="discovery_stop_mdns">mDNS 検出を停止</string>
+    <string name="discovery_probed_progress">プライベートホストを探索中 %1$d / %2$d…</string>
+    <string name="discovery_empty_hint">該当する LAN ホストが見つかりません。ポートを指定してスキャンするか mDNS に切り替えてください。</string>
+    <string name="toast_preset_imported">%1$s を読み込みました（ホスト %2$d、ソース %3$d、フロー %4$d）</string>
+    <string name="toast_preset_exported">.ncng.json プリセットを書き出しました</string>
+    <string name="toast_preset_empty">プリセットファイルが空です</string>
+    <string name="toast_preset_invalid">無効なプリセット: %1$s</string>
+    <string name="toast_loaded_pack">%1$s を読み込みました</string>
+
+    <!-- Incoming Share Sheet -->
+    <string name="share_no_endpoints">エンドポイントが未登録です。まずソースに保存してから送信先を追加してください。</string>
+    <string name="share_stream_to">送信先エンドポイント：</string>
+    <string name="share_save_to_sources">ソースに保存</string>
+    <string name="share_stream_now">今すぐ送信</string>
+    <string name="toast_saved_to_sources">%1$s をソースに保存しました</string>
+</resources>

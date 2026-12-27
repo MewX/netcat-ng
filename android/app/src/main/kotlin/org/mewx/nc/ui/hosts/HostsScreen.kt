@@ -55,10 +55,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.R
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.engine.HexCodec
@@ -98,17 +100,29 @@ fun HostsScreen(
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
                 if (raw.isNullOrBlank()) {
-                    Toast.makeText(context, "Empty preset file", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.toast_preset_empty), Toast.LENGTH_SHORT).show()
                 } else {
                     container.repository.importPresetPackJson(raw).fold(
                         onSuccess = { s ->
                             Toast.makeText(
                                 context,
-                                "Imported '${s.packName}' (${s.endpointsCount} hosts, ${s.sourcesCount} sources, ${s.flowsCount} flows)",
+                                context.getString(
+                                    R.string.toast_preset_imported,
+                                    s.packName,
+                                    s.endpointsCount,
+                                    s.sourcesCount,
+                                    s.flowsCount
+                                ),
                                 Toast.LENGTH_LONG
                             ).show()
                         },
-                        onFailure = { Toast.makeText(context, "Invalid preset: ${it.message}", Toast.LENGTH_LONG).show() }
+                        onFailure = {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_preset_invalid, it.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     )
                 }
             }
@@ -122,7 +136,7 @@ fun HostsScreen(
                 runCatching {
                     context.contentResolver.openOutputStream(uri, "w")?.use { it.write(payload.toByteArray()) }
                 }.onSuccess {
-                    Toast.makeText(context, "Exported .ncng.json preset pack", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.toast_preset_exported), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -131,13 +145,13 @@ fun HostsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Hosts & Presets") },
+                title = { Text(stringResource(R.string.hosts_title)) },
                 actions = {
                     IconButton(onClick = { showDiscovery = true }) {
-                        Icon(Icons.Rounded.Radar, contentDescription = "LAN Discovery")
+                        Icon(Icons.Rounded.Radar, contentDescription = stringResource(R.string.discovery_title))
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
                     }
                 }
             )
@@ -151,7 +165,7 @@ fun HostsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Endpoints", "History", "Presets").forEachIndexed { idx, label ->
+                listOf(R.string.hosts_tab_endpoints, R.string.hosts_tab_history, R.string.hosts_tab_presets).forEachIndexed { idx, labelRes ->
                     val sel = subTab == idx
                     FilledTonalButton(
                         onClick = { subTab = idx },
@@ -160,7 +174,7 @@ fun HostsScreen(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) else ButtonDefaults.filledTonalButtonColors()
-                    ) { Text(label) }
+                    ) { Text(stringResource(labelRes)) }
                 }
             }
 
@@ -177,12 +191,12 @@ fun HostsScreen(
                         ) {
                             Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("LAN Scan")
+                            Text(stringResource(R.string.stream_scan_lan))
                         }
                         OutlinedButton(onClick = { showAddHostDialog = true }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Add Host")
+                            Text(stringResource(R.string.hosts_add_host))
                         }
                     }
 
@@ -211,7 +225,7 @@ fun HostsScreen(
                                         )
                                         ep.lastRttMs?.let { rtt ->
                                             Text(
-                                                text = "Last RTT: $rtt ms",
+                                                text = stringResource(R.string.hosts_last_rtt, rtt),
                                                 style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
                                                 color = extended.online
                                             )
@@ -222,17 +236,17 @@ fun HostsScreen(
                                             val res = container.lanDiscovery.pingEndpoint(ep.host, ep.port)
                                             val rtt = (res as? ProbeResult.Reachable)?.rttMs
                                             container.repository.updateEndpointRtt(ep.id, rtt)
-                                            Toast.makeText(
-                                                context,
-                                                if (rtt != null) "Reachable ($rtt ms)" else "Unreachable",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            val msg = when (res) {
+                                                is ProbeResult.Reachable -> context.getString(R.string.toast_ping_open, ep.host, ep.port, res.rttMs)
+                                                is ProbeResult.Unreachable -> context.getString(R.string.toast_ping_unreachable, res.reason)
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         }
-                                    }) { Text("Ping") }
+                                    }) { Text(stringResource(R.string.action_ping)) }
                                     IconButton(onClick = {
                                         scope.launch { container.repository.deleteEndpoint(ep.id) }
                                     }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete))
                                     }
                                 }
                             }
@@ -246,10 +260,10 @@ fun HostsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("${history.size} recorded transfers", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.hosts_recorded_count, history.size), style = MaterialTheme.typography.labelLarge)
                         if (history.isNotEmpty()) {
                             TextButton(onClick = { scope.launch { container.repository.clearHistory() } }) {
-                                Text("Clear All")
+                                Text(stringResource(R.string.action_clear_all))
                             }
                         }
                     }
@@ -289,9 +303,9 @@ fun HostsScreen(
                                                 IconButton(onClick = {
                                                     val cm = context.getSystemService(ClipboardManager::class.java)
                                                     cm.setPrimaryClip(ClipData.newPlainText("SHA-256", sha))
-                                                    Toast.makeText(context, "SHA-256 copied", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, context.getString(R.string.toast_sha_copied), Toast.LENGTH_SHORT).show()
                                                 }, modifier = Modifier.size(32.dp)) {
-                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy SHA", modifier = Modifier.size(16.dp))
+                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.action_copy), modifier = Modifier.size(16.dp))
                                                 }
                                                 val ep = endpoints.firstOrNull { it.id == item.endpointId }
                                                 val src = sources.firstOrNull { it.id == item.sourceId }
@@ -323,9 +337,9 @@ fun HostsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Preset Packs (.ncng.json)", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.hosts_presets_title), style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = "Import or export portable JSON packs containing Endpoints, remote GitHub/HTTPS binary sources, chained Flows, and Terminal Macros.",
+                                    text = stringResource(R.string.hosts_presets_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -340,7 +354,7 @@ fun HostsScreen(
                                     ) {
                                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Import")
+                                        Text(stringResource(R.string.action_import))
                                     }
                                     OutlinedButton(
                                         onClick = { exportLauncher.launch("netcat-ng-pack.ncng.json") },
@@ -348,7 +362,7 @@ fun HostsScreen(
                                     ) {
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Export")
+                                        Text(stringResource(R.string.action_export))
                                     }
                                 }
                             }
@@ -361,7 +375,7 @@ fun HostsScreen(
                             }
                         }
                         if (builtInPacks.isNotEmpty()) {
-                            Text("Built-in Community Packs", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.hosts_builtin_packs), style = MaterialTheme.typography.titleMedium)
                             builtInPacks.forEach { (raw, pack) ->
                                 Card(
                                     shape = RoundedCornerShape(16.dp),
@@ -374,10 +388,10 @@ fun HostsScreen(
                                         FilledTonalButton(onClick = {
                                             scope.launch {
                                                 container.repository.importPresetPackJson(raw).onSuccess { s ->
-                                                    Toast.makeText(context, "Loaded ${s.packName}", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
                                                 }
                                             }
-                                        }) { Text("Load Pack") }
+                                        }) { Text(stringResource(R.string.hosts_load_pack)) }
                                     }
                                 }
                             }
@@ -416,15 +430,15 @@ fun HostsScreen(
         var portText by remember { mutableStateOf("9000") }
         AlertDialog(
             onDismissRequest = { showAddHostDialog = false },
-            title = { Text("Add Endpoint") },
+            title = { Text(stringResource(R.string.stream_dialog_add_endpoint)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
-                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host / IP") }, singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.label_name)) }, singleLine = true)
+                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text(stringResource(R.string.label_host_ip)) }, singleLine = true)
                     OutlinedTextField(
                         value = portText,
                         onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                        label = { Text("Port") },
+                        label = { Text(stringResource(R.string.label_port)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
@@ -447,9 +461,9 @@ fun HostsScreen(
                         }
                         showAddHostDialog = false
                     }
-                ) { Text("Save") }
+                ) { Text(stringResource(R.string.action_save)) }
             },
-            dismissButton = { TextButton(onClick = { showAddHostDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showAddHostDialog = false }) { Text(stringResource(R.string.action_cancel)) } }
         )
     }
 }

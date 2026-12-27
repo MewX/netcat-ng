@@ -64,6 +64,9 @@ jobs:
             :app:assembleFossRelease
           ./gradlew --stop
 
+      - name: Verify i18n completeness, placeholders, and locale cap
+        run: python3 scripts/verify_i18n.py --res-dir android/app/src/main/res --max-locales 10
+
       - name: Verify Google Play compliance gate
         run: python3 scripts/verify_play_compliance.py --android-dir android --variant playRelease --max-mb 6.0
 

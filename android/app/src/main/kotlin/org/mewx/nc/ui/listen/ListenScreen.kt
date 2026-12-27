@@ -58,11 +58,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.R
 import org.mewx.nc.data.db.TransferDirection
 import org.mewx.nc.data.db.TransferHistoryEntity
 import org.mewx.nc.engine.HexCodec
@@ -93,7 +95,7 @@ fun ListenScreen(
     var broadcastMdns by remember { mutableStateOf(true) }
     var outputUri by remember { mutableStateOf<Uri?>(null) }
     var outputFileName by remember { mutableStateOf("received.bin") }
-    var statusText by remember { mutableStateOf("Idle") }
+    var statusText by remember { mutableStateOf(context.getString(R.string.listen_status_idle)) }
     var receivedSha by remember { mutableStateOf<String?>(null) }
     var listening by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
@@ -125,9 +127,9 @@ fun ListenScreen(
 
     val portNum = portText.toIntOrNull()
     val portError = when {
-        portNum == null -> "Enter a port number"
-        portNum in 1..1023 -> "Ports < 1024 require root on Android (use 1024–65535)"
-        portNum !in 1024..65535 -> "Port must be 1024–65535"
+        portNum == null -> stringResource(R.string.listen_port_err_empty)
+        portNum in 1..1023 -> stringResource(R.string.listen_port_err_privileged)
+        portNum !in 1024..65535 -> stringResource(R.string.listen_port_err_range)
         else -> null
     }
     val localIp = lanStatus.localIpv4 ?: "<phone-ip>"
@@ -136,10 +138,10 @@ fun ListenScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Listen (nc -l)") },
+                title = { Text(stringResource(R.string.listen_title)) },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
                     }
                 }
             )
@@ -161,7 +163,7 @@ fun ListenScreen(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) else ButtonDefaults.filledTonalButtonColors()
-                ) { Text("Receive File") }
+                ) { Text(stringResource(R.string.listen_tab_file)) }
                 FilledTonalButton(
                     onClick = { fileReceiveMode = false },
                     modifier = Modifier.weight(1f),
@@ -169,13 +171,13 @@ fun ListenScreen(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) else ButtonDefaults.filledTonalButtonColors()
-                ) { Text("TCP/UDP Server") }
+                ) { Text(stringResource(R.string.listen_tab_server)) }
             }
 
             OutlinedTextField(
                 value = portText,
                 onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                label = { Text("Local Listen Port (1024–65535)") },
+                label = { Text(stringResource(R.string.listen_port_label)) },
                 isError = portError != null,
                 supportingText = portError?.let { { Text(it) } },
                 singleLine = true,
@@ -234,12 +236,12 @@ fun ListenScreen(
                             IconButton(onClick = {
                                 val cm = context.getSystemService(ClipboardManager::class.java)
                                 cm.setPrimaryClip(ClipData.newPlainText("nc command", ncCommand))
-                                Toast.makeText(context, "Copied command", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.toast_copied_command), Toast.LENGTH_SHORT).show()
                             }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.action_copy), modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = { showQrDialog = true }) {
-                                Icon(Icons.Rounded.QrCode2, contentDescription = "QR", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.QrCode2, contentDescription = stringResource(R.string.listen_qr_title), modifier = Modifier.size(18.dp))
                             }
                         }
 
@@ -249,15 +251,15 @@ fun ListenScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Output SAF File", style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.listen_output_file_label), style = MaterialTheme.typography.labelLarge)
                                 Text(
-                                    text = if (outputUri != null) outputFileName else "Tap Choose to pick destination file",
+                                    text = if (outputUri != null) outputFileName else stringResource(R.string.listen_output_file_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             OutlinedButton(onClick = { createDocLauncher.launch("received.bin") }) {
-                                Text("Choose")
+                                Text(stringResource(R.string.action_choose))
                             }
                         }
 
@@ -266,7 +268,7 @@ fun ListenScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Broadcast mDNS (_netcat-ng._tcp)", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.listen_broadcast_mdns), style = MaterialTheme.typography.bodyMedium)
                             Switch(checked = broadcastMdns, onCheckedChange = { broadcastMdns = it })
                         }
 
@@ -278,7 +280,7 @@ fun ListenScreen(
                                     runCatching { mdnsHandle?.close() }
                                     mdnsHandle = null
                                     listening = false
-                                    statusText = "Stopped"
+                                    statusText = context.getString(R.string.listen_status_stopped)
                                     TransferForegroundService.stop(context)
                                 } else {
                                     val targetUri = outputUri ?: return@Button
@@ -343,7 +345,7 @@ fun ListenScreen(
                                 contentColor = if (listening) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         ) {
-                            Text(if (listening) "Stop Listening" else "Start Listening (nc -l)")
+                            Text(stringResource(if (listening) R.string.listen_stop else R.string.listen_start))
                         }
                     }
                 }
@@ -357,7 +359,7 @@ fun ListenScreen(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) else ButtonDefaults.filledTonalButtonColors()
-                    ) { Text("TCP Server") }
+                    ) { Text(stringResource(R.string.listen_tcp_server)) }
                     FilledTonalButton(
                         onClick = { logUseUdp = true },
                         modifier = Modifier.weight(1f),
@@ -365,13 +367,13 @@ fun ListenScreen(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) else ButtonDefaults.filledTonalButtonColors()
-                    ) { Text("UDP Server") }
+                    ) { Text(stringResource(R.string.listen_udp_server)) }
                 }
 
                 OutlinedTextField(
                     value = autoReplyText,
                     onValueChange = { autoReplyText = it },
-                    label = { Text("Optional Static Auto-Reply (UTF-8)") },
+                    label = { Text(stringResource(R.string.listen_auto_reply_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -395,7 +397,10 @@ fun ListenScreen(
                         contentColor = if (serverActive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 ) {
-                    Text(if (serverActive) "Stop Server (:${logSnap.boundPort})" else "Start Server")
+                    Text(
+                        if (serverActive) stringResource(R.string.listen_stop_server, logSnap.boundPort)
+                        else stringResource(R.string.listen_start_server)
+                    )
                 }
 
                 Card(
@@ -433,16 +438,16 @@ fun ListenScreen(
         val qrBitmap = remember(ncCommand) { QrCodeBitmap.generate(ncCommand) }
         AlertDialog(
             onDismissRequest = { showQrDialog = false },
-            title = { Text("Listener Command QR") },
+            title = { Text(stringResource(R.string.listen_qr_title)) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     qrBitmap?.let { bmp ->
-                        Image(bitmap = bmp, contentDescription = "QR code", modifier = Modifier.size(220.dp))
+                        Image(bitmap = bmp, contentDescription = stringResource(R.string.listen_qr_title), modifier = Modifier.size(220.dp))
                     }
                     Text(ncCommand, style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall))
                 }
             },
-            confirmButton = { TextButton(onClick = { showQrDialog = false }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { showQrDialog = false }) { Text(stringResource(R.string.action_close)) } }
         )
     }
 }

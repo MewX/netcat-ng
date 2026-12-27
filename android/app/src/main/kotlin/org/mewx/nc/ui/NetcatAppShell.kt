@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.ui.navigation.NetcatTab
 
@@ -35,11 +36,12 @@ fun NetcatAppShell(
             NavigationRail {
                 visibleTabs.forEach { tab ->
                     val selected = tab == effectiveTab
+                    val tabLabel = stringResource(tab.labelRes)
                     NavigationRailItem(
                         selected = selected,
                         onClick = { onSelectTab(tab) },
-                        icon = { Icon(if (selected) tab.selectedIcon else tab.unselectedIcon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        icon = { Icon(if (selected) tab.selectedIcon else tab.unselectedIcon, contentDescription = tabLabel) },
+                        label = { Text(tabLabel) }
                     )
                 }
             }
@@ -53,11 +55,12 @@ fun NetcatAppShell(
                 ShortNavigationBar {
                     visibleTabs.forEach { tab ->
                         val selected = tab == effectiveTab
+                        val tabLabel = stringResource(tab.labelRes)
                         ShortNavigationBarItem(
                             selected = selected,
                             onClick = { onSelectTab(tab) },
-                            icon = { Icon(if (selected) tab.selectedIcon else tab.unselectedIcon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
+                            icon = { Icon(if (selected) tab.selectedIcon else tab.unselectedIcon, contentDescription = tabLabel) },
+                            label = { Text(tabLabel) }
                         )
                     }
                 }

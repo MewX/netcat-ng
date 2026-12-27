@@ -96,7 +96,7 @@ class TransferForegroundService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.action_cancel), cancelIntent)
             .apply {
                 if (progress in 0..100) setProgress(100, progress, false)
                 else setProgress(0, 0, true)

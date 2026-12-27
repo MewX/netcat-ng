@@ -80,12 +80,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.R
 import org.mewx.nc.data.db.BinarySourceEntity
 import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
@@ -137,7 +139,7 @@ fun StreamScreen(
         if (uri != null) {
             scope.launch {
                 val added = container.repository.addSafFileSource(uri)
-                Toast.makeText(context, "Added ${added.name}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.toast_added_source, added.name), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -147,12 +149,12 @@ fun StreamScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Netcat NG", style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.app_short_name), style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = if (lanStatus.isLanConnected) {
-                                "${lanStatus.transportLabel} • ${lanStatus.localIpv4 ?: "Connected"}"
+                                "${lanStatus.transportLabel} • ${lanStatus.localIpv4 ?: stringResource(R.string.lan_connected)}"
                             } else {
-                                "LAN Offline"
+                                stringResource(R.string.lan_offline)
                             },
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
                             color = if (lanStatus.isLanConnected) extended.online else MaterialTheme.colorScheme.onSurfaceVariant
@@ -161,10 +163,10 @@ fun StreamScreen(
                 },
                 actions = {
                     IconButton(onClick = { showDiscoverySheet = true }) {
-                        Icon(Icons.Rounded.Radar, contentDescription = "LAN Discovery")
+                        Icon(Icons.Rounded.Radar, contentDescription = stringResource(R.string.discovery_title))
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
                     }
                 }
             )
@@ -197,8 +199,8 @@ fun StreamScreen(
                                 container.repository.updateEndpointRtt(ep.id, rtt)
                                 pinging = false
                                 val msg = when (res) {
-                                    is ProbeResult.Reachable -> "${ep.host}:${ep.port} open (${res.rttMs} ms)"
-                                    is ProbeResult.Unreachable -> "Unreachable: ${res.reason}"
+                                    is ProbeResult.Reachable -> context.getString(R.string.toast_ping_open, ep.host, ep.port, res.rttMs)
+                                    is ProbeResult.Unreachable -> context.getString(R.string.toast_ping_unreachable, res.reason)
                                 }
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             }
@@ -218,7 +220,7 @@ fun StreamScreen(
                             onCopySha = { sha ->
                                 val cm = context.getSystemService(ClipboardManager::class.java)
                                 cm.setPrimaryClip(ClipData.newPlainText("SHA-256", sha))
-                                Toast.makeText(context, "SHA-256 copied", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.toast_sha_copied), Toast.LENGTH_SHORT).show()
                             },
                             onCancel = { container.transferCoordinator.cancelActive() },
                             onDismiss = { container.transferCoordinator.dismissBanner() }
@@ -236,12 +238,12 @@ fun StreamScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(6.dp))
-                            Text("Quick Flows", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.stream_quick_flows), style = MaterialTheme.typography.titleMedium)
                         }
                         TextButton(onClick = { showCreateFlowDialog = true }) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("New Flow")
+                            Text(stringResource(R.string.stream_new_flow))
                         }
                     }
                 }
@@ -254,7 +256,7 @@ fun StreamScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Chain steps like Wait-for-Port → Send File 1 → Delay 3s → Send File 2 for 1-tap runs.",
+                                text = stringResource(R.string.stream_flows_empty_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp)
@@ -288,9 +290,9 @@ fun StreamScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Binary Sources (SAF & Remote)", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.stream_binary_sources), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "${sources.size} saved",
+                            text = stringResource(R.string.stream_sources_saved_count, sources.size),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -308,18 +310,18 @@ fun StreamScreen(
                                 modifier = Modifier.padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("No binary sources yet", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.stream_no_sources_title), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "Pick any local .bin / .elf file via Android SAF, or add a public GitHub repository (owner/repo) or HTTPS URL.",
+                                    text = stringResource(R.string.stream_no_sources_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilledTonalButton(onClick = { safPicker.launch(arrayOf("*/*")) }) {
-                                        Text("Pick Local File")
+                                        Text(stringResource(R.string.stream_pick_local_file))
                                     }
                                     OutlinedButton(onClick = { showAddRemoteSourceDialog = true }) {
-                                        Text("Add GitHub / URL")
+                                        Text(stringResource(R.string.stream_add_github_url))
                                     }
                                 }
                             }
@@ -333,7 +335,7 @@ fun StreamScreen(
                             onSend = {
                                 val ep = activeEndpoint
                                 if (ep == null) {
-                                    Toast.makeText(context, "Add or select a target endpoint first", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.toast_select_endpoint_first), Toast.LENGTH_SHORT).show()
                                 } else {
                                     container.transferCoordinator.sendBinarySource(
                                         endpoint = ep,
@@ -344,12 +346,18 @@ fun StreamScreen(
                                 }
                             },
                             onRefresh = {
-                                Toast.makeText(context, "Checking ${source.uriOrUrl}…", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.toast_checking_remote, source.uriOrUrl), Toast.LENGTH_SHORT).show()
                                 container.transferCoordinator.refreshRemoteSource(source) { res ->
                                     scope.launch {
                                         val msg = res.fold(
-                                            onSuccess = { "Updated ${it.resolvedFileName.ifBlank { it.name }} (${it.cachedTag ?: "cached"})" },
-                                            onFailure = { "Refresh failed: ${it.message}" }
+                                            onSuccess = {
+                                                context.getString(
+                                                    R.string.toast_updated_remote,
+                                                    it.resolvedFileName.ifBlank { it.name },
+                                                    it.cachedTag ?: "OK"
+                                                )
+                                            },
+                                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
                                         )
                                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                     }
@@ -377,13 +385,13 @@ fun StreamScreen(
                 FilledTonalButton(onClick = { safPicker.launch(arrayOf("*/*")) }) {
                     Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Local File")
+                    Text(stringResource(R.string.stream_toolbar_local))
                 }
                 Spacer(Modifier.width(6.dp))
                 FilledTonalButton(onClick = { showAddRemoteSourceDialog = true }) {
                     Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("GitHub/URL")
+                    Text(stringResource(R.string.stream_toolbar_remote))
                 }
                 Spacer(Modifier.width(6.dp))
                 Box {
@@ -398,7 +406,10 @@ fun StreamScreen(
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             ) {
-                                Text(if (waitForPortOverrideSec > 0) "Wait ${waitForPortOverrideSec}s" else "Direct")
+                                Text(
+                                    if (waitForPortOverrideSec > 0) stringResource(R.string.stream_mode_wait_sec, waitForPortOverrideSec)
+                                    else stringResource(R.string.stream_mode_direct)
+                                )
                             }
                         },
                         trailingButton = {
@@ -410,7 +421,7 @@ fun StreamScreen(
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             ) {
-                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Stream options")
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.action_settings))
                             }
                         }
                     )
@@ -419,22 +430,29 @@ fun StreamScreen(
                         onDismissRequest = { showOptionsMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text(if (halfCloseOverride) "✓ Half-close TCP on EOF" else "Half-close TCP on EOF") },
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (halfCloseOverride) R.string.stream_opt_half_close_on
+                                        else R.string.stream_opt_half_close_off
+                                    )
+                                )
+                            },
                             onClick = {
                                 halfCloseOverride = !halfCloseOverride
                                 showOptionsMenu = false
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Wait-for-Port: Off (Direct)") },
+                            text = { Text(stringResource(R.string.stream_opt_wait_off)) },
                             onClick = { waitForPortOverrideSec = 0; showOptionsMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Wait-for-Port: 30s") },
+                            text = { Text(stringResource(R.string.stream_opt_wait_30s)) },
                             onClick = { waitForPortOverrideSec = 30; showOptionsMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("Wait-for-Port: 60s") },
+                            text = { Text(stringResource(R.string.stream_opt_wait_60s)) },
                             onClick = { waitForPortOverrideSec = 60; showOptionsMenu = false }
                         )
                     }
@@ -547,17 +565,17 @@ private fun TargetEndpointCard(
                             )
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Target Endpoint", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.stream_target_endpoint), style = MaterialTheme.typography.labelLarge)
                 }
                 Row {
-                    TextButton(onClick = onScanLan) { Text("Scan LAN") }
-                    TextButton(onClick = onAddEndpoint) { Text("+ New") }
+                    TextButton(onClick = onScanLan) { Text(stringResource(R.string.stream_scan_lan)) }
+                    TextButton(onClick = onAddEndpoint) { Text(stringResource(R.string.stream_new_endpoint)) }
                 }
             }
 
             if (activeEndpoint == null) {
                 Text(
-                    text = "No target endpoint saved yet. Add a Host:Port or scan your local Wi-Fi subnet.",
+                    text = stringResource(R.string.stream_no_endpoint_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -581,9 +599,9 @@ private fun TargetEndpointCard(
                     ) {
                         Text(
                             text = when {
-                                pinging -> "Pinging…"
+                                pinging -> stringResource(R.string.stream_pinging)
                                 activeEndpoint.lastRttMs != null -> "${activeEndpoint.lastRttMs} ms"
-                                else -> "Ping"
+                                else -> stringResource(R.string.action_ping)
                             },
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelLarge)
                         )
@@ -653,10 +671,10 @@ private fun ActiveTransferHeroCard(
                     )
                 }
                 if (state.isActive) {
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                 } else {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss")
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_dismiss))
                     }
                 }
             }
@@ -698,7 +716,7 @@ private fun ActiveTransferHeroCard(
                         color = extended.online
                     )
                     IconButton(onClick = { onCopySha(sha) }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy SHA-256", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.action_copy), modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -709,9 +727,13 @@ private fun ActiveTransferHeroCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Peer Reply", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.stream_peer_reply), style = MaterialTheme.typography.labelMedium)
                     TextButton(onClick = onToggleReplyHex) {
-                        Text(if (showReplyAsHex) "View UTF-8" else "View HEX")
+                        Text(
+                            stringResource(
+                                if (showReplyAsHex) R.string.stream_view_utf8 else R.string.stream_view_hex
+                            )
+                        )
                     }
                 }
                 Text(
@@ -773,7 +795,7 @@ private fun FlowCard(
                 )
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete flow")
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete))
             }
             Button(
                 enabled = enabled && flowWithSteps.steps.isNotEmpty(),
@@ -784,7 +806,7 @@ private fun FlowCard(
                 )
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Run")
+                Text(stringResource(R.string.action_run))
             }
         }
     }
@@ -857,7 +879,7 @@ private fun BinarySourceCard(
                 }
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete source")
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete))
             }
             Button(
                 enabled = canSend,
@@ -870,7 +892,7 @@ private fun BinarySourceCard(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Send")
+                Text(stringResource(R.string.action_send))
             }
         }
     }
@@ -887,15 +909,15 @@ private fun QuickAddEndpointDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Endpoint") },
+        title = { Text(stringResource(R.string.stream_dialog_add_endpoint)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Label (e.g. Lab Board)") }, singleLine = true)
-                OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host / IP") }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.stream_endpoint_label_hint)) }, singleLine = true)
+                OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text(stringResource(R.string.label_host_ip)) }, singleLine = true)
                 OutlinedTextField(
                     value = portText,
                     onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                    label = { Text("Port (1–65535)") },
+                    label = { Text(stringResource(R.string.label_port_range)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
@@ -906,9 +928,9 @@ private fun QuickAddEndpointDialog(
             Button(
                 enabled = host.isNotBlank() && port != null && port in 1..65535,
                 onClick = { onSave(name.ifBlank { "${host.trim()}:$port" }, host.trim(), port!!) }
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.action_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 
@@ -925,7 +947,7 @@ private fun AddRemoteSourceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Remote Binary Source") },
+        title = { Text(stringResource(R.string.stream_dialog_add_remote)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -936,7 +958,7 @@ private fun AddRemoteSourceDialog(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) else ButtonDefaults.filledTonalButtonColors()
-                    ) { Text("GitHub Repo") }
+                    ) { Text(stringResource(R.string.stream_github_repo)) }
                     FilledTonalButton(
                         onClick = { isGithub = false; errorMsg = null },
                         modifier = Modifier.weight(1f),
@@ -944,25 +966,31 @@ private fun AddRemoteSourceDialog(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) else ButtonDefaults.filledTonalButtonColors()
-                    ) { Text("HTTPS URL") }
+                    ) { Text(stringResource(R.string.stream_https_url)) }
                 }
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display Name") }, singleLine = true)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.stream_display_name)) }, singleLine = true)
                 OutlinedTextField(
                     value = target,
                     onValueChange = { target = it; errorMsg = null },
-                    label = { Text(if (isGithub) "owner/repo or GitHub URL" else "https://example.com/file.elf") },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (isGithub) R.string.stream_github_hint else R.string.stream_https_hint
+                            )
+                        )
+                    },
                     singleLine = true
                 )
                 if (isGithub) {
                     OutlinedTextField(
                         value = assetPattern,
                         onValueChange = { assetPattern = it },
-                        label = { Text("Asset Filter (e.g. *.elf, *.bin, *)") },
+                        label = { Text(stringResource(R.string.stream_asset_filter)) },
                         singleLine = true
                     )
                 }
                 Text(
-                    text = "Fetched directly from the URL you enter (no intermediary server) as non-executable bytes for LAN streaming.",
+                    text = stringResource(R.string.stream_remote_disclaimer),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -992,9 +1020,9 @@ private fun AddRemoteSourceDialog(
                     },
                     onFailure = { errorMsg = it.message ?: "Invalid repository or URL" }
                 )
-            }) { Text("Add") }
+            }) { Text(stringResource(R.string.action_add)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 
@@ -1013,24 +1041,24 @@ private fun CreateFlowDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Chained Flow") },
+        title = { Text(stringResource(R.string.stream_dialog_create_flow)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = flowName, onValueChange = { flowName = it }, label = { Text("Flow Name") }, singleLine = true)
+                OutlinedTextField(value = flowName, onValueChange = { flowName = it }, label = { Text(stringResource(R.string.stream_flow_name)) }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("Wait-for-Port (30s) first", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.stream_flow_wait_first), style = MaterialTheme.typography.bodyMedium)
                     androidx.compose.material3.Switch(checked = waitBeforeSend, onCheckedChange = { waitBeforeSend = it })
                 }
                 OutlinedTextField(
                     value = delayMsText,
                     onValueChange = { delayMsText = it.filter(Char::isDigit).take(6) },
-                    label = { Text("Delay between files (ms)") },
+                    label = { Text(stringResource(R.string.stream_flow_delay_ms)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
-                Text("Tap sources in desired send order:", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.stream_flow_pick_sources), style = MaterialTheme.typography.labelMedium)
                 if (sources.isEmpty()) {
-                    Text("Add at least one Binary Source first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.stream_flow_need_source), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 } else {
                     sources.forEach { src ->
                         val count = pickedSourceIds.count { it == src.id }
@@ -1042,7 +1070,9 @@ private fun CreateFlowDialog(
                         }
                     }
                     if (pickedSourceIds.isNotEmpty()) {
-                        TextButton(onClick = { pickedSourceIds.clear() }) { Text("Clear selected (${pickedSourceIds.size})") }
+                        TextButton(onClick = { pickedSourceIds.clear() }) {
+                            Text(stringResource(R.string.stream_flow_clear_selected, pickedSourceIds.size))
+                        }
                     }
                 }
             }
@@ -1068,8 +1098,8 @@ private fun CreateFlowDialog(
                     }
                     onSave(FlowEntity(id = flowId, name = flowName.trim()), steps)
                 }
-            ) { Text("Create") }
+            ) { Text(stringResource(R.string.action_create)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }

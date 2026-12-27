@@ -53,10 +53,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.R
 import org.mewx.nc.data.db.TerminalMacroEntity
 import org.mewx.nc.engine.EntryDirection
 import org.mewx.nc.engine.HexCodec
@@ -119,7 +121,7 @@ fun TerminalScreen(
                 runCatching {
                     context.contentResolver.openOutputStream(uri, "w")?.use { it.write(logBody.toByteArray()) }
                 }.onSuccess {
-                    Toast.makeText(context, "Session log exported", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.toast_log_exported), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -132,7 +134,7 @@ fun TerminalScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Socket Terminal", style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.terminal_title), style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = "TX ${HexCodec.formatBytesReadable(snap.txBytes)} • RX ${HexCodec.formatBytesReadable(snap.rxBytes)}",
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
@@ -142,13 +144,13 @@ fun TerminalScreen(
                 },
                 actions = {
                     IconButton(onClick = { exportLogLauncher.launch("netcat-ng-session.txt") }) {
-                        Icon(Icons.Rounded.Download, contentDescription = "Export log")
+                        Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.action_export))
                     }
                     IconButton(onClick = { session.clearLog() }) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear log")
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = stringResource(R.string.action_clear_all))
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
                     }
                 }
             )
@@ -193,14 +195,14 @@ fun TerminalScreen(
                 OutlinedTextField(
                     value = hostText,
                     onValueChange = { hostText = it },
-                    label = { Text("Host") },
+                    label = { Text(stringResource(R.string.label_host_ip)) },
                     singleLine = true,
                     modifier = Modifier.weight(1.7f)
                 )
                 OutlinedTextField(
                     value = portText,
                     onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                    label = { Text("Port") },
+                    label = { Text(stringResource(R.string.label_port)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(0.9f)
@@ -212,7 +214,7 @@ fun TerminalScreen(
                         } else {
                             val p = portText.toIntOrNull()
                             if (hostText.isBlank() || p == null || p !in 1..65535) {
-                                Toast.makeText(context, "Enter valid host & port", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.toast_invalid_host_port), Toast.LENGTH_SHORT).show()
                             } else if (useUdp) {
                                 session.startUdpClient(hostText.trim(), p)
                             } else {
@@ -225,7 +227,7 @@ fun TerminalScreen(
                         contentColor = if (isActive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 ) {
-                    Text(if (isActive) "Close" else "Open")
+                    Text(stringResource(if (isActive) R.string.action_close else R.string.action_open))
                 }
             }
 
@@ -323,7 +325,7 @@ fun TerminalScreen(
                     AssistChip(
                         onClick = { showAddMacroDialog = true },
                         leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Macro") }
+                        label = { Text(stringResource(R.string.terminal_add_macro)) }
                     )
                 }
             }
@@ -333,7 +335,13 @@ fun TerminalScreen(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text(if (sendAsHex) "HEX e.g. AA 55 01 00" else "Send UTF-8 text…") },
+                    placeholder = {
+                        Text(
+                            stringResource(
+                                if (sendAsHex) R.string.terminal_input_hex_hint else R.string.terminal_input_utf8_hint
+                            )
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -357,7 +365,7 @@ fun TerminalScreen(
                         }
                     }
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = stringResource(R.string.action_send), tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -385,13 +393,24 @@ private fun AddMacroDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Quick-Send Macro") },
+        title = { Text(stringResource(R.string.terminal_dialog_macro_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Button Label (e.g. PING)") }, singleLine = true)
-                OutlinedTextField(value = payload, onValueChange = { payload = it }, label = { Text(if (isHex) "HEX bytes (e.g. FF 01)" else "Text payload") }, singleLine = true)
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text(stringResource(R.string.terminal_macro_label_hint)) }, singleLine = true)
+                OutlinedTextField(
+                    value = payload,
+                    onValueChange = { payload = it },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (isHex) R.string.terminal_macro_hex_hint else R.string.terminal_macro_text_hint
+                            )
+                        )
+                    },
+                    singleLine = true
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("Send as HEX bytes")
+                    Text(stringResource(R.string.terminal_macro_send_hex))
                     androidx.compose.material3.Switch(checked = isHex, onCheckedChange = { isHex = it })
                 }
             }
@@ -410,8 +429,8 @@ private fun AddMacroDialog(
                         )
                     )
                 }
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.action_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }

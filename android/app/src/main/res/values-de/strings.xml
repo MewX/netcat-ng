@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation -->
+    <string name="nav_stream">Senden</string>
+    <string name="nav_listen">Empfang</string>
+    <string name="nav_terminal">Terminal</string>
+    <string name="nav_hosts">Hosts</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_back">Zurück</string>
+    <string name="action_next">Weiter</string>
+    <string name="action_skip">Überspringen</string>
+    <string name="action_save">Speichern</string>
+    <string name="action_add">Hinzufügen</string>
+    <string name="action_create">Erstellen</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_close">Schließen</string>
+    <string name="action_delete">Löschen</string>
+    <string name="action_copy">Kopieren</string>
+    <string name="action_send">Senden</string>
+    <string name="action_run">Starten</string>
+    <string name="action_scan">Scannen</string>
+    <string name="action_ping">Ping</string>
+    <string name="action_settings">Einstellungen</string>
+    <string name="action_dismiss">Ausblenden</string>
+    <string name="action_choose">Wählen</string>
+    <string name="action_import">Importieren</string>
+    <string name="action_export">Exportieren</string>
+    <string name="action_clear_all">Alle löschen</string>
+    <string name="action_open">Verbinden</string>
+    <string name="action_stop">Stoppen</string>
+    <string name="label_host_ip">Host / IP</string>
+    <string name="label_port">Port</string>
+    <string name="label_port_range">Port (1–65535)</string>
+    <string name="label_name">Name</string>
+    <string name="lan_offline">LAN offline</string>
+    <string name="lan_connected">Verbunden</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_start">Loslegen</string>
+    <string name="onboarding_workspace_title">Arbeitsbereich wählen</string>
+    <string name="onboarding_workspace_subtitle">Nur ausgewählte Module erscheinen in der Navigationsleiste. Jederzeit in den Einstellungen änderbar.</string>
+    <string name="module_stream_title">Binär-Stream &amp; Flows</string>
+    <string name="module_stream_subtitle">Kern: Raw-TCP BIN/ELF-Streaming (nc &lt; Datei), Port-Wartemodus, SHA-256 und verkettete Flows.</string>
+    <string name="module_listen_title">LAN-Empfänger (nc -l)</string>
+    <string name="module_listen_subtitle">Eingehende TCP-Binärdaten direkt als Datei speichern oder einen TCP/UDP-Logserver starten.</string>
+    <string name="module_terminal_title">Socket-Terminal</string>
+    <string name="module_terminal_subtitle">Interaktive TCP/UDP-Konsole mit UTF-8 / HEX-Ansicht und Makro-Buttons für IoT &amp; Linux.</string>
+    <string name="onboarding_import_preset">Preset-Paket importieren (.ncng.json)</string>
+    <string name="onboarding_network_title">Lokales Netzwerk bereit</string>
+    <string name="onboarding_network_subtitle">Netcat NG läuft 100% lokal — ohne Backend-Server, ohne Tracking und ohne Standortberechtigung.</string>
+    <string name="onboarding_wifi_card_title">WLAN-LAN-Bindung &amp; lokaler Zugriff</string>
+    <string name="onboarding_wifi_android17_desc">Android 17 benötigt die Berechtigung „Geräte in der Nähe / Lokales Netzwerk“ für private LAN-IPs ohne stille Timeouts. Benachrichtigungen halten aktive Transfers stabil.</string>
+    <string name="onboarding_wifi_legacy_desc">Erlaube Benachrichtigungen, damit Datei-Streams und nc -l bei gesperrtem Bildschirm aktiv bleiben.</string>
+    <string name="onboarding_sockets_ready">Lokale Netzwerk-Sockets bereit</string>
+    <string name="onboarding_grant_local_and_notif">LAN &amp; Benachrichtigungen erlauben</string>
+    <string name="onboarding_grant_notif">Benachrichtigungen erlauben</string>
+    <string name="onboarding_oss_title">Open Source &amp; autorisierte Nutzung</string>
+    <string name="onboarding_oss_desc">Apache-2.0 Open Source (github.com/MewX/netcat-ng). Nur auf eigenen oder ausdrücklich freigegebenen Geräten und Netzwerken verwenden.</string>
+    <string name="onboarding_theme_title">Kobalt &amp; Mitternacht-Design</string>
+    <string name="onboarding_theme_subtitle">Präzises Kobaltblau (#003791) und Mitternachtsschwarz (#090A0F) nach WCAG AAA Standard.</string>
+    <string name="theme_midnight_title">Mitternachtsschwarz (Standard)</string>
+    <string name="theme_midnight_desc">Tag: Keramik-Kobalt • Nacht: Mitternacht #090A0F + #003791</string>
+    <string name="theme_oled_title">Reines OLED-Schwarz</string>
+    <string name="theme_oled_desc">Echtes #000000 OLED-Schwarz mit #003791 Kobalt-Karten</string>
+    <string name="theme_cobalt_title">Tiefes Kobalt (Nacht)</string>
+    <string name="theme_cobalt_desc">Tiefblaue #050D21 Oberflächen mit #00439C Akzenten</string>
+    <string name="theme_dynamic_title">Dynamische Systemfarben</string>
+    <string name="theme_dynamic_desc">An Android 12+ Hintergrundbild anpassen</string>
+    <string name="brightness_mode">Helligkeitsmodus</string>
+    <string name="brightness_system">System</string>
+    <string name="brightness_dark">Dunkel</string>
+    <string name="brightness_light">Hell</string>
+
+    <!-- Settings -->
+    <string name="settings_section_modules">Arbeitsbereich-Module</string>
+    <string name="settings_section_theme">Kobalt &amp; Mitternacht-Design</string>
+    <string name="settings_section_stream_defaults">Standard-Optionen für Raw TCP</string>
+    <string name="settings_wifi_bind_title">WLAN / Ethernet-LAN erzwingen</string>
+    <string name="settings_wifi_bind_subtitle">Leitet privaten RFC1918-Verkehr über WLAN, auch wenn Mobilfunk aktiv ist</string>
+    <string name="settings_half_close_title">TCP Half-Close bei EOF (shutdownOutput)</string>
+    <string name="settings_half_close_subtitle">Sendet EOF nach dem letzten Byte und hält den Kanal für Antworten offen</string>
+    <string name="settings_section_about">Über &amp; Open Source</string>
+    <string name="settings_edition_play">Play-Edition</string>
+    <string name="settings_edition_foss">FOSS-Edition (GitHub)</string>
+    <string name="settings_about_desc">100% lokales, serverloses Apache-2.0 Open-Source-Netzwerktool. Nur auf autorisierten Geräten nutzen.</string>
+    <string name="settings_open_source_licenses">Open-Source-Lizenzen (Apache-2.0)</string>
+    <string name="settings_licenses_title">Open-Source-Lizenzen</string>
+    <string name="settings_licenses_body">Netcat NG steht unter der Apache License, Version 2.0.\n\nKernbibliotheken:\n• AndroidX Jetpack Compose &amp; Material 3 Expressive (Apache-2.0)\n• Kotlin Coroutines &amp; Serialization (Apache-2.0)\n• AndroidX Room &amp; DataStore (Apache-2.0)\n• ZXing Core (Apache-2.0)</string>
+
+    <!-- Stream Screen -->
+    <string name="stream_target_endpoint">Ziel-Endpunkt</string>
+    <string name="stream_scan_lan">LAN scannen</string>
+    <string name="stream_new_endpoint">+ Neu</string>
+    <string name="stream_no_endpoint_hint">Noch kein Ziel gespeichert. Host:Port hinzufügen oder lokales WLAN-Subnetz scannen.</string>
+    <string name="stream_pinging">Prüfe…</string>
+    <string name="stream_quick_flows">Schnell-Flows</string>
+    <string name="stream_new_flow">Neuer Flow</string>
+    <string name="stream_flows_empty_hint">Verkette Schritte wie Port warten → Datei 1 → Pause 3s → Datei 2 für 1-Tap-Start.</string>
+    <string name="stream_binary_sources">Binärquellen (SAF &amp; Remote)</string>
+    <string name="stream_sources_saved_count">%1$d gespeichert</string>
+    <string name="stream_no_sources_title">Noch keine Binärquellen</string>
+    <string name="stream_no_sources_hint">Wähle eine lokale .bin / .elf Datei via SAF oder füge ein öffentliches GitHub-Repo (owner/repo) oder eine HTTPS-URL hinzu.</string>
+    <string name="stream_pick_local_file">Lokale Datei wählen</string>
+    <string name="stream_add_github_url">GitHub / URL hinzufügen</string>
+    <string name="stream_toolbar_local">Lokal</string>
+    <string name="stream_toolbar_remote">GitHub/URL</string>
+    <string name="stream_mode_direct">Direkt</string>
+    <string name="stream_mode_wait_sec">Warte %1$ds</string>
+    <string name="stream_opt_half_close_on">✓ TCP Half-Close bei EOF</string>
+    <string name="stream_opt_half_close_off">TCP Half-Close bei EOF</string>
+    <string name="stream_opt_wait_off">Port-Warten: Aus (Direkt)</string>
+    <string name="stream_opt_wait_30s">Port-Warten: 30 s</string>
+    <string name="stream_opt_wait_60s">Port-Warten: 60 s</string>
+    <string name="stream_peer_reply">Antwort der Gegenseite</string>
+    <string name="stream_view_utf8">UTF-8 zeigen</string>
+    <string name="stream_view_hex">HEX zeigen</string>
+    <string name="stream_dialog_add_endpoint">Endpunkt hinzufügen</string>
+    <string name="stream_endpoint_label_hint">Bezeichnung (z. B. Lab Board)</string>
+    <string name="stream_dialog_add_remote">Remote-Binärquelle hinzufügen</string>
+    <string name="stream_github_repo">GitHub-Repo</string>
+    <string name="stream_https_url">HTTPS-URL</string>
+    <string name="stream_display_name">Anzeigename</string>
+    <string name="stream_github_hint">owner/repo oder GitHub-URL</string>
+    <string name="stream_https_hint">https://example.com/file.elf</string>
+    <string name="stream_asset_filter">Dateifilter (z. B. *.elf, *.bin, *)</string>
+    <string name="stream_remote_disclaimer">Direktabruf von deiner URL (kein Zwischenserver) als nicht ausführbare Rohdaten für LAN-Streaming.</string>
+    <string name="stream_dialog_create_flow">Verketteten Flow erstellen</string>
+    <string name="stream_flow_name">Flow-Name</string>
+    <string name="stream_flow_wait_first">Zuerst auf Port warten (30 s)</string>
+    <string name="stream_flow_delay_ms">Pause zwischen Dateien (ms)</string>
+    <string name="stream_flow_pick_sources">Quellen in Sendereihenfolge antippen:</string>
+    <string name="stream_flow_need_source">Bitte zuerst mindestens eine Binärquelle hinzufügen.</string>
+    <string name="stream_flow_clear_selected">Auswahl leeren (%1$d)</string>
+    <string name="toast_sha_copied">SHA-256 kopiert</string>
+    <string name="toast_added_source">%1$s hinzugefügt</string>
+    <string name="toast_select_endpoint_first">Bitte zuerst einen Ziel-Endpunkt auswählen</string>
+    <string name="toast_ping_open">%1$s:%2$d erreichbar (%3$d ms)</string>
+    <string name="toast_ping_unreachable">Nicht erreichbar: %1$s</string>
+    <string name="toast_checking_remote">Prüfe %1$s…</string>
+    <string name="toast_updated_remote">%1$s aktualisiert (%2$s)</string>
+    <string name="toast_refresh_failed">Aktualisierung fehlgeschlagen: %1$s</string>
+
+    <!-- Listen Screen -->
+    <string name="listen_title">Empfang (nc -l)</string>
+    <string name="listen_tab_file">Datei empfangen</string>
+    <string name="listen_tab_server">TCP/UDP-Server</string>
+    <string name="listen_port_label">Lokaler Port (1024–65535)</string>
+    <string name="listen_port_err_empty">Portnummer eingeben</string>
+    <string name="listen_port_err_privileged">Ports &lt; 1024 erfordern Root unter Android (1024–65535 nutzen)</string>
+    <string name="listen_port_err_range">Port muss zwischen 1024 und 65535 liegen</string>
+    <string name="listen_output_file_label">SAF-Zieldatei</string>
+    <string name="listen_output_file_hint">Auf „Wählen“ tippen, um Ziel festzulegen</string>
+    <string name="listen_broadcast_mdns">Per mDNS ankündigen (_netcat-ng._tcp)</string>
+    <string name="listen_start">Empfang starten (nc -l)</string>
+    <string name="listen_stop">Empfang stoppen</string>
+    <string name="listen_status_idle">Bereit</string>
+    <string name="listen_status_stopped">Gestoppt</string>
+    <string name="listen_tcp_server">TCP-Server</string>
+    <string name="listen_udp_server">UDP-Server</string>
+    <string name="listen_auto_reply_label">Optionale statische Antwort (UTF-8)</string>
+    <string name="listen_start_server">Server starten</string>
+    <string name="listen_stop_server">Server stoppen (:%1$d)</string>
+    <string name="listen_qr_title">Befehls-QR-Code</string>
+    <string name="toast_copied_command">Befehl kopiert</string>
+
+    <!-- Terminal Screen -->
+    <string name="terminal_title">Socket-Terminal</string>
+    <string name="terminal_input_utf8_hint">UTF-8 Text senden…</string>
+    <string name="terminal_input_hex_hint">HEX z. B. AA 55 01 00</string>
+    <string name="terminal_add_macro">Makro</string>
+    <string name="terminal_dialog_macro_title">Neues Schnell-Makro</string>
+    <string name="terminal_macro_label_hint">Tastenname (z. B. PING)</string>
+    <string name="terminal_macro_hex_hint">HEX-Bytes (z. B. FF 01)</string>
+    <string name="terminal_macro_text_hint">Textinhalt</string>
+    <string name="terminal_macro_send_hex">Als HEX-Bytes senden</string>
+    <string name="toast_log_exported">Sitzungslog exportiert</string>
+    <string name="toast_invalid_host_port">Gültigen Host und Port eingeben</string>
+
+    <!-- Hosts & Discovery -->
+    <string name="hosts_title">Hosts &amp; Presets</string>
+    <string name="hosts_tab_endpoints">Endpunkte</string>
+    <string name="hosts_tab_history">Verlauf</string>
+    <string name="hosts_tab_presets">Presets</string>
+    <string name="hosts_add_host">Host neu</string>
+    <string name="hosts_last_rtt">Letzte RTT: %1$d ms</string>
+    <string name="hosts_recorded_count">%1$d aufgezeichnete Transfers</string>
+    <string name="hosts_presets_title">Preset-Pakete (.ncng.json)</string>
+    <string name="hosts_presets_desc">Portierbare JSON-Pakete mit Endpunkten, GitHub/HTTPS-Quellen, Flows und Makros importieren oder exportieren.</string>
+    <string name="hosts_builtin_packs">Integrierte Pakete</string>
+    <string name="hosts_load_pack">Paket laden</string>
+    <string name="discovery_title">LAN-Erkennung</string>
+    <string name="discovery_subnet_hint">Begrenzt auf privates Subnetz %1$s</string>
+    <string name="discovery_connect_wifi_hint">Für den Scan mit WLAN / Ethernet verbinden</string>
+    <string name="discovery_mode_port">Einzelport /24</string>
+    <string name="discovery_mode_mdns">mDNS Zero-Conf</string>
+    <string name="discovery_target_port">Zielport</string>
+    <string name="discovery_start_mdns">mDNS starten</string>
+    <string name="discovery_stop_mdns">mDNS stoppen</string>
+    <string name="discovery_probed_progress">%1$d / %2$d private Hosts geprüft…</string>
+    <string name="discovery_empty_hint">Noch keine LAN-Hosts gefunden. Port eingeben und Scannen tippen oder mDNS nutzen.</string>
+    <string name="toast_preset_imported">%1$s importiert (%2$d Hosts, %3$d Quellen, %4$d Flows)</string>
+    <string name="toast_preset_exported">.ncng.json Preset exportiert</string>
+    <string name="toast_preset_empty">Preset-Datei ist leer</string>
+    <string name="toast_preset_invalid">Ungültiges Preset: %1$s</string>
+    <string name="toast_loaded_pack">%1$s geladen</string>
+
+    <!-- Incoming Share Sheet -->
+    <string name="share_no_endpoints">Noch kein Endpunkt gespeichert. In Quellen sichern und Host:Port hinzufügen.</string>
+    <string name="share_stream_to">Senden an Endpunkt:</string>
+    <string name="share_save_to_sources">In Quellen sichern</string>
+    <string name="share_stream_now">Jetzt senden</string>
+    <string name="toast_saved_to_sources">%1$s in Quellen gespeichert</string>
+</resources>

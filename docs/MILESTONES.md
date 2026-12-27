@@ -51,9 +51,10 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] `IncomingShareSheet` (`ACTION_SEND`) quick stream / save bottom sheet
 - [x] ViewModel & state unit tests across features
 
-## M6 — Release Hardening, Adaptive Icon, Dual-Flavor Gates & Release Workflow
+## M6 — Release Hardening, Adaptive Icon, Dual-Flavor Gates, i18n & Release Workflow
 - [x] Original Cobalt Blue (`#003791`) + Midnight Black adaptive launcher icon (vector XML, zero trademark symbols)
 - [x] R8 minification & ProGuard rules, verified `playRelease` AAB (`< 6 MB`) & `fossRelease` APK builds
+- [x] 9-locale community i18n (`en`, `ja`, `zh-CN`, `zh-TW`, `es`, `pt-BR`, `ru`, `de`, `fr`, capped at `<= 10`) with Android 13+ `locales_config.xml`, `localeFilters`, and automated `scripts/verify_i18n.py` CI parity gate
 - [x] Automated CI gate verification: Manifest permission allowlist + zero `src/foss/` string leakage in `playRelease`
 - [x] `.github/workflows/release.yml` for tagged GitHub Releases (`foss` APK + `play` compliance verification)
 

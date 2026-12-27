@@ -30,7 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import org.mewx.nc.R
 import org.mewx.nc.data.NetcatRepository
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.engine.HexCodec
@@ -72,12 +74,12 @@ fun IncomingShareSheet(
 
             if (endpoints.isEmpty()) {
                 Text(
-                    text = "No endpoints saved yet. Save this file to Sources, then add a target Host:Port.",
+                    text = stringResource(R.string.share_no_endpoints),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Text("Stream to endpoint:", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.share_stream_to), style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(endpoints.take(6), key = { it.id }) { ep ->
                         AssistChip(
@@ -95,7 +97,7 @@ fun IncomingShareSheet(
                     onClick = onSaveToSources,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Save to Sources")
+                    Text(stringResource(R.string.share_save_to_sources))
                 }
                 Button(
                     enabled = selectedEp != null,
@@ -108,7 +110,7 @@ fun IncomingShareSheet(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Stream Now")
+                    Text(stringResource(R.string.share_stream_now))
                 }
             }
         }

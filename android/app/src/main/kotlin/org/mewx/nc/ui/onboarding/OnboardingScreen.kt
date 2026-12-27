@@ -58,9 +58,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.mewx.nc.R
 import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
@@ -114,7 +116,7 @@ fun OnboardingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Netcat NG",
+                    text = stringResource(R.string.app_short_name),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -185,7 +187,7 @@ fun OnboardingScreen(
             ) {
                 if (pagerState.currentPage > 0) {
                     TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
-                        Text("Back")
+                        Text(stringResource(R.string.action_back))
                     }
                 } else {
                     TextButton(
@@ -197,7 +199,7 @@ fun OnboardingScreen(
                             )
                         }
                     ) {
-                        Text("Skip")
+                        Text(stringResource(R.string.action_skip))
                     }
                 }
 
@@ -209,7 +211,7 @@ fun OnboardingScreen(
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     ) {
-                        Text("Next")
+                        Text(stringResource(R.string.action_next))
                     }
                 } else {
                     Button(
@@ -225,7 +227,7 @@ fun OnboardingScreen(
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     ) {
-                        Text("Start Streaming")
+                        Text(stringResource(R.string.onboarding_start))
                     }
                 }
             }
@@ -248,11 +250,11 @@ private fun StepWorkspacePresets(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Choose Your Workspace",
+            text = stringResource(R.string.onboarding_workspace_title),
             style = MaterialTheme.typography.headlineMedium
         )
         Text(
-            text = "Only selected modules appear in your navigation bar. You can toggle them anytime in Settings.",
+            text = stringResource(R.string.onboarding_workspace_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -261,24 +263,24 @@ private fun StepWorkspacePresets(
 
         ModulePresetCard(
             icon = Icons.Rounded.RocketLaunch,
-            title = "Binary Stream & Flows",
-            subtitle = "Core: Raw TCP BIN/ELF streaming (nc < file), Wait-for-Port, SHA-256, and chained Flows.",
+            title = stringResource(R.string.module_stream_title),
+            subtitle = stringResource(R.string.module_stream_subtitle),
             checked = true,
             locked = true,
             onCheckedChange = {}
         )
         ModulePresetCard(
             icon = Icons.Rounded.Hearing,
-            title = "LAN Listener (nc -l)",
-            subtitle = "Receive incoming TCP binary streams to a file or host an ephemeral TCP/UDP log listener.",
+            title = stringResource(R.string.module_listen_title),
+            subtitle = stringResource(R.string.module_listen_subtitle),
             checked = listenEnabled,
             locked = false,
             onCheckedChange = onListenToggle
         )
         ModulePresetCard(
             icon = Icons.Rounded.Terminal,
-            title = "Socket Terminal",
-            subtitle = "Interactive TCP/UDP console with UTF-8 / HEX views and one-tap Macro Chips for IoT & Linux.",
+            title = stringResource(R.string.module_terminal_title),
+            subtitle = stringResource(R.string.module_terminal_subtitle),
             checked = terminalEnabled,
             locked = false,
             onCheckedChange = onTerminalToggle
@@ -290,7 +292,7 @@ private fun StepWorkspacePresets(
             onClick = onImportPresetJsonClick,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Import Preset Pack (.ncng.json)")
+            Text(stringResource(R.string.onboarding_import_preset))
         }
     }
 }
@@ -374,11 +376,11 @@ private fun StepNetworkPermissions(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Local Network Ready",
+            text = stringResource(R.string.onboarding_network_title),
             style = MaterialTheme.typography.headlineMedium
         )
         Text(
-            text = "Netcat NG runs 100% locally with zero backend servers, zero analytics, and zero location permissions.",
+            text = stringResource(R.string.onboarding_network_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -392,13 +394,13 @@ private fun StepNetworkPermissions(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(10.dp))
-                    Text("Wi-Fi LAN Binding & Local Access", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.onboarding_wifi_card_title), style = MaterialTheme.typography.titleMedium)
                 }
                 Text(
                     text = if (requiresLocalNet) {
-                        "Android 17 requires 'Nearby devices / Local network' access to reach private LAN IP addresses without silent timeouts. Notification permission keeps foreground transfer progress visible."
+                        stringResource(R.string.onboarding_wifi_android17_desc)
                     } else {
-                        "Grant notification permission so active file transfers and nc -l listeners stay alive while your screen is locked."
+                        stringResource(R.string.onboarding_wifi_legacy_desc)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -407,11 +409,16 @@ private fun StepNetworkPermissions(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = extended.online, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Local network sockets ready", style = MaterialTheme.typography.labelLarge, color = extended.online)
+                        Text(stringResource(R.string.onboarding_sockets_ready), style = MaterialTheme.typography.labelLarge, color = extended.online)
                     }
                 }
                 FilledTonalButton(onClick = onRequestPermissions, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (requiresLocalNet && !localNetGranted) "Grant Local Network & Notifications" else "Grant Notification Permission")
+                    Text(
+                        stringResource(
+                            if (requiresLocalNet && !localNetGranted) R.string.onboarding_grant_local_and_notif
+                            else R.string.onboarding_grant_notif
+                        )
+                    )
                 }
             }
         }
@@ -425,10 +432,10 @@ private fun StepNetworkPermissions(
                 Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Open Source & Authorized Use", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.onboarding_oss_title), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Apache-2.0 open source (github.com/MewX/netcat-ng). Use only on devices and local networks you own or have explicit permission to access.",
+                        text = stringResource(R.string.onboarding_oss_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -453,41 +460,41 @@ private fun StepThemePreview(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(10.dp))
-            Text("Cobalt & Midnight Theme", style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.onboarding_theme_title), style = MaterialTheme.typography.headlineMedium)
         }
         Text(
-            text = "Precision Cobalt Blue (#003791) and Midnight Black (#090A0F) built for WCAG AAA clarity.",
+            text = stringResource(R.string.onboarding_theme_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         ThemeOptionRow(
-            title = "Midnight Black (Default)",
-            subtitle = "Day: Ceramic Cobalt Light • Night: Midnight Black #090A0F + #003791",
+            title = stringResource(R.string.theme_midnight_title),
+            subtitle = stringResource(R.string.theme_midnight_desc),
             swatchA = Color(0xFF003791),
             swatchB = Color(0xFF090A0F),
             selected = themeStyle == AppThemeStyle.MIDNIGHT_BLACK,
             onClick = { onSelectTheme(AppThemeStyle.MIDNIGHT_BLACK, darkMode) }
         )
         ThemeOptionRow(
-            title = "Pure OLED Black",
-            subtitle = "True #000000 OLED canvas paired with #003791 Cobalt containers",
+            title = stringResource(R.string.theme_oled_title),
+            subtitle = stringResource(R.string.theme_oled_desc),
             swatchA = Color(0xFF003791),
             swatchB = Color(0xFF000000),
             selected = themeStyle == AppThemeStyle.PURE_OLED,
             onClick = { onSelectTheme(AppThemeStyle.PURE_OLED, DarkModePreference.DARK) }
         )
         ThemeOptionRow(
-            title = "Deep Cobalt Night",
-            subtitle = "Rich #050D21 deep cobalt surfaces with #00439C accents",
+            title = stringResource(R.string.theme_cobalt_title),
+            subtitle = stringResource(R.string.theme_cobalt_desc),
             swatchA = Color(0xFF00439C),
             swatchB = Color(0xFF050D21),
             selected = themeStyle == AppThemeStyle.DEEP_COBALT,
             onClick = { onSelectTheme(AppThemeStyle.DEEP_COBALT, DarkModePreference.DARK) }
         )
         ThemeOptionRow(
-            title = "System Dynamic Color",
-            subtitle = "Match Android 12+ wallpaper palette",
+            title = stringResource(R.string.theme_dynamic_title),
+            subtitle = stringResource(R.string.theme_dynamic_desc),
             swatchA = MaterialTheme.colorScheme.primary,
             swatchB = MaterialTheme.colorScheme.tertiary,
             selected = themeStyle == AppThemeStyle.DYNAMIC_SYSTEM,
@@ -495,10 +502,15 @@ private fun StepThemePreview(
         )
 
         Spacer(Modifier.height(4.dp))
-        Text("Brightness Mode", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.brightness_mode), style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             DarkModePreference.entries.forEach { mode ->
                 val active = darkMode == mode
+                val labelRes = when (mode) {
+                    DarkModePreference.SYSTEM -> R.string.brightness_system
+                    DarkModePreference.DARK -> R.string.brightness_dark
+                    DarkModePreference.LIGHT -> R.string.brightness_light
+                }
                 FilledTonalButton(
                     onClick = { onSelectTheme(themeStyle, mode) },
                     modifier = Modifier.weight(1f),
@@ -511,7 +523,7 @@ private fun StepThemePreview(
                         ButtonDefaults.filledTonalButtonColors()
                     }
                 ) {
-                    Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                    Text(stringResource(labelRes), fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }

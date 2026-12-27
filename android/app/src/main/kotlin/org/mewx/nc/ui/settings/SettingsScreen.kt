@@ -41,8 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.mewx.nc.BuildConfig
+import org.mewx.nc.R
 import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
@@ -64,10 +66,10 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(stringResource(R.string.action_settings)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 }
             )
@@ -81,10 +83,10 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            SectionCard(title = "Workspace Modules") {
+            SectionCard(title = stringResource(R.string.settings_section_modules)) {
                 SwitchRow(
-                    title = "LAN Listener (nc -l)",
-                    subtitle = "Receive raw TCP files or run TCP/UDP log listener",
+                    title = stringResource(R.string.module_listen_title),
+                    subtitle = stringResource(R.string.module_listen_subtitle),
                     checked = settings.enabledModules.listenEnabled,
                     onCheckedChange = {
                         onUpdateModules(settings.enabledModules.copy(listenEnabled = it))
@@ -92,8 +94,8 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow(
-                    title = "Socket Terminal",
-                    subtitle = "Interactive TCP/UDP console with UTF-8 / HEX & Macro Chips",
+                    title = stringResource(R.string.module_terminal_title),
+                    subtitle = stringResource(R.string.module_terminal_subtitle),
                     checked = settings.enabledModules.terminalEnabled,
                     onCheckedChange = {
                         onUpdateModules(settings.enabledModules.copy(terminalEnabled = it))
@@ -101,10 +103,15 @@ fun SettingsScreen(
                 )
             }
 
-            SectionCard(title = "Cobalt & Midnight Theme") {
+            SectionCard(title = stringResource(R.string.settings_section_theme)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     DarkModePreference.entries.forEach { mode ->
                         val active = settings.darkMode == mode
+                        val modeLabelRes = when (mode) {
+                            DarkModePreference.SYSTEM -> R.string.brightness_system
+                            DarkModePreference.DARK -> R.string.brightness_dark
+                            DarkModePreference.LIGHT -> R.string.brightness_light
+                        }
                         FilledTonalButton(
                             onClick = { onSelectDarkMode(mode) },
                             modifier = Modifier.weight(1f),
@@ -117,18 +124,18 @@ fun SettingsScreen(
                                 ButtonDefaults.filledTonalButtonColors()
                             }
                         ) {
-                            Text(mode.name.lowercase().replaceFirstChar { it.uppercase() })
+                            Text(stringResource(modeLabelRes))
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        AppThemeStyle.MIDNIGHT_BLACK to "Midnight Black (#090A0F + #003791)",
-                        AppThemeStyle.PURE_OLED to "Pure OLED (#000000 + #003791)",
-                        AppThemeStyle.DEEP_COBALT to "Deep Cobalt (#050D21 + #00439C)",
-                        AppThemeStyle.DYNAMIC_SYSTEM to "System Dynamic Color (Material You)"
-                    ).forEach { (style, label) ->
+                        AppThemeStyle.MIDNIGHT_BLACK to R.string.theme_midnight_title,
+                        AppThemeStyle.PURE_OLED to R.string.theme_oled_title,
+                        AppThemeStyle.DEEP_COBALT to R.string.theme_cobalt_title,
+                        AppThemeStyle.DYNAMIC_SYSTEM to R.string.theme_dynamic_title
+                    ).forEach { (style, labelRes) ->
                         val selected = settings.themeStyle == style
                         OutlinedButton(
                             onClick = { onSelectThemeStyle(style) },
@@ -142,16 +149,16 @@ fun SettingsScreen(
                                 ButtonDefaults.outlinedButtonColors()
                             }
                         ) {
-                            Text(label)
+                            Text(stringResource(labelRes))
                         }
                     }
                 }
             }
 
-            SectionCard(title = "Default Raw TCP Stream Options") {
+            SectionCard(title = stringResource(R.string.settings_section_stream_defaults)) {
                 SwitchRow(
-                    title = "Force Wi-Fi / Ethernet LAN Binding",
-                    subtitle = "Route private RFC1918 traffic over Wi-Fi even if cellular data is active",
+                    title = stringResource(R.string.settings_wifi_bind_title),
+                    subtitle = stringResource(R.string.settings_wifi_bind_subtitle),
                     checked = settings.defaultBindToWifiLan,
                     onCheckedChange = {
                         onUpdateStreamDefaults(
@@ -164,8 +171,8 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow(
-                    title = "TCP Half-Close on EOF (shutdownOutput)",
-                    subtitle = "Signal EOF immediately after final byte while keeping peer reply open",
+                    title = stringResource(R.string.settings_half_close_title),
+                    subtitle = stringResource(R.string.settings_half_close_subtitle),
                     checked = settings.defaultHalfCloseOnEof,
                     onCheckedChange = {
                         onUpdateStreamDefaults(
@@ -178,14 +185,17 @@ fun SettingsScreen(
                 )
             }
 
-            SectionCard(title = "About & Open Source") {
-                val edition = if (BuildConfig.IS_FOSS_FLAVOR) "FOSS Edition (GitHub)" else "Play Edition"
+            SectionCard(title = stringResource(R.string.settings_section_about)) {
+                val edition = stringResource(
+                    if (BuildConfig.IS_FOSS_FLAVOR) R.string.settings_edition_foss
+                    else R.string.settings_edition_play
+                )
                 Text(
-                    text = "Netcat NG v${BuildConfig.VERSION_NAME} • $edition",
+                    text = "${stringResource(R.string.app_short_name)} v${BuildConfig.VERSION_NAME} • $edition",
                     style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    text = "100% local, serverless, Apache-2.0 open-source network utility. Use only on devices and networks you own or have explicit authorization to access.",
+                    text = stringResource(R.string.settings_about_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -215,7 +225,7 @@ fun SettingsScreen(
                     }
                 }
                 TextButton(onClick = { showLicensesDialog = true }) {
-                    Text("Open Source Licenses (Apache-2.0)")
+                    Text(stringResource(R.string.settings_open_source_licenses))
                 }
             }
         }
@@ -224,19 +234,12 @@ fun SettingsScreen(
     if (showLicensesDialog) {
         AlertDialog(
             onDismissRequest = { showLicensesDialog = false },
-            title = { Text("Open Source Licenses") },
+            title = { Text(stringResource(R.string.settings_licenses_title)) },
             text = {
-                Text(
-                    text = "Netcat NG is licensed under the Apache License, Version 2.0.\n\n" +
-                        "Core dependencies:\n" +
-                        "• AndroidX Jetpack Compose & Material 3 Expressive (Apache-2.0)\n" +
-                        "• Kotlin Coroutines & Serialization (Apache-2.0)\n" +
-                        "• AndroidX Room & DataStore (Apache-2.0)\n" +
-                        "• ZXing Core (Apache-2.0)"
-                )
+                Text(text = stringResource(R.string.settings_licenses_body))
             },
             confirmButton = {
-                TextButton(onClick = { showLicensesDialog = false }) { Text("Close") }
+                TextButton(onClick = { showLicensesDialog = false }) { Text(stringResource(R.string.action_close)) }
             }
         )
     }

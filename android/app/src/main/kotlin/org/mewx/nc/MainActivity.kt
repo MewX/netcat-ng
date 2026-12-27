@@ -101,8 +101,26 @@ private fun NetcatRootApp(
                 }.getOrNull()
                 if (!raw.isNullOrBlank()) {
                     container.repository.importPresetPackJson(raw, applyEnabledModules = true).fold(
-                        onSuccess = { Toast.makeText(context, "Imported '${it.packName}'", Toast.LENGTH_SHORT).show() },
-                        onFailure = { Toast.makeText(context, "Import failed: ${it.message}", Toast.LENGTH_LONG).show() }
+                        onSuccess = {
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.toast_preset_imported,
+                                    it.packName,
+                                    it.endpointsCount,
+                                    it.sourcesCount,
+                                    it.flowsCount
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onFailure = {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_preset_invalid, it.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     )
                 }
             }
@@ -200,7 +218,7 @@ private fun NetcatRootApp(
                 onSaveToSources = {
                     scope.launch {
                         val added = container.repository.addSafFileSource(activeShareUri)
-                        Toast.makeText(context, "Saved '${added.name}' to Sources", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.toast_saved_to_sources, added.name), Toast.LENGTH_SHORT).show()
                         onClearIncomingShare()
                     }
                 },

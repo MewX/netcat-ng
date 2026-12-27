@@ -26,6 +26,10 @@ android {
         }
     }
 
+    androidResources {
+        localeFilters += listOf("en", "ja", "zh-rCN", "zh-rTW", "es", "pt-rBR", "ru", "de", "fr")
+    }
+
     flavorDimensions += "distribution"
     productFlavors {
         create("play") {
