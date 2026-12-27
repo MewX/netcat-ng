@@ -4,11 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,12 +35,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -57,6 +62,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -73,6 +79,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -107,6 +114,7 @@ import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
 import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
+import org.mewx.nc.data.BinarySourceLifecycleState
 import org.mewx.nc.data.NetcatRepository
 import org.mewx.nc.data.RemoteSourceVersionManager
 import org.mewx.nc.data.UpdateCheckOutcome
@@ -154,7 +162,10 @@ fun StreamScreen(
     val flows by container.repository.flows.collectAsState(initial = emptyList())
     val lanStatus by container.networkBinder.status.collectAsState()
     val activeTransfer by container.transferCoordinator.state.collectAsState()
+    val activeDownloads by container.transferCoordinator.activeDownloads.collectAsState()
+    val isCheckingUpdates by container.transferCoordinator.isCheckingUpdates.collectAsState()
 
+    val sourcesById = remember(sources) { sources.associateBy { it.id } }
     val activeEndpoint = remember(endpoints, settings.selectedEndpointId) {
         endpoints.firstOrNull { it.id == settings.selectedEndpointId } ?: endpoints.firstOrNull()
     }
@@ -171,11 +182,31 @@ fun StreamScreen(
     var showGithubPickerSheet by remember { mutableStateOf(false) }
     var githubPickerTargetSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
     var showHttpsDialog by remember { mutableStateOf(false) }
-    var showCreateFlowDialog by remember { mutableStateOf(false) }
+    var showFlowEditorSheet by remember { mutableStateOf(false) }
+    var editingFlow by remember { mutableStateOf<FlowWithSteps?>(null) }
+    var flowInitialSourceIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var showNcOptionsDialog by remember { mutableStateOf(false) }
     var versionDialogSourceId by remember { mutableStateOf<String?>(null) }
     var versionBusy by remember { mutableStateOf(false) }
     var backupPendingSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
+
+    // Batch management mode for Files & ELF Library (Back exits selection mode first)
+    var selectionMode by remember { mutableStateOf(false) }
+    val selectedSourceIds = remember { mutableStateListOf<String>() }
+    var pendingDeleteSourceIds by remember { mutableStateOf<List<String>?>(null) }
+
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedSourceIds.clear()
+    }
+
+    LaunchedEffect(sources) {
+        val validIds = sources.map { it.id }.toSet()
+        selectedSourceIds.removeAll { it !in validIds }
+        if (sources.isEmpty() && selectionMode) {
+            selectionMode = false
+        }
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -298,6 +329,17 @@ fun StreamScreen(
         }
     }
 
+    val isTargetConnected = probeStatus is TargetProbeStatus.Connected
+    val canStartDirectSend = activeEndpoint != null &&
+        !activeTransfer.isActive &&
+        (isTargetConnected || waitForPortOverrideSec > 0)
+    val hasDownloadedGithubSources = remember(sources) {
+        sources.any {
+            it.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
+                RemoteSourceVersionManager.hasUsableLocalCopy(it)
+        }
+    }
+
     Scaffold(
         topBar = {
             NetcatBrandTopBar(
@@ -324,14 +366,70 @@ fun StreamScreen(
                 }
             )
         },
+        bottomBar = {
+            if (selectionMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            enabled = selectedSourceIds.isNotEmpty(),
+                            onClick = {
+                                val orderedIds = sources
+                                    .filter { it.id in selectedSourceIds }
+                                    .map { it.id }
+                                editingFlow = null
+                                flowInitialSourceIds = orderedIds
+                                selectionMode = false
+                                selectedSourceIds.clear()
+                                showFlowEditorSheet = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.batch_action_create_flow), maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            enabled = selectedSourceIds.isNotEmpty(),
+                            onClick = { pendingDeleteSourceIds = selectedSourceIds.toList() },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.batch_action_delete, selectedSourceIds.size),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showAddMenuSheet = true },
-                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.send_add_fab)) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+            if (!selectionMode) {
+                ExtendedFloatingActionButton(
+                    onClick = { showAddMenuSheet = true },
+                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                    text = { Text(stringResource(R.string.send_add_fab)) },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
     ) { innerPadding ->
         LazyColumn(
@@ -456,7 +554,11 @@ fun StreamScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.stream_quick_flows), style = MaterialTheme.typography.titleMedium)
                         }
-                        TextButton(onClick = { showCreateFlowDialog = true }) {
+                        TextButton(onClick = {
+                            editingFlow = null
+                            flowInitialSourceIds = emptyList()
+                            showFlowEditorSheet = true
+                        }) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.stream_new_flow))
@@ -466,7 +568,12 @@ fun StreamScreen(
                 items(flows, key = { "flow-${it.flow.id}" }) { fws ->
                     FlowCard(
                         flowWithSteps = fws,
-                        enabled = !activeTransfer.isActive,
+                        sourcesById = sourcesById,
+                        activeDownloads = activeDownloads,
+                        hasActiveEndpoint = activeEndpoint != null,
+                        isTargetConnected = isTargetConnected,
+                        autoWaitEnabled = waitForPortOverrideSec > 0,
+                        isTransferActive = activeTransfer.isActive,
                         onRun = {
                             container.transferCoordinator.runFlow(
                                 flowWithSteps = fws,
@@ -474,6 +581,23 @@ fun StreamScreen(
                                 sources = sources,
                                 fallbackEndpoint = activeEndpoint
                             )
+                        },
+                        onDownloadMissing = { missingSources ->
+                            container.transferCoordinator.downloadSources(missingSources) { ok, fail, firstErr ->
+                                scope.launch {
+                                    val msg = if (fail == 0) {
+                                        context.getString(R.string.toast_batch_download_done, ok)
+                                    } else {
+                                        context.getString(R.string.toast_refresh_failed, firstErr ?: "$fail failed")
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        onEdit = {
+                            editingFlow = fws
+                            flowInitialSourceIds = emptyList()
+                            showFlowEditorSheet = true
                         },
                         onDelete = {
                             scope.launch { container.repository.deleteFlow(fws.flow.id) }
@@ -489,12 +613,100 @@ fun StreamScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.send_files_title), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = stringResource(R.string.stream_sources_saved_count, sources.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (selectionMode) {
+                        Text(
+                            text = stringResource(R.string.batch_selected_count, selectedSourceIds.size),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val allSelected = sources.isNotEmpty() && selectedSourceIds.size == sources.size
+                            TextButton(onClick = {
+                                if (allSelected) {
+                                    selectedSourceIds.clear()
+                                } else {
+                                    selectedSourceIds.clear()
+                                    selectedSourceIds.addAll(sources.map { it.id })
+                                }
+                            }) {
+                                Text(
+                                    stringResource(
+                                        if (allSelected) R.string.action_clear_selection else R.string.action_select_all
+                                    )
+                                )
+                            }
+                            TextButton(onClick = {
+                                selectionMode = false
+                                selectedSourceIds.clear()
+                            }) {
+                                Text(stringResource(R.string.action_done))
+                            }
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(stringResource(R.string.send_files_title), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = stringResource(R.string.stream_sources_saved_count, sources.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (hasDownloadedGithubSources) {
+                                if (isCheckingUpdates) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp)
+                                            .size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    TooltipIconButton(
+                                        tooltip = stringResource(R.string.action_check_all_updates),
+                                        icon = Icons.Rounded.SystemUpdateAlt,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        onClick = {
+                                            container.transferCoordinator.checkUpdatesBatch(sources) { summary ->
+                                                scope.launch {
+                                                    val msg = when {
+                                                        summary.updatesFound > 0 -> context.getString(
+                                                            R.string.toast_batch_updates_found,
+                                                            summary.updatesFound,
+                                                            summary.checked
+                                                        )
+                                                        summary.alertsFound > 0 -> context.getString(
+                                                            R.string.toast_batch_alerts_found,
+                                                            summary.alertsFound
+                                                        )
+                                                        summary.failed > 0 && summary.checked == summary.failed -> context.getString(
+                                                            R.string.toast_refresh_failed,
+                                                            "${summary.failed} failed"
+                                                        )
+                                                        else -> context.getString(
+                                                            R.string.toast_batch_up_to_date,
+                                                            summary.checked
+                                                        )
+                                                    }
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            if (sources.isNotEmpty()) {
+                                TextButton(onClick = {
+                                    selectionMode = true
+                                    selectedSourceIds.clear()
+                                }) {
+                                    Text(stringResource(R.string.action_manage))
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -533,9 +745,41 @@ fun StreamScreen(
                 }
             } else {
                 items(sources, key = { "src-${it.id}" }) { source ->
+                    val downloadProgress = activeDownloads[source.id]
+                    val isSelected = source.id in selectedSourceIds
                     BinarySourceCard(
                         source = source,
-                        canSend = activeEndpoint != null && !activeTransfer.isActive,
+                        downloadProgress = downloadProgress,
+                        canSend = canStartDirectSend,
+                        selectionMode = selectionMode,
+                        selected = isSelected,
+                        onToggleSelect = {
+                            if (isSelected) selectedSourceIds.remove(source.id) else selectedSourceIds.add(source.id)
+                        },
+                        onEnterSelectionMode = {
+                            if (!selectionMode) {
+                                selectionMode = true
+                                selectedSourceIds.clear()
+                                selectedSourceIds.add(source.id)
+                            }
+                        },
+                        onDownload = {
+                            container.transferCoordinator.downloadSource(source) { res ->
+                                scope.launch {
+                                    val msg = res.fold(
+                                        onSuccess = {
+                                            context.getString(
+                                                R.string.toast_downloaded_ready,
+                                                it.name,
+                                                it.activeVersionTag ?: HexCodec.formatBytesReadable(it.sizeBytes)
+                                            )
+                                        },
+                                        onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
+                                    )
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
                         onSend = {
                             val ep = activeEndpoint
                             if (ep == null) {
@@ -568,16 +812,25 @@ fun StreamScreen(
                             Toast.makeText(context, context.getString(R.string.toast_sha_copied), Toast.LENGTH_SHORT).show()
                         },
                         onDelete = {
-                            scope.launch { container.repository.deleteBinarySource(source.id) }
+                            val affected = NetcatRepository.findFlowsReferencingSources(flows, setOf(source.id))
+                            if (affected.isNotEmpty()) {
+                                pendingDeleteSourceIds = listOf(source.id)
+                            } else {
+                                scope.launch { container.repository.deleteBinarySource(source.id) }
+                            }
                         }
                     )
                 }
 
                 // Progressive Flow creation hint appears naturally once user has >= 2 files
-                if (flows.isEmpty() && sources.size >= 2) {
+                if (flows.isEmpty() && sources.size >= 2 && !selectionMode) {
                     item(key = "progressive-flow-chip") {
                         AssistChip(
-                            onClick = { showCreateFlowDialog = true },
+                            onClick = {
+                                editingFlow = null
+                                flowInitialSourceIds = emptyList()
+                                showFlowEditorSheet = true
+                            },
                             leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
                             label = { Text(stringResource(R.string.send_chain_flow_chip)) }
                         )
@@ -662,7 +915,9 @@ fun StreamScreen(
 
     // Built-in Community Preset Packs cherry-picker (ONLY reachable in `foss` flavor)
     if (showCommunityPresetSheet && FlavorPresetCatalog.isCommunityEdition) {
+        val existingIds = remember(sources) { sources.map { it.id }.toSet() }
         CommunityPresetPickerSheet(
+            existingSourceIds = existingIds,
             onLoadFullPack = { rawJson, _ ->
                 showCommunityPresetSheet = false
                 scope.launch {
@@ -687,12 +942,20 @@ fun StreamScreen(
             onAddSelectedSources = { pack, pickedSources ->
                 showCommunityPresetSheet = false
                 scope.launch {
+                    val combinedSourceIds = existingIds + pickedSources.mapNotNull { it.id.takeIf(String::isNotBlank) }
+                    val compatibleFlows = pack.flows.filter { fl ->
+                        val requiredIds = fl.steps
+                            .filter { it.type.equals("SEND_SOURCE", ignoreCase = true) }
+                            .mapNotNull { it.sourceId?.takeIf(String::isNotBlank) }
+                        requiredIds.isNotEmpty() && requiredIds.all { it in combinedSourceIds }
+                    }
                     val partialPack = PresetPackV1(
                         schemaVersion = pack.schemaVersion,
                         packName = pack.packName,
                         description = pack.description,
                         endpoints = if (endpoints.isEmpty()) pack.endpoints.take(1) else emptyList(),
-                        remoteSources = pickedSources
+                        remoteSources = pickedSources,
+                        flows = compatibleFlows
                     )
                     val mapped = PresetPackCodec.toEntities(partialPack)
                     mapped.endpoints.forEach { ep ->
@@ -701,6 +964,9 @@ fun StreamScreen(
                     }
                     mapped.remoteSources.forEach { src ->
                         container.repository.saveBinarySource(src)
+                    }
+                    mapped.flowsWithSteps.forEach { (fl, steps) ->
+                        container.repository.saveFlow(fl, steps)
                     }
                     Toast.makeText(
                         context,
@@ -1104,15 +1370,73 @@ fun StreamScreen(
         )
     }
 
-    if (showCreateFlowDialog) {
-        CreateFlowDialog(
-            endpoints = endpoints,
+    if (showFlowEditorSheet) {
+        FlowEditorSheet(
+            existing = editingFlow,
             sources = sources,
-            defaultEndpointId = activeEndpoint?.id,
-            onDismiss = { showCreateFlowDialog = false },
+            initialSourceIds = flowInitialSourceIds,
+            activeEndpointLabel = activeEndpoint?.let { formatEndpointTitle(it.name, it.host, it.port) },
+            onDismiss = {
+                showFlowEditorSheet = false
+                editingFlow = null
+                flowInitialSourceIds = emptyList()
+            },
             onSave = { flow, steps ->
                 scope.launch { container.repository.saveFlow(flow, steps) }
-                showCreateFlowDialog = false
+                showFlowEditorSheet = false
+                editingFlow = null
+                flowInitialSourceIds = emptyList()
+            }
+        )
+    }
+
+    val toDeleteIds = pendingDeleteSourceIds
+    if (toDeleteIds != null) {
+        val deleteSet = toDeleteIds.toSet()
+        val affectedFlows = remember(flows, toDeleteIds) {
+            NetcatRepository.findFlowsReferencingSources(flows, deleteSet)
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteSourceIds = null },
+            title = { Text(stringResource(R.string.batch_delete_confirm_title, toDeleteIds.size)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.batch_delete_confirm_body, toDeleteIds.size),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (affectedFlows.isNotEmpty()) {
+                        Text(
+                            text = stringResource(
+                                R.string.batch_delete_flows_affected,
+                                affectedFlows.joinToString(", ") { it.flow.name }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch { container.repository.deleteBinarySources(toDeleteIds) }
+                        pendingDeleteSourceIds = null
+                        selectionMode = false
+                        selectedSourceIds.clear()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteSourceIds = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             }
         )
     }
@@ -1513,63 +1837,235 @@ private fun ActiveTransferHeroCard(
 @Composable
 private fun FlowCard(
     flowWithSteps: FlowWithSteps,
-    enabled: Boolean,
+    sourcesById: Map<String, BinarySourceEntity>,
+    activeDownloads: Map<String, SourceDownloadProgress>,
+    hasActiveEndpoint: Boolean,
+    isTargetConnected: Boolean,
+    autoWaitEnabled: Boolean,
+    isTransferActive: Boolean,
     onRun: () -> Unit,
+    onDownloadMissing: (List<BinarySourceEntity>) -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val summary = flowWithSteps.orderedSteps.joinToString(" → ") { st ->
+    val connectLabel = stringResource(R.string.flow_step_connect)
+    val missingStepLabel = stringResource(R.string.flow_missing_step)
+    val orderedSteps = flowWithSteps.orderedSteps
+
+    val summary = orderedSteps.joinToString(" → ") { st ->
         when (st.stepTypeEnum()) {
-            FlowStepType.WAIT_FOR_PORT -> "Wait(${st.timeoutSec}s)"
-            FlowStepType.SEND_SOURCE -> "Send"
-            FlowStepType.DELAY_MS -> "Delay(${st.durationMs}ms)"
+            FlowStepType.WAIT_FOR_PORT -> connectLabel
+            FlowStepType.SEND_SOURCE -> st.sourceId?.let { sourcesById[it]?.name } ?: missingStepLabel
+            FlowStepType.DELAY_MS -> NetcatRepository.formatFlowDuration(st.durationMs)
             FlowStepType.SEND_PACKET -> "Pkt(${st.packetProtocol})"
         }
     }
+
+    val sendSourceSteps = orderedSteps.filter { it.stepTypeEnum() == FlowStepType.SEND_SOURCE }
+    val missingCount = sendSourceSteps.count { it.sourceId == null || it.sourceId !in sourcesById }
+    val referencedSources = sendSourceSteps.mapNotNull { it.sourceId?.let { id -> sourcesById[id] } }.distinctBy { it.id }
+    val undownloadedSources = referencedSources.filter {
+        it.kindEnum() != BinarySourceKind.LOCAL_SAF && !RemoteSourceVersionManager.hasUsableLocalCopy(it)
+    }
+    val isFlowDownloading = undownloadedSources.any { it.id in activeDownloads }
+    val hasConnectStep = orderedSteps.any { it.stepTypeEnum() == FlowStepType.WAIT_FOR_PORT }
+    val needsLiveConnection = !hasConnectStep && !isTargetConnected && !autoWaitEnabled
+    val canRun = !isTransferActive &&
+        hasActiveEndpoint &&
+        orderedSteps.isNotEmpty() &&
+        missingCount == 0 &&
+        undownloadedSources.isEmpty() &&
+        !needsLiveConnection
+
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(flowWithSteps.flow.name, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = summary.ifBlank { "—" },
-                    style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            TooltipIconButton(
-                tooltip = stringResource(R.string.action_delete),
-                icon = Icons.Rounded.DeleteOutline,
-                onClick = onDelete
-            )
-            Button(
-                enabled = enabled && flowWithSteps.steps.isNotEmpty(),
-                onClick = onRun,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.action_run))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = flowWithSteps.flow.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = summary.ifBlank { "—" },
+                        style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TooltipIconButton(
+                    tooltip = stringResource(R.string.flow_edit_title),
+                    icon = Icons.Rounded.Edit,
+                    onClick = onEdit
+                )
+                TooltipIconButton(
+                    tooltip = stringResource(R.string.action_delete),
+                    icon = Icons.Rounded.DeleteOutline,
+                    onClick = onDelete
+                )
+                when {
+                    missingCount == 0 && isFlowDownloading -> {
+                        FilledTonalButton(
+                            enabled = false,
+                            onClick = {},
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    missingCount == 0 && undownloadedSources.isNotEmpty() -> {
+                        FilledTonalButton(
+                            onClick = { onDownloadMissing(undownloadedSources) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.action_download), maxLines = 1, softWrap = false)
+                        }
+                    }
+                    else -> {
+                        Button(
+                            enabled = canRun,
+                            onClick = onRun,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(stringResource(R.string.action_run), maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            when {
+                missingCount > 0 -> {
+                    CardBottomActionRow(
+                        icon = Icons.Rounded.WarningAmber,
+                        label = stringResource(R.string.flow_missing_sources_hint),
+                        trailingLabel = stringResource(R.string.flow_edit_action),
+                        accentColor = MaterialTheme.colorScheme.error,
+                        onClick = onEdit
+                    )
+                }
+                undownloadedSources.isNotEmpty() -> {
+                    CardBottomActionRow(
+                        icon = Icons.Rounded.Download,
+                        label = stringResource(R.string.flow_needs_download_count, undownloadedSources.size),
+                        trailingLabel = if (isFlowDownloading) {
+                            stringResource(R.string.action_downloading)
+                        } else {
+                            stringResource(R.string.action_download)
+                        },
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        onClick = if (isFlowDownloading) null else ({ onDownloadMissing(undownloadedSources) })
+                    )
+                }
+                !hasActiveEndpoint -> {
+                    CardBottomActionRow(
+                        icon = Icons.Rounded.WarningAmber,
+                        label = stringResource(R.string.toast_select_endpoint_first),
+                        trailingLabel = null,
+                        accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = null
+                    )
+                }
+                needsLiveConnection -> {
+                    CardBottomActionRow(
+                        icon = Icons.Rounded.Schedule,
+                        label = stringResource(R.string.flow_waiting_connection_hint),
+                        trailingLabel = stringResource(R.string.flow_edit_action),
+                        accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onEdit
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
+private fun CardBottomActionRow(
+    icon: ImageVector,
+    label: String,
+    trailingLabel: String?,
+    accentColor: androidx.compose.ui.graphics.Color,
+    onClick: (() -> Unit)?
+) {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = accentColor
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = accentColor,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!trailingLabel.isNullOrBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = trailingLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (onClick != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = accentColor
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun BinarySourceCard(
     source: BinarySourceEntity,
+    downloadProgress: SourceDownloadProgress?,
     canSend: Boolean,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onToggleSelect: () -> Unit,
+    onEnterSelectionMode: () -> Unit,
+    onDownload: () -> Unit,
     onSend: () -> Unit,
     onOpenVersionDialog: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -1577,6 +2073,7 @@ private fun BinarySourceCard(
     onDelete: () -> Unit
 ) {
     val kind = source.kindEnum()
+    val extended = LocalNetcatExtendedColors.current
     val icon = when (kind) {
         BinarySourceKind.LOCAL_SAF -> Icons.Rounded.Description
         BinarySourceKind.GITHUB_RELEASE -> Icons.Rounded.Code
@@ -1584,26 +2081,69 @@ private fun BinarySourceCard(
     }
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val hasLocalFile = remember(source.cachedBlobPath, source.updatedAtMs) {
+        RemoteSourceVersionManager.hasUsableLocalCopy(source)
+    }
+    val lifecycleState = remember(source, downloadProgress != null, hasLocalFile) {
+        RemoteSourceVersionManager.computeLifecycleState(
+            source = source,
+            isDownloading = downloadProgress != null,
+            hasLocalCopy = hasLocalFile
+        )
+    }
+
+    val cardContainer = if (selectionMode && selected) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val cardBorder = when {
+        selectionMode && selected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        !selectionMode && lifecycleState == BinarySourceLifecycleState.READY_UPDATE_AVAILABLE ->
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+        else -> null
+    }
+
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth()
+        colors = CardDefaults.cardColors(containerColor = cardContainer),
+        border = cardBorder,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .combinedClickable(
+                onClick = {
+                    if (selectionMode) onToggleSelect()
+                },
+                onLongClick = onEnterSelectionMode
+            )
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onToggleSelect() }
+                    )
+                    Spacer(Modifier.width(4.dp))
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                    Spacer(Modifier.width(12.dp))
                 }
-                Spacer(Modifier.width(12.dp))
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = source.name,
@@ -1611,195 +2151,195 @@ private fun BinarySourceCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val metaText = buildString {
-                        when (kind) {
-                            BinarySourceKind.LOCAL_SAF -> append("Local")
-                            BinarySourceKind.GITHUB_RELEASE -> {
-                                append(source.activeVersionTag ?: stringResource(R.string.version_badge_unpinned))
+                    val metaText = when (lifecycleState) {
+                        BinarySourceLifecycleState.DOWNLOADING -> {
+                            val pct = downloadProgress?.fraction?.takeIf { it >= 0f }?.let { "${(it * 100).toInt()}%" }
+                            val readTxt = downloadProgress?.bytesRead?.takeIf { it > 0L }?.let { HexCodec.formatBytesReadable(it) }
+                            when {
+                                pct != null && readTxt != null -> stringResource(R.string.status_downloading_pct, pct, readTxt)
+                                readTxt != null -> "${stringResource(R.string.action_downloading)} ($readTxt)"
+                                else -> stringResource(R.string.action_downloading)
                             }
-                            BinarySourceKind.HTTPS_URL -> append("HTTPS")
                         }
-                        if (source.sizeBytes > 0) append(" • ${HexCodec.formatBytesReadable(source.sizeBytes)}")
+                        BinarySourceLifecycleState.NOT_DOWNLOADED,
+                        BinarySourceLifecycleState.BLOCKED_NEEDS_REVIEW -> {
+                            val latest = source.latestAvailableTag?.takeIf { it.isNotBlank() }
+                            if (latest != null) {
+                                "${stringResource(R.string.version_badge_unpinned)} • $latest"
+                            } else {
+                                stringResource(R.string.version_badge_unpinned)
+                            }
+                        }
+                        else -> buildString {
+                            when (kind) {
+                                BinarySourceKind.LOCAL_SAF -> append("Local")
+                                BinarySourceKind.GITHUB_RELEASE -> {
+                                    append(source.activeVersionTag ?: stringResource(R.string.status_ready))
+                                }
+                                BinarySourceKind.HTTPS_URL -> append("HTTPS")
+                            }
+                            if (source.sizeBytes > 0) append(" • ${HexCodec.formatBytesReadable(source.sizeBytes)}")
+                        }
                     }
                     Text(
                         text = metaText,
                         style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (lifecycleState == BinarySourceLifecycleState.DOWNLOADING) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Box {
-                    TooltipIconButton(
-                        tooltip = stringResource(R.string.action_more_options),
-                        icon = Icons.Rounded.MoreVert,
-                        onClick = { menuExpanded = true }
-                    )
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        if (kind == BinarySourceKind.GITHUB_RELEASE) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.version_check_updates)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onCheckUpdate()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.version_dialog_title)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenVersionDialog()
-                                }
-                            )
-                        }
-                        source.sha256Hex?.let { sha ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_copy_sha)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onCopySha(sha)
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_delete)) },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
-                            }
+
+                if (!selectionMode) {
+                    Box {
+                        TooltipIconButton(
+                            tooltip = stringResource(R.string.action_more_options),
+                            icon = Icons.Rounded.MoreVert,
+                            onClick = { menuExpanded = true }
                         )
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            if (kind == BinarySourceKind.GITHUB_RELEASE) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.version_check_updates)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onCheckUpdate()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.version_dialog_title)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenVersionDialog()
+                                    }
+                                )
+                            }
+                            source.sha256Hex?.let { sha ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_copy_sha)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onCopySha(sha)
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_delete)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDelete()
+                                }
+                            )
+                        }
                     }
-                }
-                Button(
-                    enabled = canSend,
-                    onClick = onSend,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.action_send), maxLines = 1, softWrap = false)
+
+                    when (lifecycleState) {
+                        BinarySourceLifecycleState.NOT_DOWNLOADED -> {
+                            FilledTonalButton(
+                                onClick = onDownload,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.action_download), maxLines = 1, softWrap = false)
+                            }
+                        }
+                        BinarySourceLifecycleState.DOWNLOADING -> {
+                            FilledTonalButton(
+                                enabled = false,
+                                onClick = {},
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                        BinarySourceLifecycleState.BLOCKED_NEEDS_REVIEW -> {
+                            FilledTonalButton(
+                                onClick = onOpenVersionDialog,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            ) {
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.action_review), maxLines = 1, softWrap = false)
+                            }
+                        }
+                        BinarySourceLifecycleState.READY,
+                        BinarySourceLifecycleState.READY_UPDATE_AVAILABLE,
+                        BinarySourceLifecycleState.READY_WITH_ALERT -> {
+                            Button(
+                                enabled = canSend,
+                                onClick = onSend,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.action_send), maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
                 }
             }
 
-            // Non-destructive upstream status badges (transfer, same-tag mutation, DMCA/451, 404/removed, or update)
-            val extended = LocalNetcatExtendedColors.current
-            val latest = source.latestAvailableTag
-            val currentTag = source.activeVersionTag
-            val redirected = source.redirectedRepo
-            val hasLocalFile = remember(source.cachedBlobPath) {
-                RemoteSourceVersionManager.hasUsableLocalCopy(source)
-            }
-            if (kind == BinarySourceKind.GITHUB_RELEASE) {
+            // Borderless flat card-bottom status & update footer (NO button border)
+            if (!selectionMode && kind == BinarySourceKind.GITHUB_RELEASE) {
+                val latest = source.latestAvailableTag
+                val currentTag = source.activeVersionTag
+                val redirected = source.redirectedRepo
                 when {
                     source.isRepoTransferred && !redirected.isNullOrBlank() -> {
-                        AssistChip(
-                            onClick = onOpenVersionDialog,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.SwapHoriz,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.version_badge_transferred, redirected),
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                        CardBottomActionRow(
+                            icon = Icons.Rounded.SwapHoriz,
+                            label = stringResource(R.string.version_badge_transferred, redirected),
+                            trailingLabel = stringResource(R.string.action_review),
+                            accentColor = MaterialTheme.colorScheme.error,
+                            onClick = onOpenVersionDialog
                         )
                     }
                     source.isSameTagBinaryChanged && currentTag != null -> {
-                        AssistChip(
-                            onClick = onOpenVersionDialog,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.version_badge_changed, currentTag),
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                        CardBottomActionRow(
+                            icon = Icons.Rounded.WarningAmber,
+                            label = stringResource(R.string.version_badge_changed, currentTag),
+                            trailingLabel = stringResource(R.string.action_review),
+                            accentColor = MaterialTheme.colorScheme.error,
+                            onClick = onOpenVersionDialog
                         )
                     }
                     source.isUpstreamUnavailable -> {
                         val isDmca = source.isUpstreamDmcaBlocked
                         val accent = if (hasLocalFile) extended.warning else MaterialTheme.colorScheme.error
-                        val chipBg = if (hasLocalFile) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                        }
                         val labelRes = when {
                             isDmca && hasLocalFile -> R.string.version_badge_dmca_local
                             isDmca -> R.string.version_badge_dmca_nocache
                             hasLocalFile -> R.string.version_badge_removed
                             else -> R.string.version_badge_removed_nocache
                         }
-                        AssistChip(
-                            onClick = onOpenVersionDialog,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = accent
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    color = accent,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(containerColor = chipBg),
-                            border = BorderStroke(1.dp, accent)
+                        CardBottomActionRow(
+                            icon = Icons.Rounded.WarningAmber,
+                            label = stringResource(labelRes),
+                            trailingLabel = stringResource(R.string.action_review),
+                            accentColor = accent,
+                            onClick = onOpenVersionDialog
                         )
                     }
-                    source.hasPendingUpdate && latest != null -> {
-                        AssistChip(
-                            onClick = onOpenVersionDialog,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.SystemUpdateAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.version_badge_update, latest),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    lifecycleState == BinarySourceLifecycleState.READY_UPDATE_AVAILABLE && latest != null -> {
+                        CardBottomActionRow(
+                            icon = Icons.Rounded.SystemUpdateAlt,
+                            label = stringResource(R.string.version_footer_update_to, latest),
+                            trailingLabel = stringResource(R.string.action_update_short),
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            onClick = onOpenVersionDialog
                         )
                     }
                 }
@@ -1858,84 +2398,6 @@ private fun AddHttpsSourceDialog(
                     onFailure = { errorMsg = it.message ?: "Invalid URL" }
                 )
             }) { Text(stringResource(R.string.action_add)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
-    )
-}
-
-@Composable
-private fun CreateFlowDialog(
-    endpoints: List<EndpointEntity>,
-    sources: List<BinarySourceEntity>,
-    defaultEndpointId: String?,
-    onDismiss: () -> Unit,
-    onSave: (FlowEntity, List<FlowStepEntity>) -> Unit
-) {
-    var flowName by remember { mutableStateOf("Boot Stream Sequence") }
-    var waitBeforeSend by remember { mutableStateOf(true) }
-    var delayMsText by remember { mutableStateOf("2000") }
-    val pickedSourceIds = remember { mutableStateListOf<String>() }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.stream_dialog_create_flow)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = flowName, onValueChange = { flowName = it }, label = { Text(stringResource(R.string.stream_flow_name)) }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.stream_flow_wait_first), style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = waitBeforeSend, onCheckedChange = { waitBeforeSend = it })
-                }
-                OutlinedTextField(
-                    value = delayMsText,
-                    onValueChange = { delayMsText = it.filter(Char::isDigit).take(6) },
-                    label = { Text(stringResource(R.string.stream_flow_delay_ms)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                Text(stringResource(R.string.stream_flow_pick_sources), style = MaterialTheme.typography.labelMedium)
-                if (sources.isEmpty()) {
-                    Text(stringResource(R.string.stream_flow_need_source), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                } else {
-                    sources.forEach { src ->
-                        val count = pickedSourceIds.count { it == src.id }
-                        OutlinedButton(
-                            onClick = { pickedSourceIds.add(src.id) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (count > 0) "${src.name} (×$count)" else "+ ${src.name}")
-                        }
-                    }
-                    if (pickedSourceIds.isNotEmpty()) {
-                        TextButton(onClick = { pickedSourceIds.clear() }) {
-                            Text(stringResource(R.string.stream_flow_clear_selected, pickedSourceIds.size))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = flowName.isNotBlank() && pickedSourceIds.isNotEmpty(),
-                onClick = {
-                    val flowId = "flow-${UUID.randomUUID()}"
-                    val delayMs = delayMsText.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                    val epId = defaultEndpointId ?: endpoints.firstOrNull()?.id
-                    val steps = buildList {
-                        var order = 0
-                        if (waitBeforeSend) {
-                            add(FlowStepEntity(flowId = flowId, stepOrder = order++, stepType = FlowStepType.WAIT_FOR_PORT.name, endpointId = epId, timeoutSec = 30))
-                        }
-                        pickedSourceIds.forEachIndexed { idx, sid ->
-                            add(FlowStepEntity(flowId = flowId, stepOrder = order++, stepType = FlowStepType.SEND_SOURCE.name, endpointId = epId, sourceId = sid))
-                            if (delayMs > 0L && idx < pickedSourceIds.lastIndex) {
-                                add(FlowStepEntity(flowId = flowId, stepOrder = order++, stepType = FlowStepType.DELAY_MS.name, durationMs = delayMs))
-                            }
-                        }
-                    }
-                    onSave(FlowEntity(id = flowId, name = flowName.trim()), steps)
-                }
-            ) { Text(stringResource(R.string.action_create)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )

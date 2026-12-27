@@ -147,13 +147,13 @@ object FlavorPresetCatalog {
           "flows": [
             {
               "id": "foss-ps5-boot-flow",
-              "name": "Wait 9021 -> kstuff-ng -> ShadowMount+",
-              "description": "Waits for port 9021, sends kstuff-ng, pauses 3s, then sends ShadowMount+.",
+              "name": "Connect → kstuff-ng → ShadowMount+",
+              "description": "Connects to your active target (waits up to 30s), sends kstuff-ng, pauses 3s, then sends ShadowMount+.",
               "steps": [
-                { "type": "WAIT_FOR_PORT", "endpointId": "foss-ps5-9021", "timeoutSec": 30 },
-                { "type": "SEND_SOURCE", "endpointId": "foss-ps5-9021", "sourceId": "ps5-kstuff-ng" },
+                { "type": "WAIT_FOR_PORT", "timeoutSec": 30 },
+                { "type": "SEND_SOURCE", "sourceId": "ps5-kstuff-ng" },
                 { "type": "DELAY_MS", "durationMs": 3000 },
-                { "type": "SEND_SOURCE", "endpointId": "foss-ps5-9021", "sourceId": "ps5-shadowmountplus" }
+                { "type": "SEND_SOURCE", "sourceId": "ps5-shadowmountplus" }
               ]
             }
           ]

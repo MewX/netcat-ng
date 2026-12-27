@@ -50,6 +50,9 @@ interface BinarySourceDao {
 
     @Query("DELETE FROM binary_sources WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM binary_sources WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 }
 
 @Dao

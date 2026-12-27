@@ -60,6 +60,8 @@ import org.mewx.nc.ui.theme.MonoTelemetryStyle
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommunityPresetPickerSheet(
+    initialPackIndex: Int = 0,
+    existingSourceIds: Set<String> = emptySet(),
     onLoadFullPack: (rawJson: String, packName: String) -> Unit,
     onAddSelectedSources: (pack: PresetPackV1, selectedSources: List<PresetRemoteSourceDto>) -> Unit,
     onDismiss: () -> Unit
@@ -74,7 +76,9 @@ fun CommunityPresetPickerSheet(
         return
     }
 
-    var selectedPackIdx by remember { mutableIntStateOf(0) }
+    var selectedPackIdx by remember(initialPackIndex) {
+        mutableIntStateOf(initialPackIndex.coerceIn(0, packs.lastIndex))
+    }
     var searchQuery by remember { mutableStateOf("") }
     val selectedKeys = remember(selectedPackIdx) { mutableStateListOf<String>() }
 
@@ -211,6 +215,14 @@ fun CommunityPresetPickerSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (src.id.isNotBlank() && src.id in existingSourceIds) {
+                                Text(
+                                    text = stringResource(R.string.preset_already_added),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 6.dp)
                                 )
                             }
                         }

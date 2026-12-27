@@ -69,6 +69,7 @@ import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.preset.PresetPackCodec
+import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
@@ -79,6 +80,7 @@ import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.components.formatEndpointTitle
+import org.mewx.nc.ui.stream.CommunityPresetPickerSheet
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 import java.text.SimpleDateFormat
@@ -106,6 +108,7 @@ fun HostsScreen(
     var showDiscovery by remember { mutableStateOf(false) }
     var showHostEditorDialog by remember { mutableStateOf(false) }
     var editingEndpoint by remember { mutableStateOf<EndpointEntity?>(null) }
+    var pickerPackIndex by remember { mutableStateOf<Int?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -478,22 +481,35 @@ fun HostsScreen(
                         }
                         if (builtInPacks.isNotEmpty()) {
                             Text(stringResource(R.string.hosts_builtin_packs), style = MaterialTheme.typography.titleMedium)
-                            builtInPacks.forEach { (raw, pack) ->
+                            builtInPacks.forEachIndexed { idx, (raw, pack) ->
                                 Card(
                                     shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(pack.packName, style = MaterialTheme.typography.titleSmall)
                                         Text(pack.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        FilledTonalButton(onClick = {
-                                            scope.launch {
-                                                container.repository.importPresetPackJson(raw).onSuccess { s ->
-                                                    Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
-                                                }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                            FilledTonalButton(
+                                                onClick = { pickerPackIndex = idx },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(stringResource(R.string.hosts_pick_repos))
                                             }
-                                        }) { Text(stringResource(R.string.hosts_load_pack)) }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        container.repository.importPresetPackJson(raw).onSuccess { s ->
+                                                            Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(stringResource(R.string.hosts_load_all))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -503,6 +519,60 @@ fun HostsScreen(
             }
             }
         }
+    }
+
+    val activePickerIdx = pickerPackIndex
+    if (activePickerIdx != null && FlavorPresetCatalog.isCommunityEdition) {
+        val existingIds = remember(sources) { sources.map { it.id }.toSet() }
+        CommunityPresetPickerSheet(
+            initialPackIndex = activePickerIdx,
+            existingSourceIds = existingIds,
+            onLoadFullPack = { rawJson, _ ->
+                pickerPackIndex = null
+                scope.launch {
+                    container.repository.importPresetPackJson(rawJson).onSuccess { s ->
+                        Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onAddSelectedSources = { pack, pickedSources ->
+                pickerPackIndex = null
+                scope.launch {
+                    val combinedSourceIds = existingIds + pickedSources.mapNotNull { it.id.takeIf(String::isNotBlank) }
+                    val compatibleFlows = pack.flows.filter { fl ->
+                        val requiredIds = fl.steps
+                            .filter { it.type.equals("SEND_SOURCE", ignoreCase = true) }
+                            .mapNotNull { it.sourceId?.takeIf(String::isNotBlank) }
+                        requiredIds.isNotEmpty() && requiredIds.all { it in combinedSourceIds }
+                    }
+                    val partialPack = PresetPackV1(
+                        schemaVersion = pack.schemaVersion,
+                        packName = pack.packName,
+                        description = pack.description,
+                        endpoints = if (endpoints.isEmpty()) pack.endpoints.take(1) else emptyList(),
+                        remoteSources = pickedSources,
+                        flows = compatibleFlows
+                    )
+                    val mapped = PresetPackCodec.toEntities(partialPack)
+                    mapped.endpoints.forEach { ep ->
+                        container.repository.saveEndpoint(ep)
+                        container.repository.setSelectedEndpointId(ep.id)
+                    }
+                    mapped.remoteSources.forEach { src ->
+                        container.repository.saveBinarySource(src)
+                    }
+                    mapped.flowsWithSteps.forEach { (fl, steps) ->
+                        container.repository.saveFlow(fl, steps)
+                    }
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_added_selected_repos, mapped.remoteSources.size, pack.packName),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onDismiss = { pickerPackIndex = null }
+        )
     }
 
     if (showDiscovery) {

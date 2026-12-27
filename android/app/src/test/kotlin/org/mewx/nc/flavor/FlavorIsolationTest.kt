@@ -30,6 +30,15 @@ class FlavorIsolationTest {
             )
             assertEquals("ps5-kstuff-ng", ps5Core.remoteSources[0].id)
             assertEquals("ps5-shadowmountplus", ps5Core.remoteSources[1].id)
+
+            val starterFlow = ps5Core.flows.firstOrNull { it.id == "foss-ps5-boot-flow" }
+            assertTrue("Expected starter Quick Flow in PS5 Core pack", starterFlow != null)
+            assertTrue("Starter flow steps should bind to active target (null endpointId)", starterFlow!!.steps.all { it.endpointId == null })
+            assertEquals("WAIT_FOR_PORT", starterFlow.steps[0].type)
+            assertEquals("ps5-kstuff-ng", starterFlow.steps[1].sourceId)
+            assertEquals("DELAY_MS", starterFlow.steps[2].type)
+            assertEquals(3000L, starterFlow.steps[2].durationMs)
+            assertEquals("ps5-shadowmountplus", starterFlow.steps[3].sourceId)
         } else {
             assertFalse(FlavorPresetCatalog.isCommunityEdition)
             assertTrue("Play flavor must ship strictly empty default catalog", builtIn.isEmpty())

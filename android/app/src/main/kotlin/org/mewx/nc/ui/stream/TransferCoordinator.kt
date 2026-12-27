@@ -49,6 +49,23 @@ enum class TransferPhase {
     FAILED
 }
 
+data class SourceDownloadProgress(
+    val sourceId: String,
+    val bytesRead: Long = 0L,
+    val totalBytes: Long = -1L
+) {
+    val fraction: Float
+        get() = if (totalBytes > 0L) (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else -1f
+}
+
+data class BatchUpdateSummary(
+    val checked: Int,
+    val updatesFound: Int,
+    val alertsFound: Int,
+    val upToDate: Int,
+    val failed: Int
+)
+
 data class ActiveTransferUiState(
     val phase: TransferPhase = TransferPhase.IDLE,
     val title: String = "",
@@ -95,6 +112,12 @@ class TransferCoordinator(
     private val _state = MutableStateFlow(ActiveTransferUiState())
     val state: StateFlow<ActiveTransferUiState> = _state.asStateFlow()
 
+    private val _activeDownloads = MutableStateFlow<Map<String, SourceDownloadProgress>>(emptyMap())
+    val activeDownloads: StateFlow<Map<String, SourceDownloadProgress>> = _activeDownloads.asStateFlow()
+
+    private val _isCheckingUpdates = MutableStateFlow(false)
+    val isCheckingUpdates: StateFlow<Boolean> = _isCheckingUpdates.asStateFlow()
+
     @Volatile
     private var currentJob: Job? = null
 
@@ -119,6 +142,132 @@ class TransferCoordinator(
     }
 
     /**
+     * Downloads and pins a single remote source (GitHub/Forgejo/HTTPS) without requiring a target IP.
+     */
+    fun downloadSource(
+        source: BinarySourceEntity,
+        onResult: (Result<BinarySourceEntity>) -> Unit = {}
+    ) {
+        if (source.id in _activeDownloads.value) return
+        scope.launch {
+            _activeDownloads.update { it + (source.id to SourceDownloadProgress(source.id)) }
+            try {
+                val result = runCatching {
+                    val (updated, _) = versionManager.ensurePinnedBlobReady(source) { read, total ->
+                        _activeDownloads.update { map ->
+                            map + (source.id to SourceDownloadProgress(source.id, read, total))
+                        }
+                    }
+                    updated
+                }
+                onResult(result)
+            } finally {
+                _activeDownloads.update { it - source.id }
+            }
+        }
+    }
+
+    /**
+     * Sequentially downloads a list of undownloaded remote sources with per-item progress.
+     */
+    fun downloadSources(
+        sources: List<BinarySourceEntity>,
+        onComplete: (succeeded: Int, failed: Int, firstError: String?) -> Unit = { _, _, _ -> }
+    ) {
+        val pending = sources
+            .distinctBy { it.id }
+            .filter {
+                it.kindEnum() != BinarySourceKind.LOCAL_SAF &&
+                    !RemoteSourceVersionManager.hasUsableLocalCopy(it) &&
+                    it.id !in _activeDownloads.value
+            }
+        if (pending.isEmpty()) {
+            onComplete(0, 0, null)
+            return
+        }
+        scope.launch {
+            var succeeded = 0
+            var failed = 0
+            var firstError: String? = null
+            for (src in pending) {
+                _activeDownloads.update { it + (src.id to SourceDownloadProgress(src.id)) }
+                try {
+                    val res = runCatching {
+                        versionManager.ensurePinnedBlobReady(src) { read, total ->
+                            _activeDownloads.update { map ->
+                                map + (src.id to SourceDownloadProgress(src.id, read, total))
+                            }
+                        }
+                    }
+                    if (res.isSuccess) {
+                        succeeded++
+                    } else {
+                        failed++
+                        if (firstError == null) firstError = res.exceptionOrNull()?.message
+                    }
+                } finally {
+                    _activeDownloads.update { it - src.id }
+                }
+            }
+            onComplete(succeeded, failed, firstError)
+        }
+    }
+
+    /**
+     * Checks updates for downloaded GitHub/Forgejo sources only (conserving API quota).
+     */
+    fun checkUpdatesBatch(
+        sources: List<BinarySourceEntity>,
+        onComplete: (BatchUpdateSummary) -> Unit = {}
+    ) {
+        if (_isCheckingUpdates.value) return
+        val targets = sources.filter {
+            it.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
+                RemoteSourceVersionManager.hasUsableLocalCopy(it)
+        }
+        if (targets.isEmpty()) {
+            onComplete(BatchUpdateSummary(0, 0, 0, 0, 0))
+            return
+        }
+        scope.launch {
+            _isCheckingUpdates.value = true
+            var updates = 0
+            var alerts = 0
+            var upToDate = 0
+            var failed = 0
+            try {
+                for (src in targets) {
+                    val res = runCatching { versionManager.checkForUpdate(src) }
+                    res.fold(
+                        onSuccess = { outcome ->
+                            when (outcome) {
+                                is UpdateCheckOutcome.UpdateAvailable -> updates++
+                                is UpdateCheckOutcome.SameTagBinaryChanged,
+                                is UpdateCheckOutcome.RepoTransferred,
+                                is UpdateCheckOutcome.UpstreamRemoved -> alerts++
+                                is UpdateCheckOutcome.UpToDate,
+                                is UpdateCheckOutcome.InitialMetadataDiscovered -> upToDate++
+                            }
+                        },
+                        onFailure = { failed++ }
+                    )
+                }
+            } finally {
+                _isCheckingUpdates.value = false
+            }
+            onComplete(
+                BatchUpdateSummary(
+                    checked = targets.size,
+                    updatesFound = updates,
+                    alertsFound = alerts,
+                    upToDate = upToDate,
+                    failed = failed
+                )
+            )
+        }
+    }
+
+    /**
      * Non-destructive update check: NEVER overwrites the user's pinned/cached version.
      */
     fun checkForUpdate(source: BinarySourceEntity, onResult: (Result<UpdateCheckOutcome>) -> Unit = {}) {
@@ -133,8 +282,19 @@ class TransferCoordinator(
      */
     fun applyPendingUpdate(source: BinarySourceEntity, onResult: (Result<BinarySourceEntity>) -> Unit = {}) {
         scope.launch {
-            val result = runCatching { versionManager.applyPendingUpdate(source) }
-            onResult(result)
+            _activeDownloads.update { it + (source.id to SourceDownloadProgress(source.id)) }
+            try {
+                val result = runCatching {
+                    versionManager.applyPendingUpdate(source) { read, total ->
+                        _activeDownloads.update { map ->
+                            map + (source.id to SourceDownloadProgress(source.id, read, total))
+                        }
+                    }
+                }
+                onResult(result)
+            } finally {
+                _activeDownloads.update { it - source.id }
+            }
         }
     }
 
@@ -149,15 +309,25 @@ class TransferCoordinator(
         onResult: (Result<BinarySourceEntity>) -> Unit = {}
     ) {
         scope.launch {
-            val result = runCatching {
-                versionManager.installSpecificRelease(
-                    source = source,
-                    tagName = tagName,
-                    asset = asset,
-                    updateAssetPattern = updateAssetPattern
-                )
+            _activeDownloads.update { it + (source.id to SourceDownloadProgress(source.id)) }
+            try {
+                val result = runCatching {
+                    versionManager.installSpecificRelease(
+                        source = source,
+                        tagName = tagName,
+                        asset = asset,
+                        updateAssetPattern = updateAssetPattern,
+                        onProgress = { read, total ->
+                            _activeDownloads.update { map ->
+                                map + (source.id to SourceDownloadProgress(source.id, read, total))
+                            }
+                        }
+                    )
+                }
+                onResult(result)
+            } finally {
+                _activeDownloads.update { it - source.id }
             }
-            onResult(result)
         }
     }
 
@@ -422,12 +592,12 @@ class TransferCoordinator(
 
             try {
                 val specs = ordered.mapIndexed { idx, step ->
-                    val ep = step.endpointId?.let { endpointsById[it] } ?: fallbackEndpoint
+                    val ep = step.endpointId?.takeIf { it.isNotBlank() }?.let { endpointsById[it] } ?: fallbackEndpoint
                     when (step.stepTypeEnum()) {
                         FlowStepType.WAIT_FOR_PORT -> {
-                            requireNotNull(ep) { "Step ${idx + 1} (Wait for Port) requires an endpoint" }
+                            requireNotNull(ep) { "Step ${idx + 1} (Connect) requires an active target" }
                             FlowStepSpec.WaitForPort(
-                                label = "Wait ${ep.host}:${ep.port}",
+                                label = "Connect ${ep.host}:${ep.port}",
                                 host = ep.host,
                                 port = ep.port,
                                 timeoutSec = step.timeoutSec.coerceAtLeast(1),
@@ -435,7 +605,7 @@ class TransferCoordinator(
                             )
                         }
                         FlowStepType.SEND_SOURCE -> {
-                            requireNotNull(ep) { "Step ${idx + 1} (Send File) requires an endpoint" }
+                            requireNotNull(ep) { "Step ${idx + 1} (Send File) requires an active target" }
                             val src = step.sourceId?.let { sourcesById[it] }
                                 ?: error("Step ${idx + 1} references missing source '${step.sourceId}'")
                             val resolved = resolveSourceStream(src)
@@ -454,7 +624,7 @@ class TransferCoordinator(
                         }
                         FlowStepType.DELAY_MS -> {
                             FlowStepSpec.Delay(
-                                label = "Delay ${step.durationMs} ms",
+                                label = "Wait ${NetcatRepository.formatFlowDuration(step.durationMs)}",
                                 durationMs = step.durationMs
                             )
                         }

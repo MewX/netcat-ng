@@ -53,6 +53,21 @@ class UpstreamUnavailableException(
     message: String
 ) : IOException(message)
 
+enum class BinarySourceLifecycleState {
+    /** Remote source with no usable local binary yet; must be downloaded before sending. */
+    NOT_DOWNLOADED,
+    /** Currently downloading from GitHub / Forgejo / HTTPS. */
+    DOWNLOADING,
+    /** Local SAF file or pinned local copy is ready for offline LAN streaming. */
+    READY,
+    /** Local pinned copy is ready to send AND a newer release tag is available upstream. */
+    READY_UPDATE_AVAILABLE,
+    /** Local pinned copy is intact & sendable offline, while upstream has a warning (hash changed, removed, DMCA, or transferred). */
+    READY_WITH_ALERT,
+    /** No local copy exists AND upstream is blocked/removed/transferred — requires user review before downloading. */
+    BLOCKED_NEEDS_REVIEW
+}
+
 sealed interface UpdateCheckOutcome {
     data class UpdateAvailable(
         val updatedEntity: BinarySourceEntity,
@@ -866,6 +881,46 @@ class RemoteSourceVersionManager(
             val path = source.cachedBlobPath ?: return false
             val f = File(path)
             return f.isFile && f.length() > 0L
+        }
+
+        /**
+         * Pure-Kotlin classifier deriving the exact UI lifecycle state for a [BinarySourceEntity].
+         */
+        fun computeLifecycleState(
+            source: BinarySourceEntity,
+            isDownloading: Boolean = false,
+            hasLocalCopy: Boolean = hasUsableLocalCopy(source)
+        ): BinarySourceLifecycleState {
+            if (isDownloading) return BinarySourceLifecycleState.DOWNLOADING
+            if (source.kindEnum() == BinarySourceKind.LOCAL_SAF) {
+                return BinarySourceLifecycleState.READY
+            }
+            val hasUpstreamAlert = source.isRepoTransferred ||
+                source.isSameTagBinaryChanged ||
+                source.isUpstreamUnavailable
+            if (!hasLocalCopy) {
+                return if (hasUpstreamAlert) {
+                    BinarySourceLifecycleState.BLOCKED_NEEDS_REVIEW
+                } else {
+                    BinarySourceLifecycleState.NOT_DOWNLOADED
+                }
+            }
+            if (hasUpstreamAlert) {
+                return BinarySourceLifecycleState.READY_WITH_ALERT
+            }
+            if (source.hasPendingUpdate) {
+                return BinarySourceLifecycleState.READY_UPDATE_AVAILABLE
+            }
+            return BinarySourceLifecycleState.READY
+        }
+
+        /** Removes the persistent `pinned_blobs/<safeId>` directory when a source is deleted. */
+        fun deleteLocalBlobsForSource(storageRootDir: File, sourceId: String) {
+            val safeId = sanitizeSegment(sourceId, "src")
+            val dir = File(storageRootDir, safeId)
+            if (dir.exists()) {
+                runCatching { dir.deleteRecursively() }
+            }
         }
 
         /**

@@ -10,6 +10,7 @@ import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.db.FlowEntity
 import org.mewx.nc.data.db.FlowStepEntity
+import org.mewx.nc.data.db.FlowStepType
 import org.mewx.nc.data.db.FlowWithSteps
 import org.mewx.nc.data.db.NetcatDatabase
 import org.mewx.nc.data.db.TerminalMacroEntity
@@ -22,6 +23,7 @@ import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
+import java.io.File
 import java.util.UUID
 
 data class SafFileMetadata(
@@ -72,7 +74,40 @@ class NetcatRepository(
 
     // Binary Sources
     suspend fun saveBinarySource(source: BinarySourceEntity) = db.binarySourceDao().upsert(source)
-    suspend fun deleteBinarySource(id: String) = db.binarySourceDao().deleteById(id)
+    suspend fun deleteBinarySource(id: String) = deleteBinarySources(listOf(id))
+
+    /**
+     * Atomically deletes one or more binary sources, cleans up their persistent `pinned_blobs`
+     * directories on disk, and reconciles any Quick Flows referencing those sources (stripping
+     * dangling steps / redundant delays, or removing Flows that have no send steps left).
+     */
+    suspend fun deleteBinarySources(ids: Collection<String>) {
+        val uniqueIds = ids.filter { it.isNotBlank() }.distinct()
+        if (uniqueIds.isEmpty()) return
+        val idSet = uniqueIds.toSet()
+
+        db.binarySourceDao().deleteByIds(uniqueIds)
+
+        val blobsRoot = File(context.applicationContext.filesDir, "pinned_blobs")
+        for (sourceId in uniqueIds) {
+            RemoteSourceVersionManager.deleteLocalBlobsForSource(blobsRoot, sourceId)
+        }
+
+        val allFlows = db.flowDao().getAllWithSteps()
+        for (fws in allFlows) {
+            val referencesDeleted = fws.steps.any {
+                it.stepTypeEnum() == FlowStepType.SEND_SOURCE && it.sourceId in idSet
+            }
+            if (!referencesDeleted) continue
+            val reconciled = reconcileFlowStepsAfterSourceDeletion(fws.orderedSteps, idSet)
+            if (reconciled == null) {
+                db.flowDao().deleteFlowById(fws.flow.id)
+            } else {
+                db.flowDao().saveFlowWithSteps(fws.flow, reconciled)
+            }
+        }
+    }
+
     suspend fun getBinarySource(id: String): BinarySourceEntity? = db.binarySourceDao().getById(id)
 
     suspend fun addSafFileSource(uri: Uri, customLabel: String? = null, tag: String = "Local"): BinarySourceEntity {
@@ -158,6 +193,76 @@ class NetcatRepository(
     }
 
     companion object {
+        /**
+         * Returns all Quick Flows that reference at least one source ID in [sourceIds].
+         */
+        fun findFlowsReferencingSources(
+            flows: List<FlowWithSteps>,
+            sourceIds: Set<String>
+        ): List<FlowWithSteps> {
+            if (sourceIds.isEmpty()) return emptyList()
+            return flows.filter { fws ->
+                fws.steps.any { it.stepTypeEnum() == FlowStepType.SEND_SOURCE && it.sourceId in sourceIds }
+            }
+        }
+
+        /**
+         * Reconciles a Flow's ordered steps after deleting [deletedSourceIds]:
+         * - Removes `SEND_SOURCE` steps referencing deleted IDs.
+         * - Prunes orphaned leading/trailing/duplicate `DELAY_MS` steps.
+         * - Returns `null` if zero payload/packet send steps remain (so the empty Flow is removed).
+         */
+        fun reconcileFlowStepsAfterSourceDeletion(
+            orderedSteps: List<FlowStepEntity>,
+            deletedSourceIds: Set<String>
+        ): List<FlowStepEntity>? {
+            val withoutDeleted = orderedSteps.filterNot {
+                it.stepTypeEnum() == FlowStepType.SEND_SOURCE && it.sourceId in deletedSourceIds
+            }
+            val hasRemainingPayload = withoutDeleted.any {
+                val t = it.stepTypeEnum()
+                t == FlowStepType.SEND_SOURCE || t == FlowStepType.SEND_PACKET
+            }
+            if (!hasRemainingPayload) return null
+
+            val cleaned = mutableListOf<FlowStepEntity>()
+            var seenSend = false
+            for (step in withoutDeleted) {
+                when (step.stepTypeEnum()) {
+                    FlowStepType.DELAY_MS -> {
+                        // Only keep a delay if it sits strictly after a send step and isn't duplicating another delay
+                        if (seenSend && cleaned.lastOrNull()?.stepTypeEnum() != FlowStepType.DELAY_MS) {
+                            cleaned += step
+                        }
+                    }
+                    FlowStepType.SEND_SOURCE, FlowStepType.SEND_PACKET -> {
+                        seenSend = true
+                        cleaned += step
+                    }
+                    FlowStepType.WAIT_FOR_PORT -> {
+                        cleaned += step
+                    }
+                }
+            }
+            while (cleaned.lastOrNull()?.stepTypeEnum() == FlowStepType.DELAY_MS) {
+                cleaned.removeAt(cleaned.lastIndex)
+            }
+            return cleaned.mapIndexed { idx, step -> step.copy(stepOrder = idx) }
+        }
+
+        /** Formats flow delay durations cleanly (`3000ms` -> `3s`, `1500ms` -> `1.5s`, `500ms` -> `500ms`). */
+        fun formatFlowDuration(durationMs: Long): String {
+            val safe = durationMs.coerceAtLeast(0L)
+            return when {
+                safe == 0L -> "0s"
+                safe >= 1_000L && safe % 1_000L == 0L -> "${safe / 1_000L}s"
+                safe >= 1_000L -> String.format(java.util.Locale.US, "%.1fs", safe / 1_000.0).removeSuffix(".0s").let {
+                    if (it.endsWith("s")) it else "${it}s"
+                }
+                else -> "${safe}ms"
+            }
+        }
+
         fun inspectSafUri(context: Context, uri: Uri): SafFileMetadata {
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "binary.bin"
             var size = -1L
