@@ -104,8 +104,8 @@ def main() -> None:
         raise SystemExit("No headless Chromium/Edge browser found.")
 
     logo_uri = data_uri(BRANDING_DIR / "netcat-ng-logo.svg", "image/svg+xml")
-    shot_primary = data_uri(BRANDING_DIR / "screenshots" / "pixel8-live" / "14_terminal_dual_dark.png", "image/png")
-    shot_secondary = data_uri(BRANDING_DIR / "screenshots" / "pixel8-live" / "12_listen_dark.png", "image/png")
+    shot_primary = data_uri(BRANDING_DIR / "screenshots" / "pixel8-play" / "play_02_stream_connected.png", "image/png")
+    shot_secondary = data_uri(BRANDING_DIR / "screenshots" / "pixel8-live" / "14_terminal_dual_dark.png", "image/png")
 
     html = f"""<!doctype html>
 <html>
@@ -288,8 +288,8 @@ def main() -> None:
     </div>
 
     <div class="right">
-      <div class="phone p1"><img src="{shot_primary}" alt="Terminal Dual HEX" /></div>
-      <div class="phone p2"><img src="{shot_secondary}" alt="Listen nc -l" /></div>
+      <div class="phone p1"><img src="{shot_primary}" alt="Stream Connected Light" /></div>
+      <div class="phone p2"><img src="{shot_secondary}" alt="Terminal Dual HEX" /></div>
     </div>
 
     <svg class="wave" viewBox="0 0 1024 42" fill="none">
