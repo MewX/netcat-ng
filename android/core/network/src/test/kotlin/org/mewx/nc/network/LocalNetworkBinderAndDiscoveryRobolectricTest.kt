@@ -46,7 +46,12 @@ class LocalNetworkBinderAndDiscoveryRobolectricTest {
         val linkAddrCtor = LinkAddress::class.java.getDeclaredConstructor(InetAddress::class.java, Int::class.javaPrimitiveType)
         linkAddrCtor.isAccessible = true
         val props = LinkProperties().apply {
-            setLinkAddresses(listOf(linkAddrCtor.newInstance(InetAddress.getByName("192.168.86.140"), 24)))
+            setLinkAddresses(
+                listOf(
+                    linkAddrCtor.newInstance(InetAddress.getByName("192.168.86.140"), 24),
+                    linkAddrCtor.newInstance(InetAddress.getByName("fd00::140"), 64)
+                )
+            )
         }
         shadowCm.setLinkProperties(activeNet, props)
 
@@ -57,11 +62,16 @@ class LocalNetworkBinderAndDiscoveryRobolectricTest {
             assertEquals("Wi-Fi", status.transportLabel)
             assertEquals("192.168.86.140", status.localIpv4)
             assertEquals("192.168.86.0/24", status.subnetCidr)
+            assertNotNull(status.localIpv6)
+            assertEquals(InetAddress.getByName("fd00::140"), InetAddress.getByName(status.localIpv6))
 
-            // Private LAN host & public host socket creation both succeed
+            // Private LAN host & public host TCP + UDP socket creation both succeed
             binder.createSocket("192.168.86.50", bindToWifiLan = true).use { assertNotNull(it) }
             binder.createSocket("8.8.8.8", bindToWifiLan = true).use { assertNotNull(it) }
             binder.createSocket("192.168.86.50", bindToWifiLan = false).use { assertNotNull(it) }
+            binder.createDatagramSocket("192.168.86.50", bindToWifiLan = true).use { assertNotNull(it) }
+            binder.createDatagramSocket("8.8.8.8", bindToWifiLan = true).use { assertNotNull(it) }
+            binder.createDatagramSocket("192.168.86.50", bindToWifiLan = false).use { assertNotNull(it) }
 
             // Switch to Ethernet transport
             val ethCaps = ShadowNetworkCapabilities.newInstance()

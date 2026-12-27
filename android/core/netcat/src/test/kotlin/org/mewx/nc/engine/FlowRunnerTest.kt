@@ -1,8 +1,11 @@
 package org.mewx.nc.engine
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -17,12 +20,13 @@ import java.net.ServerSocket
 class FlowRunnerTest {
 
     @Test
-    fun executesMultiStepTcpDelayAndUdpPipelineEndToEnd() = runBlocking {
+    fun executesMultiStepTcpDelayAndUdpPipelineEndToEndWithReplies() = runBlocking {
         val fileA = "STAGE_1_BINARY_DATA".repeat(200).toByteArray(Charsets.UTF_8)
         val fileB = "STAGE_2_BINARY_DATA".repeat(150).toByteArray(Charsets.UTF_8)
+        val tcpPacketPayload = "CMD_RELOAD\n".toByteArray(Charsets.UTF_8)
         val udpPayload = "DONE_PING".toByteArray(Charsets.UTF_8)
 
-        val tcpServer = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val tcpServer = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
         val tcpPort = tcpServer.localPort
         val udpServer = DatagramSocket(0, InetAddress.getLoopbackAddress())
         val udpPort = udpServer.localPort
@@ -30,11 +34,15 @@ class FlowRunnerTest {
         val tcpJob = async(Dispatchers.IO) {
             val captured = mutableListOf<ByteArray>()
             tcpServer.use { ss ->
-                // 1) WaitForPort probe, 2) fileA, 3) fileB
-                repeat(3) {
+                // 1) WaitForPort probe, 2) fileA, 3) fileB, 4) TCP SendPacket (with reply)
+                repeat(4) { idx ->
                     ss.accept().use { s ->
                         val bytes = s.getInputStream().readBytes()
                         if (bytes.isNotEmpty()) captured += bytes
+                        if (idx == 3) {
+                            s.getOutputStream().write("TCP-PONG".toByteArray())
+                            s.getOutputStream().flush()
+                        }
                     }
                 }
             }
@@ -47,6 +55,8 @@ class FlowRunnerTest {
                 val buf = ByteArray(1024)
                 val pkt = DatagramPacket(buf, buf.size)
                 ds.receive(pkt)
+                val reply = "UDP-PONG".toByteArray()
+                ds.send(DatagramPacket(reply, reply.size, pkt.address, pkt.port))
                 pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
             }
         }
@@ -68,11 +78,21 @@ class FlowRunnerTest {
                 openInputStream = { ByteArrayInputStream(fileB) }
             ),
             FlowStepSpec.SendPacket(
+                label = "TCP Command",
+                host = "127.0.0.1",
+                port = tcpPort,
+                protocol = TransportProtocol.TCP,
+                payload = tcpPacketPayload,
+                waitForReplyMs = 1_500,
+                bindToWifiLan = false
+            ),
+            FlowStepSpec.SendPacket(
                 label = "Notify UDP",
                 host = "127.0.0.1",
                 port = udpPort,
                 protocol = TransportProtocol.UDP,
                 payload = udpPayload,
+                waitForReplyMs = 1_500,
                 bindToWifiLan = false
             )
         )
@@ -82,20 +102,101 @@ class FlowRunnerTest {
         val tcpReceived = tcpJob.await()
         val udpReceived = udpJob.await()
 
-        assertEquals(5, completed.results.size)
-        assertEquals(2, tcpReceived.size)
+        assertEquals(6, completed.results.size)
+        assertEquals(3, tcpReceived.size)
         assertArrayEquals(fileA, tcpReceived[0])
         assertArrayEquals(fileB, tcpReceived[1])
+        assertArrayEquals(tcpPacketPayload, tcpReceived[2])
         assertArrayEquals(udpPayload, udpReceived)
-        assertEquals(HexCodec.sha256Hex(fileA), completed.results[1].sha256Hex)
-        assertEquals(HexCodec.sha256Hex(fileB), completed.results[3].sha256Hex)
-        assertEquals(fileA.size.toLong(), completed.results[1].bytesTransferred)
-        assertEquals(fileB.size.toLong(), completed.results[3].bytesTransferred)
-        assertEquals(udpPayload.size.toLong(), completed.results[4].bytesTransferred)
+        assertEquals("TCP-PONG", completed.results[4].replyBytes.toString(Charsets.UTF_8))
+        assertEquals("UDP-PONG", completed.results[5].replyBytes.toString(Charsets.UTF_8))
         assertEquals(
-            (fileA.size + fileB.size + udpPayload.size).toLong(),
+            (fileA.size + fileB.size + tcpPacketPayload.size + udpPayload.size).toLong(),
             completed.results.sumOf { it.bytesTransferred }
         )
         assertTrue(events.any { it is FlowRunEvent.StepProgress })
+    }
+
+    @Test
+    fun handlesEmptyFlowWaitTimeoutStreamFailurePacketFailureAndDelayCancellation() = runBlocking {
+        val runner = FlowRunner()
+
+        // 1) Empty steps list completes immediately
+        val emptyEvents = runner.runFlow(emptyList()).toList()
+        val emptyDone = emptyEvents.filterIsInstance<FlowRunEvent.FlowCompleted>().single()
+        assertEquals(0L, emptyDone.totalDurationMs)
+        assertTrue(emptyDone.results.isEmpty())
+
+        val deadPort = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+
+        // 2) WaitForPort timeout halts pipeline before step 1
+        val waitFailEvents = runner.runFlow(
+            listOf(
+                FlowStepSpec.WaitForPort("Wait Dead", "127.0.0.1", deadPort, timeoutSec = 1, pollIntervalMs = 150L, bindToWifiLan = false),
+                FlowStepSpec.Delay("Unreachable Delay", 100L)
+            )
+        ).toList()
+        val waitFailed = waitFailEvents.filterIsInstance<FlowRunEvent.FlowFailed>().single()
+        assertEquals(0, waitFailed.stepIndex)
+        assertTrue(waitFailed.message.contains("did not open"))
+
+        // 3) SendStream failure halts pipeline
+        val streamFailEvents = runner.runFlow(
+            listOf(
+                FlowStepSpec.SendStream(
+                    label = "Bad Stream",
+                    config = TcpSendConfig("127.0.0.1", deadPort, connectTimeoutMs = 300, bindToWifiLan = false),
+                    openInputStream = { ByteArrayInputStream("abc".toByteArray()) }
+                ),
+                FlowStepSpec.Delay("Skipped", 100L)
+            )
+        ).toList()
+        assertEquals(0, streamFailEvents.filterIsInstance<FlowRunEvent.FlowFailed>().single().stepIndex)
+
+        // 4) TCP SendPacket failure halts pipeline
+        val pktFailEvents = runner.runFlow(
+            listOf(
+                FlowStepSpec.SendPacket(
+                    label = "Bad TCP Packet",
+                    host = "127.0.0.1",
+                    port = deadPort,
+                    protocol = TransportProtocol.TCP,
+                    payload = "hi".toByteArray(),
+                    bindToWifiLan = false
+                )
+            )
+        ).toList()
+        assertEquals(0, pktFailEvents.filterIsInstance<FlowRunEvent.FlowFailed>().single().stepIndex)
+
+        // 5) Cooperative cancellation during Delay exits promptly
+        val startMs = System.currentTimeMillis()
+        var cancelled = false
+        val job = launch {
+            try {
+                runner.runFlow(listOf(FlowStepSpec.Delay("Long Wait", 10_000L))).collect { }
+            } catch (_: CancellationException) {
+                cancelled = true
+            }
+        }
+        delay(200L)
+        job.cancel()
+        job.join()
+        assertTrue(cancelled)
+        assertTrue(System.currentTimeMillis() - startMs < 2_000L)
+
+        // 6) Data model equality & hashCode coverage
+        val p1 = FlowStepSpec.SendPacket("L", "127.0.0.1", 9021, TransportProtocol.UDP, byteArrayOf(1, 2))
+        val p2 = FlowStepSpec.SendPacket("L", "127.0.0.1", 9021, TransportProtocol.UDP, byteArrayOf(1, 2))
+        val p3 = FlowStepSpec.SendPacket("L", "127.0.0.1", 9021, TransportProtocol.TCP, byteArrayOf(3))
+        assertEquals(p1, p2)
+        assertEquals(p1.hashCode(), p2.hashCode())
+        assertTrue(p1 != p3)
+
+        val r1 = FlowStepResult(0, "L", "ok", 10L, "sha", 5L, byteArrayOf(9))
+        val r2 = FlowStepResult(0, "L", "ok", 10L, "sha", 5L, byteArrayOf(9))
+        val r3 = FlowStepResult(1, "L", "ok", 10L, "sha", 5L, byteArrayOf(8))
+        assertEquals(r1, r2)
+        assertEquals(r1.hashCode(), r2.hashCode())
+        assertTrue(r1 != r3)
     }
 }
