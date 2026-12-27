@@ -60,7 +60,7 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(releaseKeystorePath!!)
+                storeFile = file(releaseKeystorePath)
                 storePassword = System.getenv("NETCAT_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("NETCAT_KEY_ALIAS")
                 keyPassword = System.getenv("NETCAT_KEY_PASSWORD")
