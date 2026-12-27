@@ -37,7 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -74,6 +73,7 @@ import org.mewx.nc.engine.SessionState
 import org.mewx.nc.engine.TcpReceiveConfig
 import org.mewx.nc.service.TransferForegroundService
 import org.mewx.nc.ui.components.QrCodeBitmap
+import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 import java.io.Closeable
@@ -140,9 +140,11 @@ fun ListenScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.listen_title)) },
                 actions = {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
-                    }
+                    TooltipIconButton(
+                        tooltip = stringResource(R.string.action_settings),
+                        icon = Icons.Rounded.Settings,
+                        onClick = onOpenSettings
+                    )
                 }
             )
         }
@@ -233,16 +235,22 @@ fun ListenScreen(
                                 style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
                                 modifier = Modifier.weight(1f)
                             )
-                            IconButton(onClick = {
-                                val cm = context.getSystemService(ClipboardManager::class.java)
-                                cm.setPrimaryClip(ClipData.newPlainText("nc command", ncCommand))
-                                Toast.makeText(context, context.getString(R.string.toast_copied_command), Toast.LENGTH_SHORT).show()
-                            }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.action_copy), modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(onClick = { showQrDialog = true }) {
-                                Icon(Icons.Rounded.QrCode2, contentDescription = stringResource(R.string.listen_qr_title), modifier = Modifier.size(18.dp))
-                            }
+                            TooltipIconButton(
+                                tooltip = stringResource(R.string.action_copy_command),
+                                icon = Icons.Rounded.ContentCopy,
+                                iconModifier = Modifier.size(18.dp),
+                                onClick = {
+                                    val cm = context.getSystemService(ClipboardManager::class.java)
+                                    cm.setPrimaryClip(ClipData.newPlainText("nc command", ncCommand))
+                                    Toast.makeText(context, context.getString(R.string.toast_copied_command), Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                            TooltipIconButton(
+                                tooltip = stringResource(R.string.action_show_qr),
+                                icon = Icons.Rounded.QrCode2,
+                                iconModifier = Modifier.size(18.dp),
+                                onClick = { showQrDialog = true }
+                            )
                         }
 
                         Row(

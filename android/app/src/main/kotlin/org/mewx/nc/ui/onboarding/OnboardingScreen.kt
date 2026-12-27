@@ -26,10 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Wifi
@@ -37,12 +36,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,24 +65,26 @@ import org.mewx.nc.R
 import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
+import org.mewx.nc.data.prefs.WorkspaceMode
+import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.network.LocalNetworkPermissionGuard
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OnboardingScreen(
-    initialModules: EnabledModules,
+    initialWorkspaceMode: WorkspaceMode,
     initialThemeStyle: AppThemeStyle,
     initialDarkMode: DarkModePreference,
     onPreviewThemeChanged: (AppThemeStyle, DarkModePreference) -> Unit,
     onImportPresetJsonClick: () -> Unit,
-    onComplete: (EnabledModules, AppThemeStyle, DarkModePreference) -> Unit
+    onLoadStarterCommunityPack: (() -> Unit)? = null,
+    onComplete: (WorkspaceMode, EnabledModules, AppThemeStyle, DarkModePreference) -> Unit
 ) {
     val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
 
-    var listenEnabled by remember { mutableStateOf(initialModules.listenEnabled) }
-    var terminalEnabled by remember { mutableStateOf(initialModules.terminalEnabled) }
+    var selectedMode by remember { mutableStateOf(initialWorkspaceMode) }
     var themeStyle by remember { mutableStateOf(initialThemeStyle) }
     var darkMode by remember { mutableStateOf(initialDarkMode) }
 
@@ -98,6 +99,11 @@ fun OnboardingScreen(
         localNetGranted = LocalNetworkPermissionGuard.isGranted(context)
     }
 
+    fun modulesForMode(mode: WorkspaceMode): EnabledModules = when (mode) {
+        WorkspaceMode.SIMPLE -> EnabledModules(listenEnabled = false, terminalEnabled = false)
+        WorkspaceMode.PRO -> EnabledModules(listenEnabled = true, terminalEnabled = true)
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -109,7 +115,6 @@ fun OnboardingScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            // Header & Step Indicator
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -144,12 +149,11 @@ fun OnboardingScreen(
                 modifier = Modifier.weight(1f)
             ) { page ->
                 when (page) {
-                    0 -> StepWorkspacePresets(
-                        listenEnabled = listenEnabled,
-                        terminalEnabled = terminalEnabled,
-                        onListenToggle = { listenEnabled = it },
-                        onTerminalToggle = { terminalEnabled = it },
-                        onImportPresetJsonClick = onImportPresetJsonClick
+                    0 -> StepWorkspaceMode(
+                        selectedMode = selectedMode,
+                        onSelectMode = { selectedMode = it },
+                        onImportPresetJsonClick = onImportPresetJsonClick,
+                        onLoadStarterCommunityPack = onLoadStarterCommunityPack
                     )
                     1 -> StepNetworkPermissions(
                         localNetGranted = localNetGranted,
@@ -192,11 +196,7 @@ fun OnboardingScreen(
                 } else {
                     TextButton(
                         onClick = {
-                            onComplete(
-                                EnabledModules(listenEnabled, terminalEnabled),
-                                themeStyle,
-                                darkMode
-                            )
+                            onComplete(selectedMode, modulesForMode(selectedMode), themeStyle, darkMode)
                         }
                     ) {
                         Text(stringResource(R.string.action_skip))
@@ -216,11 +216,7 @@ fun OnboardingScreen(
                 } else {
                     Button(
                         onClick = {
-                            onComplete(
-                                EnabledModules(listenEnabled, terminalEnabled),
-                                themeStyle,
-                                darkMode
-                            )
+                            onComplete(selectedMode, modulesForMode(selectedMode), themeStyle, darkMode)
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -236,12 +232,11 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun StepWorkspacePresets(
-    listenEnabled: Boolean,
-    terminalEnabled: Boolean,
-    onListenToggle: (Boolean) -> Unit,
-    onTerminalToggle: (Boolean) -> Unit,
-    onImportPresetJsonClick: () -> Unit
+private fun StepWorkspaceMode(
+    selectedMode: WorkspaceMode,
+    onSelectMode: (WorkspaceMode) -> Unit,
+    onImportPresetJsonClick: () -> Unit,
+    onLoadStarterCommunityPack: (() -> Unit)?
 ) {
     Column(
         modifier = Modifier
@@ -261,32 +256,32 @@ private fun StepWorkspacePresets(
 
         Spacer(Modifier.height(4.dp))
 
-        ModulePresetCard(
-            icon = Icons.Rounded.RocketLaunch,
-            title = stringResource(R.string.module_stream_title),
-            subtitle = stringResource(R.string.module_stream_subtitle),
-            checked = true,
-            locked = true,
-            onCheckedChange = {}
+        ModeChoiceCard(
+            icon = Icons.Rounded.Bolt,
+            title = stringResource(R.string.mode_simple_title),
+            subtitle = stringResource(R.string.mode_simple_desc),
+            selected = selectedMode == WorkspaceMode.SIMPLE,
+            onClick = { onSelectMode(WorkspaceMode.SIMPLE) }
         )
-        ModulePresetCard(
-            icon = Icons.Rounded.Hearing,
-            title = stringResource(R.string.module_listen_title),
-            subtitle = stringResource(R.string.module_listen_subtitle),
-            checked = listenEnabled,
-            locked = false,
-            onCheckedChange = onListenToggle
-        )
-        ModulePresetCard(
+
+        ModeChoiceCard(
             icon = Icons.Rounded.Terminal,
-            title = stringResource(R.string.module_terminal_title),
-            subtitle = stringResource(R.string.module_terminal_subtitle),
-            checked = terminalEnabled,
-            locked = false,
-            onCheckedChange = onTerminalToggle
+            title = stringResource(R.string.mode_pro_title),
+            subtitle = stringResource(R.string.mode_pro_desc),
+            selected = selectedMode == WorkspaceMode.PRO,
+            onClick = { onSelectMode(WorkspaceMode.PRO) }
         )
 
         Spacer(Modifier.height(4.dp))
+
+        if (FlavorPresetCatalog.isCommunityEdition && onLoadStarterCommunityPack != null) {
+            FilledTonalButton(
+                onClick = onLoadStarterCommunityPack,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.onboarding_load_community_pack))
+            }
+        }
 
         OutlinedButton(
             onClick = onImportPresetJsonClick,
@@ -298,27 +293,26 @@ private fun StepWorkspacePresets(
 }
 
 @Composable
-private fun ModulePresetCard(
+private fun ModeChoiceCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    checked: Boolean,
-    locked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    selected: Boolean,
+    onClick: () -> Unit
 ) {
-    val containerColor = if (checked) {
+    val containerColor = if (selected) {
         MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
-    val border = if (checked) {
+    val border = if (selected) {
         BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
     } else {
         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     }
 
     Card(
-        onClick = { if (!locked) onCheckedChange(!checked) },
+        onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = border,
@@ -332,7 +326,7 @@ private fun ModulePresetCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -346,18 +340,14 @@ private fun ModulePresetCard(
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Checkbox(
-                checked = checked,
-                enabled = !locked,
-                onCheckedChange = onCheckedChange
-            )
+            RadioButton(selected = selected, onClick = onClick)
         }
     }
 }

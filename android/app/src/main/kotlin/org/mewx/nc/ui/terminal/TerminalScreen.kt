@@ -33,7 +33,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,10 +59,13 @@ import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
 import org.mewx.nc.R
 import org.mewx.nc.data.db.TerminalMacroEntity
+import org.mewx.nc.data.prefs.AppSettingsState
+import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.engine.EntryDirection
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.LineEnding
 import org.mewx.nc.engine.SessionState
+import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 import java.text.SimpleDateFormat
@@ -81,6 +83,7 @@ private enum class TerminalViewFormat(val label: String) {
 @Composable
 fun TerminalScreen(
     container: AppContainer,
+    settings: AppSettingsState,
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
@@ -143,15 +146,21 @@ fun TerminalScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { exportLogLauncher.launch("netcat-ng-session.txt") }) {
-                        Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.action_export))
-                    }
-                    IconButton(onClick = { session.clearLog() }) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = stringResource(R.string.action_clear_all))
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
-                    }
+                    TooltipIconButton(
+                        tooltip = stringResource(R.string.action_export_log),
+                        icon = Icons.Rounded.Download,
+                        onClick = { exportLogLauncher.launch("netcat-ng-session.txt") }
+                    )
+                    TooltipIconButton(
+                        tooltip = stringResource(R.string.action_clear_log),
+                        icon = Icons.Rounded.DeleteSweep,
+                        onClick = { session.clearLog() }
+                    )
+                    TooltipIconButton(
+                        tooltip = stringResource(R.string.action_settings),
+                        icon = Icons.Rounded.Settings,
+                        onClick = onOpenSettings
+                    )
                 }
             )
         }
@@ -187,6 +196,29 @@ fun TerminalScreen(
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         ) else ButtonDefaults.filledTonalButtonColors()
                     ) { Text(f.label) }
+                }
+            }
+
+            // Pro Mode $ nc CLI mirror & quick saved host picker
+            if (settings.workspaceMode == WorkspaceMode.PRO) {
+                val cmdPreview = if (useUdp) "nc -u ${hostText.trim()} $portText" else "nc ${hostText.trim()} $portText"
+                Text(
+                    text = "$ $cmdPreview",
+                    style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (endpoints.size > 1 && !isActive) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    items(endpoints.take(6), key = { it.id }) { ep ->
+                        AssistChip(
+                            onClick = {
+                                hostText = ep.host
+                                portText = ep.port.toString()
+                            },
+                            label = { Text("${ep.name} :${ep.port}") }
+                        )
+                    }
                 }
             }
 
@@ -354,7 +386,10 @@ fun TerminalScreen(
                 ) {
                     Text(if (sendAsHex) "HEX" else lineEnding.label, style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelMedium))
                 }
-                IconButton(
+                TooltipIconButton(
+                    tooltip = stringResource(R.string.action_send),
+                    icon = Icons.AutoMirrored.Rounded.Send,
+                    tint = MaterialTheme.colorScheme.primary,
                     enabled = inputText.isNotEmpty() && isActive,
                     onClick = {
                         val text = inputText
@@ -364,9 +399,7 @@ fun TerminalScreen(
                                 .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
                         }
                     }
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = stringResource(R.string.action_send), tint = MaterialTheme.colorScheme.primary)
-                }
+                )
             }
         }
     }

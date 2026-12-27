@@ -36,7 +36,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +65,7 @@ import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
+import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 import java.text.SimpleDateFormat
@@ -147,12 +147,11 @@ fun HostsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.hosts_title)) },
                 actions = {
-                    IconButton(onClick = { showDiscovery = true }) {
-                        Icon(Icons.Rounded.Radar, contentDescription = stringResource(R.string.discovery_title))
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
-                    }
+                    TooltipIconButton(
+                        tooltip = stringResource(R.string.action_settings),
+                        icon = Icons.Rounded.Settings,
+                        onClick = onOpenSettings
+                    )
                 }
             )
         }
@@ -243,11 +242,13 @@ fun HostsScreen(
                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         }
                                     }) { Text(stringResource(R.string.action_ping)) }
-                                    IconButton(onClick = {
-                                        scope.launch { container.repository.deleteEndpoint(ep.id) }
-                                    }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete))
-                                    }
+                                    TooltipIconButton(
+                                        tooltip = stringResource(R.string.action_delete),
+                                        icon = Icons.Rounded.DeleteOutline,
+                                        onClick = {
+                                            scope.launch { container.repository.deleteEndpoint(ep.id) }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -284,7 +285,14 @@ fun HostsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(item.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        Text(
+                                            text = buildString {
+                                                append(item.title)
+                                                item.versionTag?.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         Text(
                                             text = if (item.succeeded) "OK" else "FAIL",
                                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelMedium),
@@ -300,22 +308,31 @@ fun HostsScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                             Text("SHA: ${sha.take(18)}…", style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall))
                                             Row {
-                                                IconButton(onClick = {
-                                                    val cm = context.getSystemService(ClipboardManager::class.java)
-                                                    cm.setPrimaryClip(ClipData.newPlainText("SHA-256", sha))
-                                                    Toast.makeText(context, context.getString(R.string.toast_sha_copied), Toast.LENGTH_SHORT).show()
-                                                }, modifier = Modifier.size(32.dp)) {
-                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.action_copy), modifier = Modifier.size(16.dp))
-                                                }
+                                                TooltipIconButton(
+                                                    tooltip = stringResource(R.string.action_copy_sha),
+                                                    icon = Icons.Rounded.ContentCopy,
+                                                    modifier = Modifier.size(32.dp),
+                                                    iconModifier = Modifier.size(16.dp),
+                                                    onClick = {
+                                                        val cm = context.getSystemService(ClipboardManager::class.java)
+                                                        cm.setPrimaryClip(ClipData.newPlainText("SHA-256", sha))
+                                                        Toast.makeText(context, context.getString(R.string.toast_sha_copied), Toast.LENGTH_SHORT).show()
+                                                    }
+                                                )
                                                 val ep = endpoints.firstOrNull { it.id == item.endpointId }
                                                 val src = sources.firstOrNull { it.id == item.sourceId }
                                                 if (ep != null && src != null) {
-                                                    IconButton(onClick = {
-                                                        container.transferCoordinator.sendBinarySource(ep, src)
-                                                        onJumpToStream()
-                                                    }, modifier = Modifier.size(32.dp)) {
-                                                        Icon(Icons.Rounded.Replay, contentDescription = "Resend", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                                    }
+                                                    TooltipIconButton(
+                                                        tooltip = stringResource(R.string.action_resend),
+                                                        icon = Icons.Rounded.Replay,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(32.dp),
+                                                        iconModifier = Modifier.size(18.dp),
+                                                        onClick = {
+                                                            container.transferCoordinator.sendBinarySource(ep, src)
+                                                            onJumpToStream()
+                                                        }
+                                                    )
                                                 }
                                             }
                                         }

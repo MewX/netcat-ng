@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.mewx.nc.data.NetcatRepository
+import org.mewx.nc.data.RemoteSourceVersionManager
+import org.mewx.nc.data.UpdateCheckOutcome
 import org.mewx.nc.data.db.BinarySourceEntity
 import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
@@ -23,7 +25,8 @@ import org.mewx.nc.data.db.TransferHistoryEntity
 import org.mewx.nc.engine.FlowRunEvent
 import org.mewx.nc.engine.FlowRunner
 import org.mewx.nc.engine.FlowStepSpec
-import org.mewx.nc.engine.GithubReleaseResult
+import org.mewx.nc.engine.GithubAssetInfo
+import org.mewx.nc.engine.GithubReleaseSummary
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.RawTcpFileSender
 import org.mewx.nc.engine.RemoteSourceFetcher
@@ -55,6 +58,7 @@ data class ActiveTransferUiState(
     val speedLabel: String = "",
     val bytesLabel: String = "",
     val sha256Hex: String? = null,
+    val versionTag: String? = null,
     val replyPreviewUtf8: String? = null,
     val replyPreviewHex: String? = null,
     val flowStepIndex: Int = 0,
@@ -69,7 +73,7 @@ data class ActiveTransferUiState(
 }
 
 /**
- * Application-scoped transfer & flow execution coordinator that bridges `:core:netcat`,
+ * Application-scoped transfer, versioned release, & flow coordinator that bridges `:core:netcat`,
  * `:core:data`, Android SAF URIs, and [TransferForegroundService].
  */
 class TransferCoordinator(
@@ -81,6 +85,12 @@ class TransferCoordinator(
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val versionManager = RemoteSourceVersionManager(
+        cacheRootDir = File(appContext.cacheDir, "remote_blobs"),
+        fetcher = remoteFetcher,
+        persistSource = { repository.saveBinarySource(it) }
+    )
 
     private val _state = MutableStateFlow(ActiveTransferUiState())
     val state: StateFlow<ActiveTransferUiState> = _state.asStateFlow()
@@ -108,12 +118,61 @@ class TransferCoordinator(
         }
     }
 
-    fun refreshRemoteSource(source: BinarySourceEntity, onResult: (Result<BinarySourceEntity>) -> Unit = {}) {
+    /**
+     * Non-destructive update check: NEVER overwrites the user's pinned/cached version.
+     */
+    fun checkForUpdate(source: BinarySourceEntity, onResult: (Result<UpdateCheckOutcome>) -> Unit = {}) {
         scope.launch {
-            val result = runCatching { ensureRemoteSourceCached(source, forceCheck = true) }
+            val result = runCatching { versionManager.checkForUpdate(source) }
             onResult(result)
         }
     }
+
+    /**
+     * Explicitly upgrades a source to its pending `latestAvailableTag` (retaining previous copy for rollback).
+     */
+    fun applyPendingUpdate(source: BinarySourceEntity, onResult: (Result<BinarySourceEntity>) -> Unit = {}) {
+        scope.launch {
+            val result = runCatching { versionManager.applyPendingUpdate(source) }
+            onResult(result)
+        }
+    }
+
+    /**
+     * Downloads and pins a specific release tag + asset selected by the user.
+     */
+    fun installSpecificRelease(
+        source: BinarySourceEntity,
+        tagName: String,
+        asset: GithubAssetInfo,
+        updateAssetPattern: Boolean = false,
+        onResult: (Result<BinarySourceEntity>) -> Unit = {}
+    ) {
+        scope.launch {
+            val result = runCatching {
+                versionManager.installSpecificRelease(
+                    source = source,
+                    tagName = tagName,
+                    asset = asset,
+                    updateAssetPattern = updateAssetPattern
+                )
+            }
+            onResult(result)
+        }
+    }
+
+    /**
+     * Offline rollback to the previously cached version if present on disk.
+     */
+    fun rollbackToPreviousVersion(source: BinarySourceEntity, onResult: (Result<BinarySourceEntity>) -> Unit = {}) {
+        scope.launch {
+            val result = runCatching { versionManager.rollbackToPreviousVersion(source) }
+            onResult(result)
+        }
+    }
+
+    suspend fun listReleasesForPicker(repoSpec: String): Result<List<GithubReleaseSummary>> =
+        runCatching { versionManager.listReleasesForPicker(repoSpec) }
 
     fun sendBinarySource(
         endpoint: EndpointEntity,
@@ -132,12 +191,18 @@ class TransferCoordinator(
                 title = source.name,
                 targetLabel = targetStr,
                 statusLine = "Preparing source…",
+                versionTag = source.activeVersionTag,
                 progressFraction = -1f
             )
             TransferForegroundService.startOrUpdate(appContext, "Streaming ${source.name}", "Preparing → $targetStr")
 
             try {
-                val (totalBytes, opener) = resolveSourceStream(source)
+                val resolved = resolveSourceStream(source)
+                val activeSource = resolved.updatedSource
+                val totalBytes = resolved.totalBytes
+                val opener = resolved.opener
+                val sentVersion = activeSource.activeVersionTag
+
                 val config = TcpSendConfig(
                     host = endpoint.host,
                     port = endpoint.port,
@@ -159,13 +224,21 @@ class TransferCoordinator(
                                 it.copy(
                                     phase = TransferPhase.WAITING_FOR_PORT,
                                     statusLine = detail,
+                                    versionTag = sentVersion,
                                     progressFraction = frac
                                 )
                             }
                             TransferForegroundService.startOrUpdate(appContext, "Waiting for port", detail)
                         }
                         is TransferEvent.Connecting -> {
-                            _state.update { it.copy(phase = TransferPhase.PREPARING, statusLine = "Connecting to $targetStr…", progressFraction = -1f) }
+                            _state.update {
+                                it.copy(
+                                    phase = TransferPhase.PREPARING,
+                                    statusLine = "Connecting to $targetStr…",
+                                    versionTag = sentVersion,
+                                    progressFraction = -1f
+                                )
+                            }
                         }
                         is TransferEvent.Streaming -> {
                             val pct = if (ev.fraction >= 0f) (ev.fraction * 100).toInt() else -1
@@ -179,12 +252,13 @@ class TransferCoordinator(
                                 it.copy(
                                     phase = TransferPhase.STREAMING,
                                     statusLine = "Streaming to $targetStr",
+                                    versionTag = sentVersion,
                                     progressFraction = ev.fraction,
                                     speedLabel = speed,
                                     bytesLabel = bytesTxt
                                 )
                             }
-                            TransferForegroundService.startOrUpdate(appContext, "Streaming ${source.name}", "$bytesTxt • $speed", pct)
+                            TransferForegroundService.startOrUpdate(appContext, "Streaming ${activeSource.name}", "$bytesTxt • $speed", pct)
                         }
                         is TransferEvent.WaitingReply -> {
                             _state.update { it.copy(statusLine = "EOF sent (half-closed) • awaiting reply…", progressFraction = 1f) }
@@ -208,15 +282,16 @@ class TransferCoordinator(
                     repository.recordHistory(
                         TransferHistoryEntity(
                             direction = TransferDirection.SEND_FILE.name,
-                            title = source.name,
+                            title = activeSource.name,
                             host = endpoint.host,
                             port = endpoint.port,
                             bytesTransferred = 0L,
                             durationMs = 0L,
-                            sourceId = source.id,
+                            sourceId = activeSource.id.takeIf { it != "share-temp" },
                             endpointId = endpoint.id,
                             succeeded = false,
-                            errorMessage = fullMsg
+                            errorMessage = fullMsg,
+                            versionTag = sentVersion
                         )
                     )
                 } else if (done != null) {
@@ -229,13 +304,14 @@ class TransferCoordinator(
                             progressFraction = 1f,
                             bytesLabel = HexCodec.formatBytesReadable(done.bytesSent),
                             sha256Hex = done.sha256Hex,
+                            versionTag = sentVersion,
                             replyPreviewUtf8 = replyUtf8,
                             replyPreviewHex = replyHex
                         )
                     }
-                    if (source.sha256Hex != done.sha256Hex || source.sizeBytes != done.bytesSent) {
+                    if (activeSource.id != "share-temp" && (activeSource.sha256Hex != done.sha256Hex || activeSource.sizeBytes != done.bytesSent)) {
                         repository.saveBinarySource(
-                            source.copy(
+                            activeSource.copy(
                                 sha256Hex = done.sha256Hex,
                                 sizeBytes = done.bytesSent,
                                 updatedAtMs = System.currentTimeMillis()
@@ -245,16 +321,17 @@ class TransferCoordinator(
                     repository.recordHistory(
                         TransferHistoryEntity(
                             direction = TransferDirection.SEND_FILE.name,
-                            title = source.name,
+                            title = activeSource.name,
                             host = endpoint.host,
                             port = endpoint.port,
                             bytesTransferred = done.bytesSent,
                             durationMs = done.durationMs,
                             sha256Hex = done.sha256Hex,
                             replyPreview = replyUtf8?.take(512),
-                            sourceId = source.id,
+                            sourceId = activeSource.id.takeIf { it != "share-temp" },
                             endpointId = endpoint.id,
-                            succeeded = true
+                            succeeded = true,
+                            versionTag = sentVersion
                         )
                     )
                 }
@@ -269,7 +346,14 @@ class TransferCoordinator(
         }
     }
 
-    fun sendSharedUri(endpoint: EndpointEntity, uri: Uri, displayName: String, sizeBytes: Long) {
+    fun sendSharedUri(
+        endpoint: EndpointEntity,
+        uri: Uri,
+        displayName: String,
+        sizeBytes: Long,
+        overrideWaitForPortSec: Int? = null,
+        overrideHalfClose: Boolean? = null
+    ) {
         val tempSource = BinarySourceEntity(
             id = "share-temp",
             name = displayName,
@@ -278,7 +362,7 @@ class TransferCoordinator(
             resolvedFileName = displayName,
             sizeBytes = sizeBytes
         )
-        sendBinarySource(endpoint, tempSource)
+        sendBinarySource(endpoint, tempSource, overrideWaitForPortSec, overrideHalfClose)
     }
 
     fun runFlow(
@@ -321,7 +405,7 @@ class TransferCoordinator(
                             requireNotNull(ep) { "Step ${idx + 1} (Send File) requires an endpoint" }
                             val src = step.sourceId?.let { sourcesById[it] }
                                 ?: error("Step ${idx + 1} references missing source '${step.sourceId}'")
-                            val (size, opener) = resolveSourceStream(src)
+                            val resolved = resolveSourceStream(src)
                             FlowStepSpec.SendStream(
                                 label = "Send ${src.name}",
                                 config = TcpSendConfig(
@@ -331,8 +415,8 @@ class TransferCoordinator(
                                     readReplyTimeoutMs = ep.readReplyTimeoutMs,
                                     bindToWifiLan = ep.bindToWifiLan
                                 ),
-                                totalBytes = size,
-                                openInputStream = opener
+                                totalBytes = resolved.totalBytes,
+                                openInputStream = resolved.opener
                             )
                         }
                         FlowStepType.DELAY_MS -> {
@@ -445,97 +529,41 @@ class TransferCoordinator(
         }
     }
 
-    private suspend fun resolveSourceStream(source: BinarySourceEntity): Pair<Long, () -> java.io.InputStream> {
+    private data class ResolvedStream(
+        val updatedSource: BinarySourceEntity,
+        val totalBytes: Long,
+        val opener: () -> java.io.InputStream
+    )
+
+    private suspend fun resolveSourceStream(source: BinarySourceEntity): ResolvedStream {
         return when (source.kindEnum()) {
             BinarySourceKind.LOCAL_SAF -> {
                 val uri = Uri.parse(source.uriOrUrl)
                 val meta = NetcatRepository.inspectSafUri(appContext, uri)
                 val size = if (meta.sizeBytes > 0) meta.sizeBytes else source.sizeBytes
-                size to {
+                ResolvedStream(source, size) {
                     appContext.contentResolver.openInputStream(uri)
                         ?: throw IOException("Unable to open local SAF file '${source.name}'. Please re-select the file.")
                 }
             }
             BinarySourceKind.GITHUB_RELEASE, BinarySourceKind.HTTPS_URL -> {
-                val existingPath = source.cachedBlobPath
-                val cachedFile = existingPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
-                val readySource = if (cachedFile != null) {
-                    source
-                } else {
-                    _state.update { it.copy(statusLine = "Fetching remote data blob (${source.uriOrUrl})…") }
-                    ensureRemoteSourceCached(source, forceCheck = false)
-                }
-                val blobFile = File(readySource.cachedBlobPath ?: error("Missing cached blob path"))
-                blobFile.length() to { FileInputStream(blobFile) }
-            }
-        }
-    }
-
-    private suspend fun ensureRemoteSourceCached(
-        source: BinarySourceEntity,
-        forceCheck: Boolean
-    ): BinarySourceEntity {
-        val cacheDir = File(appContext.cacheDir, "remote_blobs").apply { mkdirs() }
-        val safeFileName = source.id.replace(Regex("[^A-Za-z0-9_.-]"), "_") + ".blob"
-        val destFile = File(cacheDir, safeFileName)
-
-        return when (source.kindEnum()) {
-            BinarySourceKind.GITHUB_RELEASE -> {
-                val relResult = remoteFetcher.fetchLatestGithubRelease(
-                    ownerRepo = source.uriOrUrl,
-                    assetPattern = source.assetPattern,
-                    etag = if (forceCheck) source.cachedEtag else null
-                )
-                when (relResult) {
-                    is GithubReleaseResult.NotModified -> {
-                        if (destFile.isFile && destFile.length() > 0L) source
-                        else {
-                            val dlUrl = source.resolvedDownloadUrl.takeIf { it.isNotBlank() }
-                                ?: error("Release unchanged but no cached blob found; clear cache and retry")
-                            val blob = remoteFetcher.downloadNonExecutableBlob(dlUrl, destFile)
-                            val updated = source.copy(
-                                cachedBlobPath = blob.file.absolutePath,
-                                sizeBytes = blob.bytesDownloaded,
-                                sha256Hex = blob.sha256Hex,
-                                updatedAtMs = System.currentTimeMillis()
-                            )
-                            repository.saveBinarySource(updated)
-                            updated
-                        }
+                val hasCached = source.cachedBlobPath?.let { File(it) }?.let { it.isFile && it.length() > 0L } == true
+                if (!hasCached) {
+                    _state.update {
+                        it.copy(statusLine = "Downloading ${source.activeVersionTag ?: "latest"} (${source.uriOrUrl})…")
                     }
-                    is GithubReleaseResult.Release -> {
-                        val asset = relResult.matchingAssets.firstOrNull()
-                            ?: relResult.allAssets.firstOrNull()
-                            ?: error("No matching release asset found for '${source.assetPattern}' in ${relResult.repo} (${relResult.tagName})")
-                        val blob = remoteFetcher.downloadNonExecutableBlob(asset.downloadUrl, destFile)
-                        val updated = source.copy(
-                            resolvedFileName = asset.name,
-                            resolvedDownloadUrl = asset.downloadUrl,
-                            cachedBlobPath = blob.file.absolutePath,
-                            cachedTag = relResult.tagName,
-                            cachedEtag = relResult.etag,
-                            sizeBytes = blob.bytesDownloaded,
-                            sha256Hex = blob.sha256Hex,
-                            updatedAtMs = System.currentTimeMillis()
+                }
+                val (updated, blobFile) = versionManager.ensurePinnedBlobReady(source) { read, total ->
+                    val frac = if (total > 0L) (read.toFloat() / total.toFloat()).coerceIn(0f, 1f) else -1f
+                    _state.update {
+                        it.copy(
+                            statusLine = "Downloading ${source.name} (${HexCodec.formatBytesReadable(read)})…",
+                            progressFraction = frac
                         )
-                        repository.saveBinarySource(updated)
-                        updated
                     }
                 }
+                ResolvedStream(updated, blobFile.length()) { FileInputStream(blobFile) }
             }
-            BinarySourceKind.HTTPS_URL -> {
-                val blob = remoteFetcher.downloadNonExecutableBlob(source.uriOrUrl, destFile)
-                val updated = source.copy(
-                    resolvedDownloadUrl = source.uriOrUrl,
-                    cachedBlobPath = blob.file.absolutePath,
-                    sizeBytes = blob.bytesDownloaded,
-                    sha256Hex = blob.sha256Hex,
-                    updatedAtMs = System.currentTimeMillis()
-                )
-                repository.saveBinarySource(updated)
-                updated
-            }
-            BinarySourceKind.LOCAL_SAF -> source
         }
     }
 }

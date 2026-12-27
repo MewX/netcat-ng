@@ -25,7 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -49,12 +48,15 @@ import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
+import org.mewx.nc.data.prefs.WorkspaceMode
+import org.mewx.nc.ui.components.TooltipIconButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettingsState,
     onBack: () -> Unit,
+    onSelectWorkspaceMode: (WorkspaceMode) -> Unit,
     onUpdateModules: (EnabledModules) -> Unit,
     onSelectThemeStyle: (AppThemeStyle) -> Unit,
     onSelectDarkMode: (DarkModePreference) -> Unit,
@@ -68,9 +70,11 @@ fun SettingsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.action_settings)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
+                    TooltipIconButton(
+                        tooltip = stringResource(R.string.action_back),
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        onClick = onBack
+                    )
                 }
             )
         }
@@ -83,6 +87,32 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            SectionCard(title = stringResource(R.string.settings_section_mode)) {
+                listOf(
+                    WorkspaceMode.SIMPLE to (R.string.mode_simple_title to R.string.mode_simple_desc),
+                    WorkspaceMode.PRO to (R.string.mode_pro_title to R.string.mode_pro_desc)
+                ).forEach { (mode, resPair) ->
+                    val selected = settings.workspaceMode == mode
+                    OutlinedButton(
+                        onClick = { onSelectWorkspaceMode(mode) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = if (selected) {
+                            ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            ButtonDefaults.outlinedButtonColors()
+                        }
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(stringResource(resPair.first), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(resPair.second), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
             SectionCard(title = stringResource(R.string.settings_section_modules)) {
                 SwitchRow(
                     title = stringResource(R.string.module_listen_title),

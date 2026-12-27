@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
+import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.NetcatAppShell
 import org.mewx.nc.ui.hosts.HostsScreen
 import org.mewx.nc.ui.listen.ListenScreen
@@ -139,7 +140,7 @@ private fun NetcatRootApp(
         when {
             !settings.onboardingCompleted -> {
                 OnboardingScreen(
-                    initialModules = settings.enabledModules,
+                    initialWorkspaceMode = settings.workspaceMode,
                     initialThemeStyle = previewStyle ?: settings.themeStyle,
                     initialDarkMode = previewDarkMode ?: settings.darkMode,
                     onPreviewThemeChanged = { style, mode ->
@@ -149,9 +150,22 @@ private fun NetcatRootApp(
                     onImportPresetJsonClick = {
                         importPresetLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
-                    onComplete = { modules, style, mode ->
+                    onLoadStarterCommunityPack = FlavorPresetCatalog.builtInPresetPackJsonList().firstOrNull()?.let { packJson ->
+                        {
+                            scope.launch {
+                                container.repository.importPresetPackJson(packJson).onSuccess {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.toast_loaded_pack, it.packName),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                    onComplete = { mode, modules, style, dark ->
                         scope.launch {
-                            container.repository.completeOnboarding(modules, style, mode)
+                            container.repository.completeOnboarding(mode, modules, style, dark)
                             previewStyle = null
                             previewDarkMode = null
                         }
@@ -163,6 +177,9 @@ private fun NetcatRootApp(
                 SettingsScreen(
                     settings = settings,
                     onBack = { showSettings = false },
+                    onSelectWorkspaceMode = { mode ->
+                        scope.launch { container.repository.setWorkspaceMode(mode) }
+                    },
                     onUpdateModules = { modules ->
                         scope.launch { container.repository.setEnabledModules(modules) }
                     },
@@ -190,7 +207,10 @@ private fun NetcatRootApp(
                         NetcatTab.STREAM -> StreamScreen(
                             container = container,
                             settings = settings,
-                            onOpenSettings = { showSettings = true }
+                            onOpenSettings = { showSettings = true },
+                            onImportPresetPack = {
+                                importPresetLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            }
                         )
                         NetcatTab.LISTEN -> ListenScreen(
                             container = container,
@@ -198,6 +218,7 @@ private fun NetcatRootApp(
                         )
                         NetcatTab.TERMINAL -> TerminalScreen(
                             container = container,
+                            settings = settings,
                             onOpenSettings = { showSettings = true }
                         )
                         NetcatTab.HOSTS -> HostsScreen(
