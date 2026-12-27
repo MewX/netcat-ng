@@ -1,0 +1,142 @@
+package org.mewx.nc.data.db
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Relation
+
+@Entity(tableName = "endpoints")
+data class EndpointEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val host: String,
+    val port: Int,
+    val bindToWifiLan: Boolean = true,
+    val halfCloseOnEof: Boolean = true,
+    val readReplyTimeoutMs: Int = 1_500,
+    val waitForPortTimeoutSec: Int = 0,
+    val lastRttMs: Long? = null,
+    val sortOrder: Int = 0,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+enum class BinarySourceKind {
+    LOCAL_SAF,
+    GITHUB_RELEASE,
+    HTTPS_URL
+}
+
+@Entity(tableName = "binary_sources")
+data class BinarySourceEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val kind: String, // BinarySourceKind.name
+    val tag: String = "",
+    val uriOrUrl: String,
+    val assetPattern: String = "*",
+    val resolvedFileName: String = "",
+    val resolvedDownloadUrl: String = "",
+    val cachedBlobPath: String? = null,
+    val cachedTag: String? = null,
+    val cachedEtag: String? = null,
+    val sizeBytes: Long = -1L,
+    val sha256Hex: String? = null,
+    val sortOrder: Int = 0,
+    val updatedAtMs: Long = System.currentTimeMillis()
+) {
+    fun kindEnum(): BinarySourceKind =
+        runCatching { BinarySourceKind.valueOf(kind) }.getOrDefault(BinarySourceKind.LOCAL_SAF)
+}
+
+@Entity(tableName = "flows")
+data class FlowEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String = "",
+    val sortOrder: Int = 0,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+enum class FlowStepType {
+    WAIT_FOR_PORT,
+    SEND_SOURCE,
+    DELAY_MS,
+    SEND_PACKET
+}
+
+@Entity(
+    tableName = "flow_steps",
+    foreignKeys = [
+        ForeignKey(
+            entity = FlowEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["flowId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("flowId")]
+)
+data class FlowStepEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val flowId: String,
+    val stepOrder: Int,
+    val stepType: String, // FlowStepType.name
+    val endpointId: String? = null,
+    val sourceId: String? = null,
+    val durationMs: Long = 0L,
+    val timeoutSec: Int = 30,
+    val packetPayload: String = "",
+    val packetFormat: String = "UTF8",
+    val packetProtocol: String = "TCP"
+) {
+    fun stepTypeEnum(): FlowStepType =
+        runCatching { FlowStepType.valueOf(stepType) }.getOrDefault(FlowStepType.DELAY_MS)
+}
+
+data class FlowWithSteps(
+    @Embedded val flow: FlowEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "flowId"
+    )
+    val steps: List<FlowStepEntity>
+) {
+    val orderedSteps: List<FlowStepEntity>
+        get() = steps.sortedBy { it.stepOrder }
+}
+
+@Entity(tableName = "terminal_macros")
+data class TerminalMacroEntity(
+    @PrimaryKey val id: String,
+    val label: String,
+    val payload: String,
+    val format: String = "UTF8", // UTF8 | HEX
+    val lineEnding: String = "CRLF", // LF | CRLF | CR | NONE
+    val sortOrder: Int = 0
+)
+
+enum class TransferDirection {
+    SEND_FILE,
+    RECEIVE_FILE,
+    RUN_FLOW
+}
+
+@Entity(tableName = "transfer_history")
+data class TransferHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val direction: String, // TransferDirection.name
+    val title: String,
+    val host: String,
+    val port: Int,
+    val bytesTransferred: Long,
+    val durationMs: Long,
+    val sha256Hex: String? = null,
+    val replyPreview: String? = null,
+    val sourceId: String? = null,
+    val endpointId: String? = null,
+    val succeeded: Boolean,
+    val errorMessage: String? = null,
+    val timestampMs: Long = System.currentTimeMillis()
+)

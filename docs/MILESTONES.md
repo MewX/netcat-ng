@@ -31,10 +31,10 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] Unit tests for RFC1918 filtering, `/24` host enumeration, RTT ping, and permission guard state
 
 ## M3 — Persistence, SAF Binary Sources & Preset Pack Codec (`:core:data`)
-- [ ] Room database (`Endpoints`, `BinarySources`, `Flows` + `FlowSteps`, `TerminalMacros`, `TransferHistory`) with DAOs & Repositories
-- [ ] DataStore preferences (`EnabledModules`, `AppThemeStyle`, `DefaultSendOptions`, `OnboardingCompleted`)
-- [ ] `PresetPackCodec`: `.ncng.json` v1 import/export, schema validation, and merge helpers
-- [ ] Unit tests covering codec round-trips, invalid schema rejection, and repository logic
+- [x] Room database (`Endpoints`, `BinarySources`, `Flows` + `FlowSteps`, `TerminalMacros`, `TransferHistory`) with DAOs & Repositories
+- [x] DataStore preferences (`EnabledModules`, `AppThemeStyle`, `DefaultSendOptions`, `OnboardingCompleted`)
+- [x] `PresetPackCodec`: `.ncng.json` v1 import/export, schema validation, and merge helpers
+- [x] Unit tests covering codec round-trips, invalid schema rejection, and repository logic
 
 ## M4 — Material Design 3 Expressive Cobalt/Midnight Theme, Flavors & App Shell (`:app`)
 - [ ] `NetcatNgTheme`: `MaterialExpressiveTheme`, `MotionScheme.expressive()`, WCAG-verified `CobaltLight`, `MidnightBlack` (`#090A0F` + `#003791`), `PureOled` (`#000000`), `DeepCobalt` (`#050D21`), optional Dynamic Color, and tabular-nums monospace typography

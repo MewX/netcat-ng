@@ -1,0 +1,128 @@
+package org.mewx.nc.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+enum class AppThemeStyle {
+    MIDNIGHT_BLACK, // Default: Cobalt Light (Day) + Midnight Black #090A0F & #003791 (Night)
+    PURE_OLED,      // Night = Pure Black #000000 + #003791
+    DEEP_COBALT,    // Night = Deep Cobalt #050D21 + #00439C
+    DYNAMIC_SYSTEM  // Optional Android 12+ Material You wallpaper colors
+}
+
+enum class DarkModePreference {
+    SYSTEM,
+    DARK,
+    LIGHT
+}
+
+data class EnabledModules(
+    val listenEnabled: Boolean = true,
+    val terminalEnabled: Boolean = true
+)
+
+data class AppSettingsState(
+    val onboardingCompleted: Boolean = false,
+    val themeStyle: AppThemeStyle = AppThemeStyle.MIDNIGHT_BLACK,
+    val darkMode: DarkModePreference = DarkModePreference.SYSTEM,
+    val enabledModules: EnabledModules = EnabledModules(),
+    val selectedEndpointId: String? = null,
+    val defaultBindToWifiLan: Boolean = true,
+    val defaultHalfCloseOnEof: Boolean = true,
+    val defaultReadReplyMs: Int = 1_500,
+    val defaultWaitForPortSec: Int = 0
+)
+
+private val Context.netcatPrefsDataStore: DataStore<Preferences> by preferencesDataStore(name = "netcat_ng_prefs")
+
+class AppPreferencesStore(context: Context) {
+    private val dataStore = context.applicationContext.netcatPrefsDataStore
+
+    val settings: Flow<AppSettingsState> = dataStore.data.map { prefs ->
+        AppSettingsState(
+            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
+            themeStyle = prefs[KEY_THEME_STYLE]?.let {
+                runCatching { AppThemeStyle.valueOf(it) }.getOrNull()
+            } ?: AppThemeStyle.MIDNIGHT_BLACK,
+            darkMode = prefs[KEY_DARK_MODE]?.let {
+                runCatching { DarkModePreference.valueOf(it) }.getOrNull()
+            } ?: DarkModePreference.SYSTEM,
+            enabledModules = EnabledModules(
+                listenEnabled = prefs[KEY_MODULE_LISTEN] ?: true,
+                terminalEnabled = prefs[KEY_MODULE_TERMINAL] ?: true
+            ),
+            selectedEndpointId = prefs[KEY_SELECTED_ENDPOINT_ID],
+            defaultBindToWifiLan = prefs[KEY_DEFAULT_WIFI_BIND] ?: true,
+            defaultHalfCloseOnEof = prefs[KEY_DEFAULT_HALF_CLOSE] ?: true,
+            defaultReadReplyMs = prefs[KEY_DEFAULT_READ_REPLY_MS] ?: 1_500,
+            defaultWaitForPortSec = prefs[KEY_DEFAULT_WAIT_PORT_SEC] ?: 0
+        )
+    }
+
+    suspend fun completeOnboarding(enabledModules: EnabledModules, themeStyle: AppThemeStyle, darkMode: DarkModePreference) {
+        dataStore.edit { prefs ->
+            prefs[KEY_ONBOARDING_COMPLETED] = true
+            prefs[KEY_MODULE_LISTEN] = enabledModules.listenEnabled
+            prefs[KEY_MODULE_TERMINAL] = enabledModules.terminalEnabled
+            prefs[KEY_THEME_STYLE] = themeStyle.name
+            prefs[KEY_DARK_MODE] = darkMode.name
+        }
+    }
+
+    suspend fun setEnabledModules(enabledModules: EnabledModules) {
+        dataStore.edit { prefs ->
+            prefs[KEY_MODULE_LISTEN] = enabledModules.listenEnabled
+            prefs[KEY_MODULE_TERMINAL] = enabledModules.terminalEnabled
+        }
+    }
+
+    suspend fun setThemeStyle(style: AppThemeStyle) {
+        dataStore.edit { it[KEY_THEME_STYLE] = style.name }
+    }
+
+    suspend fun setDarkMode(mode: DarkModePreference) {
+        dataStore.edit { it[KEY_DARK_MODE] = mode.name }
+    }
+
+    suspend fun setSelectedEndpointId(endpointId: String?) {
+        dataStore.edit { prefs ->
+            if (endpointId == null) prefs.remove(KEY_SELECTED_ENDPOINT_ID)
+            else prefs[KEY_SELECTED_ENDPOINT_ID] = endpointId
+        }
+    }
+
+    suspend fun updateDefaultStreamOptions(
+        bindToWifiLan: Boolean,
+        halfCloseOnEof: Boolean,
+        readReplyMs: Int,
+        waitForPortSec: Int
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DEFAULT_WIFI_BIND] = bindToWifiLan
+            prefs[KEY_DEFAULT_HALF_CLOSE] = halfCloseOnEof
+            prefs[KEY_DEFAULT_READ_REPLY_MS] = readReplyMs.coerceIn(0, 30_000)
+            prefs[KEY_DEFAULT_WAIT_PORT_SEC] = waitForPortSec.coerceIn(0, 300)
+        }
+    }
+
+    companion object {
+        private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        private val KEY_THEME_STYLE = stringPreferencesKey("theme_style")
+        private val KEY_DARK_MODE = stringPreferencesKey("dark_mode")
+        private val KEY_MODULE_LISTEN = booleanPreferencesKey("module_listen_enabled")
+        private val KEY_MODULE_TERMINAL = booleanPreferencesKey("module_terminal_enabled")
+        private val KEY_SELECTED_ENDPOINT_ID = stringPreferencesKey("selected_endpoint_id")
+        private val KEY_DEFAULT_WIFI_BIND = booleanPreferencesKey("default_wifi_bind")
+        private val KEY_DEFAULT_HALF_CLOSE = booleanPreferencesKey("default_half_close")
+        private val KEY_DEFAULT_READ_REPLY_MS = intPreferencesKey("default_read_reply_ms")
+        private val KEY_DEFAULT_WAIT_PORT_SEC = intPreferencesKey("default_wait_port_sec")
+    }
+}
