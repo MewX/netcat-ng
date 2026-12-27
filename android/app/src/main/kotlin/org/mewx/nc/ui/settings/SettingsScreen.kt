@@ -2,6 +2,7 @@ package org.mewx.nc.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,7 @@ import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.ui.components.NetcatBrandTopBar
+import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
 import org.mewx.nc.ui.components.TooltipIconButton
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -135,54 +137,32 @@ fun SettingsScreen(
             }
 
             SectionCard(title = stringResource(R.string.settings_section_theme)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    DarkModePreference.entries.forEach { mode ->
-                        val active = settings.darkMode == mode
-                        val modeLabelRes = when (mode) {
-                            DarkModePreference.SYSTEM -> R.string.brightness_system
-                            DarkModePreference.DARK -> R.string.brightness_dark
-                            DarkModePreference.LIGHT -> R.string.brightness_light
-                        }
-                        FilledTonalButton(
-                            onClick = { onSelectDarkMode(mode) },
-                            modifier = Modifier.weight(1f),
-                            colors = if (active) {
-                                ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors()
+                val brightnessModes = DarkModePreference.entries
+                NetcatConnectedButtonGroup(
+                    labels = brightnessModes.map { mode ->
+                        stringResource(
+                            when (mode) {
+                                DarkModePreference.SYSTEM -> R.string.brightness_system
+                                DarkModePreference.DARK -> R.string.brightness_dark
+                                DarkModePreference.LIGHT -> R.string.brightness_light
                             }
-                        ) {
-                            Text(stringResource(modeLabelRes))
+                        )
+                    },
+                    selectedIndex = brightnessModes.indexOf(settings.darkMode).coerceAtLeast(0),
+                    onSelect = { idx -> onSelectDarkMode(brightnessModes[idx]) }
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SwitchRow(
+                        title = stringResource(R.string.theme_dynamic_title),
+                        subtitle = stringResource(R.string.theme_dynamic_desc),
+                        checked = settings.themeStyle == AppThemeStyle.DYNAMIC_SYSTEM,
+                        onCheckedChange = { enabled ->
+                            onSelectThemeStyle(
+                                if (enabled) AppThemeStyle.DYNAMIC_SYSTEM else AppThemeStyle.DEEP_COBALT
+                            )
                         }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        AppThemeStyle.MIDNIGHT_BLACK to R.string.theme_midnight_title,
-                        AppThemeStyle.PURE_OLED to R.string.theme_oled_title,
-                        AppThemeStyle.DEEP_COBALT to R.string.theme_cobalt_title,
-                        AppThemeStyle.DYNAMIC_SYSTEM to R.string.theme_dynamic_title
-                    ).forEach { (style, labelRes) ->
-                        val selected = settings.themeStyle == style
-                        OutlinedButton(
-                            onClick = { onSelectThemeStyle(style) },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = if (selected) {
-                                ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            } else {
-                                ButtonDefaults.outlinedButtonColors()
-                            }
-                        ) {
-                            Text(stringResource(labelRes))
-                        }
-                    }
+                    )
                 }
             }
 

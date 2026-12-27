@@ -74,6 +74,7 @@ import org.mewx.nc.engine.SessionState
 import org.mewx.nc.engine.TcpReceiveConfig
 import org.mewx.nc.service.TransferForegroundService
 import org.mewx.nc.ui.components.NetcatBrandTopBar
+import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
 import org.mewx.nc.ui.components.QrCodeBitmap
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
@@ -159,24 +160,14 @@ fun ListenScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                FilledTonalButton(
-                    onClick = { fileReceiveMode = true },
-                    modifier = Modifier.weight(1f),
-                    colors = if (fileReceiveMode) ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ) else ButtonDefaults.filledTonalButtonColors()
-                ) { Text(stringResource(R.string.listen_tab_file)) }
-                FilledTonalButton(
-                    onClick = { fileReceiveMode = false },
-                    modifier = Modifier.weight(1f),
-                    colors = if (!fileReceiveMode) ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ) else ButtonDefaults.filledTonalButtonColors()
-                ) { Text(stringResource(R.string.listen_tab_server)) }
-            }
+            NetcatConnectedButtonGroup(
+                labels = listOf(
+                    stringResource(R.string.listen_tab_file),
+                    stringResource(R.string.listen_tab_server)
+                ),
+                selectedIndex = if (fileReceiveMode) 0 else 1,
+                onSelect = { fileReceiveMode = (it == 0) }
+            )
 
             OutlinedTextField(
                 value = portText,

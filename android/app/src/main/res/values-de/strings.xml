@@ -307,4 +307,10 @@
     <string name="target_action_remove">Ziel entfernen</string>
     <string name="target_action_retry">Erneut versuchen</string>
     <string name="target_action_recheck">Neu prüfen</string>
+    <string name="community_presets_title">Community-Preset-Pakete</string>
+    <string name="community_presets_desc">Integrierte Open-Source-Pakete durchsuchen oder einzelne Repos auswählen</string>
+    <string name="community_presets_load_all">Ganzes Paket laden (%1$d Repos)</string>
+    <string name="community_presets_search_hint">Repositories filtern…</string>
+    <string name="community_presets_add_selected">Auswahl hinzufügen (%1$d)</string>
+    <string name="toast_added_selected_repos">%1$d Repositories aus %2$s hinzugefügt</string>
 </resources>

@@ -214,7 +214,7 @@ private val DeepCobaltExtendedColors = MidnightDarkExtendedColors.copy(
     topBarEnd = Color(0xFF040C20)
 )
 
-val LocalNetcatExtendedColors = staticCompositionLocalOf { MidnightDarkExtendedColors }
+val LocalNetcatExtendedColors = staticCompositionLocalOf { DeepCobaltExtendedColors }
 
 val MonoTelemetryStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
@@ -259,7 +259,7 @@ val NetcatExpressiveTypography = Typography(
 @Composable
 fun NetcatNgTheme(
     darkModePreference: DarkModePreference = DarkModePreference.SYSTEM,
-    themeStyle: AppThemeStyle = AppThemeStyle.MIDNIGHT_BLACK,
+    themeStyle: AppThemeStyle = AppThemeStyle.DEEP_COBALT,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -276,14 +276,12 @@ fun NetcatNgTheme(
             if (useDark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         }
         !useDark -> CobaltLightColorScheme
-        themeStyle == AppThemeStyle.PURE_OLED -> PureOledMidnightColorScheme
-        themeStyle == AppThemeStyle.DEEP_COBALT -> DeepCobaltDarkColorScheme
-        else -> MidnightBlackColorScheme
+        else -> DeepCobaltDarkColorScheme
     }
 
     val extended = when {
         isDynamic -> {
-            val base = if (useDark) MidnightDarkExtendedColors else LightCobaltExtendedColors
+            val base = if (useDark) DeepCobaltExtendedColors else LightCobaltExtendedColors
             base.copy(
                 brandBlue = colorScheme.primary,
                 onBrandBlue = colorScheme.onPrimary,
@@ -300,9 +298,7 @@ fun NetcatNgTheme(
             )
         }
         !useDark -> LightCobaltExtendedColors
-        themeStyle == AppThemeStyle.PURE_OLED -> PureOledExtendedColors
-        themeStyle == AppThemeStyle.DEEP_COBALT -> DeepCobaltExtendedColors
-        else -> MidnightDarkExtendedColors
+        else -> DeepCobaltExtendedColors
     }
 
     val view = LocalView.current

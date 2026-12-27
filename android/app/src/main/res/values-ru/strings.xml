@@ -307,4 +307,10 @@
     <string name="target_action_remove">Удалить цель</string>
     <string name="target_action_retry">Повторить</string>
     <string name="target_action_recheck">Проверить снова</string>
+    <string name="community_presets_title">Пакеты сообщества</string>
+    <string name="community_presets_desc">Обзор встроенных пакетов с открытым исходным кодом или выбор отдельных репозиториев</string>
+    <string name="community_presets_load_all">Загрузить весь пакет (%1$d репо)</string>
+    <string name="community_presets_search_hint">Фильтр репозиториев…</string>
+    <string name="community_presets_add_selected">Добавить выбранные (%1$d)</string>
+    <string name="toast_added_selected_repos">Добавлено репозиториев: %1$d из %2$s</string>
 </resources>

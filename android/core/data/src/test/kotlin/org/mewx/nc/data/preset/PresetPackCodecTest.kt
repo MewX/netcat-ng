@@ -108,9 +108,9 @@ class PresetPackCodecTest {
     }
 
     @Test
-    fun defaultPreferencesUseMidnightBlackThemeAndRequireOnboarding() {
+    fun defaultPreferencesUseDeepCobaltThemeAndRequireOnboarding() {
         val defaults = AppSettingsState()
-        assertEquals(AppThemeStyle.MIDNIGHT_BLACK, defaults.themeStyle)
+        assertEquals(AppThemeStyle.DEEP_COBALT, defaults.themeStyle)
         assertEquals(DarkModePreference.SYSTEM, defaults.darkMode)
         assertEquals(WorkspaceMode.SIMPLE, defaults.workspaceMode)
         assertEquals(false, defaults.onboardingCompleted)

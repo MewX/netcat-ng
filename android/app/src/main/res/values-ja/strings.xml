@@ -307,4 +307,10 @@
     <string name="target_action_remove">接続先を削除</string>
     <string name="target_action_retry">再試行</string>
     <string name="target_action_recheck">再確認</string>
+    <string name="community_presets_title">コミュニティプリセット</string>
+    <string name="community_presets_desc">内蔵オープンソースパックを一括読み込み、または個別選択して追加</string>
+    <string name="community_presets_load_all">パック全体を読み込む (%1$d 件)</string>
+    <string name="community_presets_search_hint">リポジトリを絞り込み…</string>
+    <string name="community_presets_add_selected">選択した項目を追加 (%1$d)</string>
+    <string name="toast_added_selected_repos">%2$s から %1$d 件のリポジトリを追加しました</string>
 </resources>

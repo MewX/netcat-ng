@@ -12,10 +12,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 enum class AppThemeStyle {
-    MIDNIGHT_BLACK, // Default: Cobalt Light (Day) + Midnight Black #090A0F & #003791 (Night)
-    PURE_OLED,      // Night = Pure Black #000000 + #003791
-    DEEP_COBALT,    // Night = Deep Cobalt #050D21 + #00439C
-    DYNAMIC_SYSTEM  // Optional Android 12+ Material You wallpaper colors
+    MIDNIGHT_BLACK, // Legacy alias -> normalized to DEEP_COBALT
+    PURE_OLED,      // Legacy alias -> normalized to DEEP_COBALT
+    DEEP_COBALT,    // Default: Cobalt Light (Day) + Deep Cobalt Night (#040C20 & #00439C)
+    DYNAMIC_SYSTEM  // Optional Android 12+ Material You wallpaper colors (Light & Dark)
 }
 
 enum class DarkModePreference {
@@ -42,7 +42,7 @@ data class EnabledModules(
 data class AppSettingsState(
     val onboardingCompleted: Boolean = false,
     val workspaceMode: WorkspaceMode = WorkspaceMode.SIMPLE,
-    val themeStyle: AppThemeStyle = AppThemeStyle.MIDNIGHT_BLACK,
+    val themeStyle: AppThemeStyle = AppThemeStyle.DEEP_COBALT,
     val darkMode: DarkModePreference = DarkModePreference.SYSTEM,
     val enabledModules: EnabledModules = EnabledModules(),
     val selectedEndpointId: String? = null,
@@ -68,9 +68,10 @@ class AppPreferencesStore(context: Context) {
         AppSettingsState(
             onboardingCompleted = onboardingCompleted,
             workspaceMode = inferredMode,
-            themeStyle = prefs[KEY_THEME_STYLE]?.let {
-                runCatching { AppThemeStyle.valueOf(it) }.getOrNull()
-            } ?: AppThemeStyle.MIDNIGHT_BLACK,
+            themeStyle = when (prefs[KEY_THEME_STYLE]) {
+                AppThemeStyle.DYNAMIC_SYSTEM.name -> AppThemeStyle.DYNAMIC_SYSTEM
+                else -> AppThemeStyle.DEEP_COBALT
+            },
             darkMode = prefs[KEY_DARK_MODE]?.let {
                 runCatching { DarkModePreference.valueOf(it) }.getOrNull()
             } ?: DarkModePreference.SYSTEM,

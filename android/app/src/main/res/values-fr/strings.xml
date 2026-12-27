@@ -307,4 +307,10 @@
     <string name="target_action_remove">Supprimer cette cible</string>
     <string name="target_action_retry">Réessayer</string>
     <string name="target_action_recheck">Revérifier</string>
+    <string name="community_presets_title">Packs communautaires</string>
+    <string name="community_presets_desc">Parcourir les packs open source intégrés ou choisir des dépôts précis</string>
+    <string name="community_presets_load_all">Tout charger (%1$d dépôts)</string>
+    <string name="community_presets_search_hint">Filtrer les dépôts…</string>
+    <string name="community_presets_add_selected">Ajouter la sélection (%1$d)</string>
+    <string name="toast_added_selected_repos">%1$d dépôts ajoutés depuis %2$s</string>
 </resources>

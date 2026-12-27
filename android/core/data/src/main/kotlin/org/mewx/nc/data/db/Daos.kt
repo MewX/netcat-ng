@@ -114,5 +114,5 @@ interface TransferHistoryDao {
     suspend fun clearAll()
 
     @Query("DELETE FROM transfer_history WHERE id = :id")
-    suspend fun deleteById(id: String)
+    suspend fun deleteById(id: Long)
 }

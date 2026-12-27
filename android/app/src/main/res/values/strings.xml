@@ -312,4 +312,10 @@
     <string name="target_action_remove">Remove target</string>
     <string name="target_action_retry">Retry</string>
     <string name="target_action_recheck">Re-check</string>
+    <string name="community_presets_title">Community Preset Packs</string>
+    <string name="community_presets_desc">Browse built-in open-source packs or pick individual repositories</string>
+    <string name="community_presets_load_all">Load Full Pack (%1$d repos)</string>
+    <string name="community_presets_search_hint">Filter repositories…</string>
+    <string name="community_presets_add_selected">Add Selected (%1$d)</string>
+    <string name="toast_added_selected_repos">Added %1$d repositories from %2$s</string>
 </resources>

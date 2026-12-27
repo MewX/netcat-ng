@@ -307,4 +307,10 @@
     <string name="target_action_remove">Remover destino</string>
     <string name="target_action_retry">Tentar novamente</string>
     <string name="target_action_recheck">Verificar novamente</string>
+    <string name="community_presets_title">Pacotes da comunidade</string>
+    <string name="community_presets_desc">Explore pacotes open source integrados ou escolha repositórios específicos</string>
+    <string name="community_presets_load_all">Carregar pacote completo (%1$d repos)</string>
+    <string name="community_presets_search_hint">Filtrar repositórios…</string>
+    <string name="community_presets_add_selected">Adicionar selecionados (%1$d)</string>
+    <string name="toast_added_selected_repos">Adicionados %1$d repositórios de %2$s</string>
 </resources>

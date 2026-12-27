@@ -48,6 +48,7 @@ import org.mewx.nc.network.DiscoveredLanHost
 import org.mewx.nc.network.LanConnectionStatus
 import org.mewx.nc.network.LanDiscoveryEngine
 import org.mewx.nc.DEFAULT_TCP_PORT
+import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 
@@ -102,40 +103,18 @@ fun LanDiscoveryBottomSheet(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                FilledTonalButton(
-                    onClick = {
-                        activeJob?.cancel()
-                        scanning = false
-                        useMdns = false
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = if (!useMdns) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else ButtonDefaults.filledTonalButtonColors()
-                ) {
-                    Text(stringResource(R.string.discovery_mode_port))
+            NetcatConnectedButtonGroup(
+                labels = listOf(
+                    stringResource(R.string.discovery_mode_port),
+                    stringResource(R.string.discovery_mode_mdns)
+                ),
+                selectedIndex = if (!useMdns) 0 else 1,
+                onSelect = { idx ->
+                    activeJob?.cancel()
+                    scanning = false
+                    useMdns = (idx == 1)
                 }
-                FilledTonalButton(
-                    onClick = {
-                        activeJob?.cancel()
-                        scanning = false
-                        useMdns = true
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = if (useMdns) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else ButtonDefaults.filledTonalButtonColors()
-                ) {
-                    Text(stringResource(R.string.discovery_mode_mdns))
-                }
-            }
+            )
 
             if (!useMdns) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

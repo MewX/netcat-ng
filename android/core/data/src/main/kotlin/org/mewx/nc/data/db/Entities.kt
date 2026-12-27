@@ -189,7 +189,8 @@ data class TerminalMacroEntity(
 enum class TransferDirection {
     SEND_FILE,
     RECEIVE_FILE,
-    RUN_FLOW
+    RUN_FLOW,
+    TERMINAL_SESSION
 }
 
 @Entity(tableName = "transfer_history")

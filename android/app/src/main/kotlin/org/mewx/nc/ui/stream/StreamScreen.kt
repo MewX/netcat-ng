@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -118,9 +119,12 @@ import org.mewx.nc.data.db.FlowStepType
 import org.mewx.nc.data.db.FlowWithSteps
 import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.WorkspaceMode
+import org.mewx.nc.data.preset.PresetPackCodec
+import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.DefaultRemoteSourceFetcher
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
+import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
 import org.mewx.nc.ui.components.NetcatBrandTopBar
@@ -163,6 +167,7 @@ fun StreamScreen(
     var showEndpointEditorDialog by remember { mutableStateOf(false) }
     var editingEndpoint by remember { mutableStateOf<EndpointEntity?>(null) }
     var showAddMenuSheet by remember { mutableStateOf(false) }
+    var showCommunityPresetSheet by remember { mutableStateOf(false) }
     var showGithubPickerSheet by remember { mutableStateOf(false) }
     var githubPickerTargetSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
     var showHttpsDialog by remember { mutableStateOf(false) }
@@ -510,6 +515,19 @@ fun StreamScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (FlavorPresetCatalog.isCommunityEdition) {
+                                Button(
+                                    onClick = { showCommunityPresetSheet = true },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.community_presets_title))
+                                }
+                            }
                         }
                     }
                 }
@@ -580,6 +598,17 @@ fun StreamScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(stringResource(R.string.send_add_sheet_title), style = MaterialTheme.typography.titleLarge)
+                if (FlavorPresetCatalog.isCommunityEdition) {
+                    AddActionRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = stringResource(R.string.community_presets_title),
+                        subtitle = stringResource(R.string.community_presets_desc),
+                        onClick = {
+                            showAddMenuSheet = false
+                            showCommunityPresetSheet = true
+                        }
+                    )
+                }
                 AddActionRow(
                     icon = Icons.Rounded.Description,
                     title = stringResource(R.string.send_add_local_save),
@@ -629,6 +658,59 @@ fun StreamScreen(
                 )
             }
         }
+    }
+
+    // Built-in Community Preset Packs cherry-picker (ONLY reachable in `foss` flavor)
+    if (showCommunityPresetSheet && FlavorPresetCatalog.isCommunityEdition) {
+        CommunityPresetPickerSheet(
+            onLoadFullPack = { rawJson, _ ->
+                showCommunityPresetSheet = false
+                scope.launch {
+                    container.repository.importPresetPackJson(rawJson).fold(
+                        onSuccess = { summary ->
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_loaded_pack, summary.packName),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onFailure = { err ->
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    )
+                }
+            },
+            onAddSelectedSources = { pack, pickedSources ->
+                showCommunityPresetSheet = false
+                scope.launch {
+                    val partialPack = PresetPackV1(
+                        schemaVersion = pack.schemaVersion,
+                        packName = pack.packName,
+                        description = pack.description,
+                        endpoints = if (endpoints.isEmpty()) pack.endpoints.take(1) else emptyList(),
+                        remoteSources = pickedSources
+                    )
+                    val mapped = PresetPackCodec.toEntities(partialPack)
+                    mapped.endpoints.forEach { ep ->
+                        container.repository.saveEndpoint(ep)
+                        container.repository.setSelectedEndpointId(ep.id)
+                    }
+                    mapped.remoteSources.forEach { src ->
+                        container.repository.saveBinarySource(src)
+                    }
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_added_selected_repos, mapped.remoteSources.size, pack.packName),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onDismiss = { showCommunityPresetSheet = false }
+        )
     }
 
     // Target Switcher Bottom Sheet

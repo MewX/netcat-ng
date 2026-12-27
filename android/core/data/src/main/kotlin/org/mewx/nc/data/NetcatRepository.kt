@@ -109,6 +109,7 @@ class NetcatRepository(
 
     // History
     suspend fun recordHistory(entry: TransferHistoryEntity): Long = db.transferHistoryDao().insert(entry)
+    suspend fun deleteHistoryItem(id: Long) = db.transferHistoryDao().deleteById(id)
     suspend fun clearHistory() = db.transferHistoryDao().clearAll()
 
     // Preset Packs (.ncng.json)

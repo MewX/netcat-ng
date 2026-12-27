@@ -21,6 +21,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 enum class SessionMode {
     TCP_CLIENT,
@@ -89,17 +90,40 @@ data class SessionSnapshot(
     val entries: List<TerminalEntry> = emptyList()
 )
 
+data class TerminalSessionSummary(
+    val mode: SessionMode,
+    val host: String,
+    val port: Int,
+    val txBytes: Long,
+    val rxBytes: Long,
+    val durationMs: Long,
+    val succeeded: Boolean,
+    val errorMessage: String? = null
+)
+
 /**
  * Interactive TCP/UDP Client & Server engine backed by a bounded ring buffer ([maxEntries])
  * so high-frequency streams never stall Compose UI rendering.
  */
 class InteractiveSocketSession(
     private val socketProvider: SocketProvider = DefaultSocketProvider,
-    private val maxEntries: Int = 5_000
+    private val maxEntries: Int = 5_000,
+    private val onSessionEnded: ((TerminalSessionSummary) -> Unit)? = null
 ) : Closeable {
+
+    private data class ActiveSessionMeta(
+        val mode: SessionMode,
+        val host: String,
+        val port: Int,
+        val startedAtMs: Long,
+        val txAtStart: Long,
+        val rxAtStart: Long,
+        @Volatile var connectedOnce: Boolean = false
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val idCounter = AtomicLong(1L)
+    private val activeSessionMeta = AtomicReference<ActiveSessionMeta?>(null)
 
     private val _snapshot = MutableStateFlow(SessionSnapshot())
     val snapshot: StateFlow<SessionSnapshot> = _snapshot.asStateFlow()
@@ -120,6 +144,16 @@ class InteractiveSocketSession(
     ) {
         disconnect()
         activeMode = SessionMode.TCP_CLIENT
+        val snapNow = _snapshot.value
+        val meta = ActiveSessionMeta(
+            mode = SessionMode.TCP_CLIENT,
+            host = host.trim(),
+            port = port,
+            startedAtMs = System.currentTimeMillis(),
+            txAtStart = snapNow.txBytes,
+            rxAtStart = snapNow.rxBytes
+        )
+        activeSessionMeta.set(meta)
         _snapshot.update { it.copy(state = SessionState.CONNECTING, statusDetail = "Connecting to $host:$port…") }
 
         activeJob = scope.launch {
@@ -128,6 +162,7 @@ class InteractiveSocketSession(
                 socket.tcpNoDelay = true
                 socket.connect(InetSocketAddress(host.trim(), port), timeoutMs)
                 tcpSocket = socket
+                meta.connectedOnce = true
                 _snapshot.update { it.copy(state = SessionState.CONNECTED, statusDetail = "Connected to $host:$port") }
                 appendSystem("Connected to $host:$port")
 
@@ -143,11 +178,14 @@ class InteractiveSocketSession(
                 }
                 appendSystem("Peer closed connection")
                 _snapshot.update { it.copy(state = SessionState.DISCONNECTED, statusDetail = "Disconnected") }
+                emitSessionEndedIfActive(succeeded = true, errorMessage = null)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                appendSystem("Error: ${t.message ?: t.javaClass.simpleName}")
-                _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = t.message ?: "Connection error") }
+                val errMsg = t.message ?: t.javaClass.simpleName
+                appendSystem("Error: $errMsg")
+                _snapshot.update { it.copy(state = SessionState.ERROR, statusDetail = errMsg) }
+                emitSessionEndedIfActive(succeeded = meta.connectedOnce, errorMessage = if (meta.connectedOnce) null else errMsg)
             } finally {
                 runCatching { tcpSocket?.close() }
                 tcpSocket = null
@@ -160,6 +198,17 @@ class InteractiveSocketSession(
         activeMode = SessionMode.UDP_CLIENT
         udpRemoteHost = host.trim()
         udpRemotePort = port
+        val snapNow = _snapshot.value
+        val meta = ActiveSessionMeta(
+            mode = SessionMode.UDP_CLIENT,
+            host = udpRemoteHost,
+            port = udpRemotePort,
+            startedAtMs = System.currentTimeMillis(),
+            txAtStart = snapNow.txBytes,
+            rxAtStart = snapNow.rxBytes,
+            connectedOnce = true
+        )
+        activeSessionMeta.set(meta)
 
         activeJob = scope.launch {
             try {
@@ -354,6 +403,7 @@ class InteractiveSocketSession(
     }
 
     fun disconnect() {
+        emitSessionEndedIfActive(succeeded = true, errorMessage = null)
         runCatching { tcpSocket?.close() }
         runCatching { tcpServer?.close() }
         runCatching { udpSocket?.close() }
@@ -366,6 +416,28 @@ class InteractiveSocketSession(
         _snapshot.update {
             if (it.state == SessionState.IDLE) it
             else it.copy(state = SessionState.DISCONNECTED, statusDetail = "Disconnected")
+        }
+    }
+
+    private fun emitSessionEndedIfActive(succeeded: Boolean, errorMessage: String?) {
+        val meta = activeSessionMeta.getAndSet(null) ?: return
+        val snap = _snapshot.value
+        val txDelta = (snap.txBytes - meta.txAtStart).coerceAtLeast(0L)
+        val rxDelta = (snap.rxBytes - meta.rxAtStart).coerceAtLeast(0L)
+        val duration = (System.currentTimeMillis() - meta.startedAtMs).coerceAtLeast(1L)
+        runCatching {
+            onSessionEnded?.invoke(
+                TerminalSessionSummary(
+                    mode = meta.mode,
+                    host = meta.host,
+                    port = meta.port,
+                    txBytes = txDelta,
+                    rxBytes = rxDelta,
+                    durationMs = duration,
+                    succeeded = succeeded && meta.connectedOnce,
+                    errorMessage = errorMessage
+                )
+            )
         }
     }
 

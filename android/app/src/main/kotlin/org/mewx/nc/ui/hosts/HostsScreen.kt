@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -41,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
@@ -169,24 +174,42 @@ fun HostsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf(R.string.hosts_tab_endpoints, R.string.hosts_tab_history, R.string.hosts_tab_presets).forEachIndexed { idx, labelRes ->
-                    val sel = subTab == idx
-                    FilledTonalButton(
+            val tabLabels = listOf(
+                R.string.hosts_tab_endpoints,
+                R.string.hosts_tab_history,
+                R.string.hosts_tab_presets
+            )
+            SecondaryTabRow(
+                selectedTabIndex = subTab,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.primary
+            ) {
+                tabLabels.forEachIndexed { idx, labelRes ->
+                    Tab(
+                        selected = subTab == idx,
                         onClick = { subTab = idx },
-                        modifier = Modifier.weight(1f),
-                        colors = if (sel) ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) else ButtonDefaults.filledTonalButtonColors()
-                    ) { Text(stringResource(labelRes)) }
+                        text = {
+                            Text(
+                                text = stringResource(labelRes),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
-            when (subTab) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (subTab) {
                 0 -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
@@ -327,12 +350,28 @@ fun HostsScreen(
                                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelMedium),
                                             color = if (item.succeeded) extended.online else MaterialTheme.colorScheme.error
                                         )
+                                        TooltipIconButton(
+                                            tooltip = stringResource(R.string.action_delete),
+                                            icon = Icons.Rounded.DeleteOutline,
+                                            modifier = Modifier.size(32.dp),
+                                            iconModifier = Modifier.size(16.dp),
+                                            onClick = {
+                                                scope.launch { container.repository.deleteHistoryItem(item.id) }
+                                            }
+                                        )
                                     }
                                     Text(
                                         text = "${item.host}:${item.port} • ${HexCodec.formatBytesReadable(item.bytesTransferred)} • ${item.durationMs} ms • ${fmt.format(Date(item.timestampMs))}",
                                         style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    item.replyPreview?.takeIf { it.isNotBlank() }?.let { preview ->
+                                        Text(
+                                            text = preview,
+                                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                     item.sha256Hex?.let { sha ->
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                             Text("SHA: ${sha.take(18)}…", style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall))
@@ -376,7 +415,12 @@ fun HostsScreen(
                 }
 
                 else -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Card(
                             shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -455,6 +499,7 @@ fun HostsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

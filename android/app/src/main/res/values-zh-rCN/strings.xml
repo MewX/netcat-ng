@@ -307,4 +307,10 @@
     <string name="target_action_remove">清除此目标</string>
     <string name="target_action_retry">重试</string>
     <string name="target_action_recheck">重新检测</string>
+    <string name="community_presets_title">社区预设库</string>
+    <string name="community_presets_desc">浏览内置开源仓库合集，支持一键全导入或单选添加</string>
+    <string name="community_presets_load_all">一键加载整包（%1$d 个仓库）</string>
+    <string name="community_presets_search_hint">筛选仓库名称或关键词…</string>
+    <string name="community_presets_add_selected">添加已选（%1$d）</string>
+    <string name="toast_added_selected_repos">已从 %2$s 添加 %1$d 个仓库</string>
 </resources>

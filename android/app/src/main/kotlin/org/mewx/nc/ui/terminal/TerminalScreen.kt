@@ -67,6 +67,7 @@ import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.LineEnding
 import org.mewx.nc.engine.SessionState
 import org.mewx.nc.ui.components.NetcatBrandTopBar
+import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
@@ -174,8 +175,8 @@ fun TerminalScreen(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Protocol + Format bar
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            // Protocol + MD3e Connected Format bar
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilledTonalButton(
                     onClick = { useUdp = !useUdp },
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -184,21 +185,17 @@ fun TerminalScreen(
                     )
                 ) { Text(if (useUdp) "UDP" else "TCP") }
 
-                TerminalViewFormat.entries.forEach { f ->
-                    val sel = viewFormat == f
-                    FilledTonalButton(
-                        onClick = {
-                            viewFormat = f
-                            sendAsHex = (f == TerminalViewFormat.HEX)
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                        colors = if (sel) ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        ) else ButtonDefaults.filledTonalButtonColors()
-                    ) { Text(f.label) }
-                }
+                val formats = TerminalViewFormat.entries
+                NetcatConnectedButtonGroup(
+                    labels = formats.map { it.label },
+                    selectedIndex = formats.indexOf(viewFormat).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val picked = formats[idx]
+                        viewFormat = picked
+                        sendAsHex = (picked == TerminalViewFormat.HEX)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             // Pro Mode $ nc CLI mirror & quick saved host picker
