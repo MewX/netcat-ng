@@ -17,12 +17,12 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] Verify clean local build & CI green baseline
 
 ## M1 — Pure JVM Netcat Engine (`:core:netcat`) & Loopback Test Suite
-- [ ] `RawTcpFileSender`: buffered 128 KiB streaming, `shutdownOutput()` half-close, configurable peer reply capture (UTF-8/HEX), live `MB/s` + live SHA-256, `Wait-for-Port` polling & cancellation
-- [ ] `RemoteSourceFetcher`: pluggable source interface, direct GitHub Releases Public API parsing, `assetPattern` matching, ETag support, HTTPS stream relay & non-executable blob download + SHA-256
-- [ ] `FlowRunner`: multi-step sequential flow execution (`WaitForPort`, `SendSource`, `Delay`, `SendPacket`) with live step state & instant cancel
-- [ ] `TcpFileReceiver`: `nc -l -p <port> > output`, non-privileged port (`>= 1024`) guard, live speed & SHA-256
-- [ ] `InteractiveSocketSession`: TCP Client, UDP Client/Server, TCP Listener, `UTF-8`/`HEX` framing, bounded ring buffer
-- [ ] High-coverage JVM unit & real loopback socket integration tests
+- [x] `RawTcpFileSender`: buffered 128 KiB streaming, `shutdownOutput()` half-close, configurable peer reply capture (UTF-8/HEX), live `MB/s` + live SHA-256, `Wait-for-Port` polling & cancellation
+- [x] `RemoteSourceFetcher`: pluggable source interface, direct GitHub Releases Public API parsing, `assetPattern` matching, ETag support, HTTPS stream relay & non-executable blob download + SHA-256
+- [x] `FlowRunner`: multi-step sequential flow execution (`WaitForPort`, `SendSource`, `Delay`, `SendPacket`) with live step state & instant cancel
+- [x] `TcpFileReceiver`: `nc -l -p <port> > output`, non-privileged port (`>= 1024`) guard, live speed & SHA-256
+- [x] `InteractiveSocketSession`: TCP Client, UDP Client/Server, TCP Listener, `UTF-8`/`HEX` framing, bounded ring buffer
+- [x] High-coverage JVM unit & real loopback socket integration tests
 
 ## M2 — Android Local Network Plumbing & Compliant LAN Discovery (`:core:network`)
 - [ ] `LocalNetworkBinder`: RFC1918 & IPv6 local-scope detection + forced Wi-Fi/Ethernet `Network.socketFactory` binding
