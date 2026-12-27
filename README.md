@@ -1,7 +1,13 @@
-# Netcat NG
+<p align="center">
+  <img src="branding/netcat-ng-logo.svg" alt="Netcat NG Logo" width="112" height="112" />
+</p>
 
-[![Android CI](https://github.com/MewX/netcat-ng/actions/workflows/ci.yml/badge.svg)](https://github.com/MewX/netcat-ng/actions/workflows/ci.yml)
-[![Coverage Status](https://coveralls.io/repos/github/MewX/netcat-ng/badge.svg?branch=main)](https://coveralls.io/github/MewX/netcat-ng?branch=main)
+<h1 align="center">Netcat NG</h1>
+
+<p align="center">
+  <a href="https://github.com/MewX/netcat-ng/actions/workflows/ci.yml"><img src="https://github.com/MewX/netcat-ng/actions/workflows/ci.yml/badge.svg" alt="Android CI" /></a>
+  <a href="https://coveralls.io/github/MewX/netcat-ng?branch=main"><img src="https://coveralls.io/repos/github/MewX/netcat-ng/badge.svg?branch=main" alt="Coverage Status" /></a>
+</p>
 
 **Netcat NG: TCP & ELF Stream** (`org.mewx.nc`) is a free, open-source (Apache-2.0), serverless modern Netcat client for Android built with **100% pure Kotlin**, **Jetpack Compose**, and **Material Design 3 Expressive**.
 

@@ -77,9 +77,11 @@ netcat-ng/
 │   ├── MILESTONES.md
 │   └── RELEASE_CHECKLIST.md
 ├── scripts/
+│   ├── generate_launcher_icons.py              # Generates Android adaptive/monochrome/legacy vectors & Play 512px PNG
+│   ├── verify_i18n.py                          # Enforces <= 10 locales and 100% key/placeholder parity
 │   └── verify_play_compliance.py               # Automated Manifest permission & play flavor zero-leakage gate
-├── presets/                                    # [RESERVED] .ncng.json schema & neutral example preset packs
-├── branding/                                   # [RESERVED] Source SVGs, store feature graphics & screenshots
+├── presets/                                    # .ncng.json schema & neutral example preset packs
+├── branding/                                   # Source logo SVG, full-bleed SVG, and 512x512 Play Store PNG
 ├── website/                                    # [RESERVED] https://nc.mewx.org site (/presets, /privacy) deployed via Cloudflare Pages
 └── android/                                    # Android Studio root (settings.gradle.kts)
     ├── gradle/

@@ -2,18 +2,26 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M29,38 L46,54 L29,70 L35.5,76 L58.5,54 L35.5,32 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M56,42 L79,42 C81.2,42 83,43.8 83,46 C83,48.2 81.2,50 79,50 L56,50 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M52,58 L79,58 C81.2,58 83,59.8 83,62 C83,64.2 81.2,66 79,66 L52,66 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M62,70 L79,70 C81.2,70 83,71.8 83,74 C83,76.2 81.2,78 79,78 L62,78 Z" />
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <group
+        android:translateX="128"
+        android:translateY="128">
+        <!-- Network broadcast signal waves -->
+        <path
+            android:pathData="M363.9,106.5 A45.4,45.4 0 0,1 399.4,144.6"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="20.2"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M370.7,74.5 A78.1,78.1 0 0,1 431.9,140.0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="20.2"
+            android:strokeLineCap="round" />
+        <!-- Cat head silhouette with terminal prompt (>_) knocked out via evenOdd fill -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M238.6,183.6 C261.3,183.6 281.4,187.4 296.5,181.1 C314.2,173.6 331.8,143.3 345.7,139.5 C358.3,135.8 370.9,145.8 372.1,163.5 C374.7,191.2 377.2,218.9 381.0,244.1 C398.6,292.0 394.8,357.5 357.0,395.3 C324.3,428.1 281.4,435.6 238.6,435.6 C195.7,435.6 152.9,428.1 120.1,395.3 C82.3,357.5 78.6,292.0 96.2,244.1 C100.0,218.9 102.5,191.2 105.0,163.5 C106.3,145.8 118.9,135.8 131.5,139.5 C145.3,143.3 163.0,173.6 180.6,181.1 C195.7,187.4 215.9,183.6 238.6,183.6 Z M182.25,235.54 L232.65,265.84 A12.90,12.90 0 0,1 232.63,287.97 L182.23,318.17 A12.90,12.90 0 0,1 168.97,296.03 L200.93,276.88 L168.95,257.66 A12.90,12.90 0 0,1 182.25,235.54 Z M252.40,294.20 L305.40,294.20 A12.90,12.90 0 0,1 305.40,320.00 L252.40,320.00 A12.90,12.90 0 0,1 252.40,294.20 Z" />
+    </group>
 </vector>
