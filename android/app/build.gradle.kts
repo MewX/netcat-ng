@@ -1,3 +1,4 @@
+import com.android.build.api.variant.impl.VariantOutputImpl
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
@@ -114,6 +115,31 @@ android {
                     isIncludeNoLocationClasses = true
                     excludes = listOf("jdk.internal.*")
                 }
+            }
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val flavorName = variant.flavorName.orEmpty()
+        val prefix = if (flavorName.isNotEmpty()) {
+            "netcat-ng-$flavorName-${variant.buildType}"
+        } else {
+            "netcat-ng-${variant.buildType}"
+        }
+        variant.outputs.forEach { output ->
+            val versionName = output.versionName.orNull
+            val versionCode = output.versionCode.orNull
+            if (versionName != null && versionCode != null) {
+                val cleanVersion = if (flavorName.isNotEmpty()) {
+                    versionName.removeSuffix("-$flavorName")
+                } else {
+                    versionName
+                }
+                (output as? VariantOutputImpl)?.outputFileName?.set(
+                    "$prefix.v$cleanVersion.$versionCode.apk"
+                )
             }
         }
     }

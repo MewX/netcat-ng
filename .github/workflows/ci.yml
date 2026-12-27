@@ -176,6 +176,7 @@ jobs:
           test -s website/dist/presets/ps5-core.ncng.json
           test -s website/dist/presets/ps5-extended.ncng.json
           test -s website/dist/presets/ps4-community.ncng.json
+          test -s website/dist/images/screenshots/stream-connected-light.png
           test -s website/dist/images/screenshots/stream-wavy-transfer.png
           test -s website/dist/images/screenshots/terminal-dual-dark.png
           echo "[PASS] Website routes and assets verified."
