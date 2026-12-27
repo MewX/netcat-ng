@@ -15,23 +15,47 @@ import java.nio.file.Files
 class RemoteSourceFetcherTest {
 
     @Test
-    fun normalizesOwnerRepoAndMatchesGlobPatterns() {
+    fun normalizesGithubAndForgejoReposAndSuggestsVersionAgnosticPatterns() {
         assertEquals("MewX/netcat-ng", DefaultRemoteSourceFetcher.normalizeOwnerRepo("MewX/netcat-ng"))
         assertEquals(
             "MewX/netcat-ng",
             DefaultRemoteSourceFetcher.normalizeOwnerRepo("https://github.com/MewX/netcat-ng.git/")
         )
+        assertEquals(
+            "https://git.example.org/team/firmware",
+            DefaultRemoteSourceFetcher.normalizeOwnerRepo("https://git.example.org/team/firmware.git/")
+        )
+        val parsedForgejo = DefaultRemoteSourceFetcher.parseRepoSpec("https://git.example.org/team/firmware")
+        assertFalse(parsedForgejo.isGithub)
+        assertEquals("git.example.org", parsedForgejo.host)
+        assertEquals("team", parsedForgejo.owner)
+        assertEquals("firmware", parsedForgejo.repo)
+
         assertThrows(IllegalArgumentException::class.java) {
             DefaultRemoteSourceFetcher.normalizeOwnerRepo("invalid-repo")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DefaultRemoteSourceFetcher.normalizeOwnerRepo("https://github.com/a/../b")
         }
 
         assertTrue(DefaultRemoteSourceFetcher.matchesAssetPattern("firmware-v2.ELF", "*.elf"))
         assertTrue(DefaultRemoteSourceFetcher.matchesAssetPattern("stage1.bin", "stage?.bin"))
         assertFalse(DefaultRemoteSourceFetcher.matchesAssetPattern("readme.md", "*.elf"))
+
+        // Version-agnostic pattern suggestion
+        assertEquals("debugprobe.elf", DefaultRemoteSourceFetcher.suggestAssetPattern("debugprobe.elf"))
+        assertEquals("tool-*.elf", DefaultRemoteSourceFetcher.suggestAssetPattern("tool-14.0.10.elf"))
+        assertEquals("probe-riscv-*.elf", DefaultRemoteSourceFetcher.suggestAssetPattern("probe-riscv-v2_0_0.elf"))
+        assertTrue(
+            DefaultRemoteSourceFetcher.matchesAssetPattern(
+                "tool-14.1.0.elf",
+                DefaultRemoteSourceFetcher.suggestAssetPattern("tool-14.0.10.elf")
+            )
+        )
     }
 
     @Test
-    fun fetchesGithubReleaseParsesAssetsHonorsEtagAndDownloadsNonExecutableBlob() = runBlocking {
+    fun fetchesGithubReleaseListsMultipleVersionsHandlesRateLimitAndDownloadsBlob() = runBlocking {
         val blobBytes = ByteArray(128 * 1024) { (it % 251).toByte() }
         val expectedSha = HexCodec.sha256Hex(blobBytes)
 
@@ -49,13 +73,13 @@ class RemoteSourceFetcherTest {
             }
             val payload = """
                 {
-                  "tag_name": "v1.2.0",
-                  "name": "Sample v1.2.0",
-                  "html_url": "$baseUrl/release/v1.2.0",
+                  "tag_name": "v1.9.0",
+                  "name": "Sample v1.9.0",
+                  "html_url": "$baseUrl/release/v1.9.0",
                   "published_at": "2026-12-27T00:00:00Z",
                   "assets": [
                     {
-                      "name": "tool.elf",
+                      "name": "tool-1.9.0.elf",
                       "browser_download_url": "$baseUrl/redirect-blob",
                       "size": ${blobBytes.size}
                     },
@@ -70,6 +94,50 @@ class RemoteSourceFetcherTest {
             ex.responseHeaders.add("ETag", "\"etag-v1\"")
             ex.sendResponseHeaders(200, payload.size.toLong())
             ex.responseBody.use { it.write(payload) }
+        }
+
+        server.createContext("/repos/demo/sample/releases") { ex ->
+            val listPayload = """
+                [
+                  {
+                    "tag_name": "v1.9.0",
+                    "name": "Sample v1.9.0",
+                    "html_url": "$baseUrl/release/v1.9.0",
+                    "published_at": "2026-12-27T00:00:00Z",
+                    "prerelease": false,
+                    "draft": false,
+                    "assets": [
+                      { "name": "tool-1.9.0.elf", "browser_download_url": "$baseUrl/redirect-blob", "size": ${blobBytes.size} }
+                    ]
+                  },
+                  {
+                    "tag_name": "v1.8.0",
+                    "name": "Sample v1.8.0",
+                    "html_url": "$baseUrl/release/v1.8.0",
+                    "published_at": "2026-11-10T00:00:00Z",
+                    "prerelease": false,
+                    "draft": false,
+                    "assets": [
+                      { "name": "tool-1.8.0.elf", "browser_download_url": "$baseUrl/raw-blob", "size": ${blobBytes.size} }
+                    ]
+                  },
+                  {
+                    "tag_name": "draft-2.0",
+                    "draft": true,
+                    "assets": []
+                  }
+                ]
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(200, listPayload.size.toLong())
+            ex.responseBody.use { it.write(listPayload) }
+        }
+
+        server.createContext("/repos/demo/ratelimited/releases") { ex ->
+            ex.responseHeaders.add("X-RateLimit-Remaining", "0")
+            ex.responseHeaders.add("Retry-After", "120")
+            val body = """{"message":"API rate limit exceeded"}""".toByteArray()
+            ex.sendResponseHeaders(403, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
         }
 
         server.createContext("/redirect-blob") { ex ->
@@ -87,12 +155,31 @@ class RemoteSourceFetcherTest {
         try {
             val fetcher = DefaultRemoteSourceFetcher(githubApiBaseUrl = baseUrl)
 
+            // List multiple releases (draft filtered out)
+            val versions = fetcher.listGithubReleases("demo/sample", assetPattern = "*.elf")
+            assertEquals(2, versions.size)
+            assertEquals("v1.9.0", versions[0].tagName)
+            assertEquals("v1.8.0", versions[1].tagName)
+            assertEquals("tool-1.8.0.elf", versions[1].matchingAssets.single().name)
+
+            // Rate limit surfaces structured RemoteSourceHttpException with retry hint
+            var rateLimitedErr: RemoteSourceHttpException? = null
+            try {
+                fetcher.listGithubReleases("demo/ratelimited")
+            } catch (e: RemoteSourceHttpException) {
+                rateLimitedErr = e
+            }
+            assertEquals(403, rateLimitedErr?.httpCode)
+            assertEquals(120L, rateLimitedErr?.retryAfterSec)
+            assertTrue(rateLimitedErr?.message?.contains("rate limit", ignoreCase = true) == true)
+
+            // Latest release + ETag 304
             val first = fetcher.fetchLatestGithubRelease("demo/sample", assetPattern = "*.elf")
             assertTrue(first is GithubReleaseResult.Release)
             val rel = first as GithubReleaseResult.Release
-            assertEquals("v1.2.0", rel.tagName)
+            assertEquals("v1.9.0", rel.tagName)
             assertEquals(1, rel.matchingAssets.size)
-            assertEquals("tool.elf", rel.matchingAssets.first().name)
+            assertEquals("tool-1.9.0.elf", rel.matchingAssets.first().name)
             assertEquals(2, rel.allAssets.size)
 
             val second = fetcher.fetchLatestGithubRelease("demo/sample", assetPattern = "*.elf", etag = rel.etag)
@@ -106,7 +193,6 @@ class RemoteSourceFetcherTest {
                 assertEquals(expectedSha, downloaded.sha256Hex)
                 assertArrayEquals(blobBytes, dest.readBytes())
 
-                // Also verify direct stream relay (zero disk write)
                 val relayed = fetcher.openRemoteStream(rel.matchingAssets.first().downloadUrl).use {
                     it.inputStream.readBytes()
                 }

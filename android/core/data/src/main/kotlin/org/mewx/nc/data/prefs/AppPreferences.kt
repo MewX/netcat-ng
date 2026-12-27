@@ -24,6 +24,16 @@ enum class DarkModePreference {
     LIGHT
 }
 
+/**
+ * High-level user experience mode:
+ * - [SIMPLE]: Clean 2-tab Quick File & ELF Sender (ideal for single-purpose LAN ELF streaming).
+ * - [PRO]: Full 4-tab Netcat Toolkit with `$ nc` CLI command mirror, Listen (`nc -l`), Terminal, and Flows.
+ */
+enum class WorkspaceMode {
+    SIMPLE,
+    PRO
+}
+
 data class EnabledModules(
     val listenEnabled: Boolean = true,
     val terminalEnabled: Boolean = true
@@ -31,6 +41,7 @@ data class EnabledModules(
 
 data class AppSettingsState(
     val onboardingCompleted: Boolean = false,
+    val workspaceMode: WorkspaceMode = WorkspaceMode.SIMPLE,
     val themeStyle: AppThemeStyle = AppThemeStyle.MIDNIGHT_BLACK,
     val darkMode: DarkModePreference = DarkModePreference.SYSTEM,
     val enabledModules: EnabledModules = EnabledModules(),
@@ -47,8 +58,15 @@ class AppPreferencesStore(context: Context) {
     private val dataStore = context.applicationContext.netcatPrefsDataStore
 
     val settings: Flow<AppSettingsState> = dataStore.data.map { prefs ->
+        val listen = prefs[KEY_MODULE_LISTEN] ?: true
+        val terminal = prefs[KEY_MODULE_TERMINAL] ?: true
+        val savedMode = prefs[KEY_WORKSPACE_MODE]?.let {
+            runCatching { WorkspaceMode.valueOf(it) }.getOrNull()
+        }
+        val inferredMode = savedMode ?: if (listen || terminal) WorkspaceMode.PRO else WorkspaceMode.SIMPLE
         AppSettingsState(
             onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
+            workspaceMode = inferredMode,
             themeStyle = prefs[KEY_THEME_STYLE]?.let {
                 runCatching { AppThemeStyle.valueOf(it) }.getOrNull()
             } ?: AppThemeStyle.MIDNIGHT_BLACK,
@@ -56,8 +74,8 @@ class AppPreferencesStore(context: Context) {
                 runCatching { DarkModePreference.valueOf(it) }.getOrNull()
             } ?: DarkModePreference.SYSTEM,
             enabledModules = EnabledModules(
-                listenEnabled = prefs[KEY_MODULE_LISTEN] ?: true,
-                terminalEnabled = prefs[KEY_MODULE_TERMINAL] ?: true
+                listenEnabled = listen,
+                terminalEnabled = terminal
             ),
             selectedEndpointId = prefs[KEY_SELECTED_ENDPOINT_ID],
             defaultBindToWifiLan = prefs[KEY_DEFAULT_WIFI_BIND] ?: true,
@@ -67,13 +85,35 @@ class AppPreferencesStore(context: Context) {
         )
     }
 
-    suspend fun completeOnboarding(enabledModules: EnabledModules, themeStyle: AppThemeStyle, darkMode: DarkModePreference) {
+    suspend fun completeOnboarding(
+        workspaceMode: WorkspaceMode,
+        enabledModules: EnabledModules,
+        themeStyle: AppThemeStyle,
+        darkMode: DarkModePreference
+    ) {
         dataStore.edit { prefs ->
             prefs[KEY_ONBOARDING_COMPLETED] = true
+            prefs[KEY_WORKSPACE_MODE] = workspaceMode.name
             prefs[KEY_MODULE_LISTEN] = enabledModules.listenEnabled
             prefs[KEY_MODULE_TERMINAL] = enabledModules.terminalEnabled
             prefs[KEY_THEME_STYLE] = themeStyle.name
             prefs[KEY_DARK_MODE] = darkMode.name
+        }
+    }
+
+    suspend fun setWorkspaceMode(mode: WorkspaceMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_WORKSPACE_MODE] = mode.name
+            when (mode) {
+                WorkspaceMode.SIMPLE -> {
+                    prefs[KEY_MODULE_LISTEN] = false
+                    prefs[KEY_MODULE_TERMINAL] = false
+                }
+                WorkspaceMode.PRO -> {
+                    prefs[KEY_MODULE_LISTEN] = true
+                    prefs[KEY_MODULE_TERMINAL] = true
+                }
+            }
         }
     }
 
@@ -115,6 +155,7 @@ class AppPreferencesStore(context: Context) {
 
     companion object {
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        private val KEY_WORKSPACE_MODE = stringPreferencesKey("workspace_mode")
         private val KEY_THEME_STYLE = stringPreferencesKey("theme_style")
         private val KEY_DARK_MODE = stringPreferencesKey("dark_mode")
         private val KEY_MODULE_LISTEN = booleanPreferencesKey("module_listen_enabled")

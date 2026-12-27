@@ -44,10 +44,38 @@ data class BinarySourceEntity(
     val sizeBytes: Long = -1L,
     val sha256Hex: String? = null,
     val sortOrder: Int = 0,
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    // Version pinning, non-destructive update notice & 1-tap rollback (Room v2)
+    val pinnedTag: String? = null,
+    val latestAvailableTag: String? = null,
+    val latestAvailableFileName: String? = null,
+    val latestAvailableDownloadUrl: String? = null,
+    val latestAvailableSizeBytes: Long = -1L,
+    val lastCheckedAtMs: Long = 0L,
+    val previousTag: String? = null,
+    val previousFileName: String? = null,
+    val previousBlobPath: String? = null,
+    val previousSha256Hex: String? = null,
+    val previousSizeBytes: Long = -1L
 ) {
     fun kindEnum(): BinarySourceKind =
         runCatching { BinarySourceKind.valueOf(kind) }.getOrDefault(BinarySourceKind.LOCAL_SAF)
+
+    /** Active version tag currently pinned or cached on disk. */
+    val activeVersionTag: String?
+        get() = pinnedTag?.takeIf { it.isNotBlank() } ?: cachedTag?.takeIf { it.isNotBlank() }
+
+    /** True when a newer release was detected without overwriting the user's pinned copy. */
+    val hasPendingUpdate: Boolean
+        get() {
+            val latest = latestAvailableTag?.takeIf { it.isNotBlank() } ?: return false
+            val current = activeVersionTag ?: return false
+            return latest != current
+        }
+
+    /** True when a previous downloaded version is retained on disk for instant rollback. */
+    val canRollback: Boolean
+        get() = !previousTag.isNullOrBlank() && !previousBlobPath.isNullOrBlank()
 }
 
 @Entity(tableName = "flows")
@@ -138,5 +166,6 @@ data class TransferHistoryEntity(
     val endpointId: String? = null,
     val succeeded: Boolean,
     val errorMessage: String? = null,
-    val timestampMs: Long = System.currentTimeMillis()
+    val timestampMs: Long = System.currentTimeMillis(),
+    val versionTag: String? = null
 )

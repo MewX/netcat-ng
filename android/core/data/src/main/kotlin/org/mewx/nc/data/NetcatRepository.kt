@@ -19,6 +19,7 @@ import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
+import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import java.util.UUID
@@ -49,9 +50,14 @@ class NetcatRepository(
     val history: Flow<List<TransferHistoryEntity>> = db.transferHistoryDao().observeRecent()
 
     // Preferences
-    suspend fun completeOnboarding(modules: EnabledModules, style: AppThemeStyle, darkMode: DarkModePreference) =
-        prefs.completeOnboarding(modules, style, darkMode)
+    suspend fun completeOnboarding(
+        workspaceMode: WorkspaceMode,
+        modules: EnabledModules,
+        style: AppThemeStyle,
+        darkMode: DarkModePreference
+    ) = prefs.completeOnboarding(workspaceMode, modules, style, darkMode)
 
+    suspend fun setWorkspaceMode(mode: WorkspaceMode) = prefs.setWorkspaceMode(mode)
     suspend fun setEnabledModules(modules: EnabledModules) = prefs.setEnabledModules(modules)
     suspend fun setThemeStyle(style: AppThemeStyle) = prefs.setThemeStyle(style)
     suspend fun setDarkMode(mode: DarkModePreference) = prefs.setDarkMode(mode)

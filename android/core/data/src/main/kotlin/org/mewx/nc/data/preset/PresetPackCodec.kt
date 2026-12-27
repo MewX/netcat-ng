@@ -45,7 +45,8 @@ data class PresetRemoteSourceDto(
     val tag: String = "",
     val repo: String? = null,
     val url: String? = null,
-    val assetPattern: String = "*"
+    val assetPattern: String = "*",
+    val pinnedTag: String? = null
 )
 
 @Serializable
@@ -180,6 +181,7 @@ object PresetPackCodec {
                 tag = src.tag.trim(),
                 uriOrUrl = normalizedTarget,
                 assetPattern = src.assetPattern.ifBlank { "*" },
+                pinnedTag = src.pinnedTag?.takeIf { it.isNotBlank() },
                 sortOrder = idx
             )
         }
@@ -241,7 +243,8 @@ object PresetPackCodec {
                 tag = src.tag,
                 repo = if (isGithub) src.uriOrUrl else null,
                 url = if (!isGithub) src.uriOrUrl else null,
-                assetPattern = src.assetPattern
+                assetPattern = src.assetPattern,
+                pinnedTag = src.activeVersionTag
             )
         }
         return PresetPackV1(

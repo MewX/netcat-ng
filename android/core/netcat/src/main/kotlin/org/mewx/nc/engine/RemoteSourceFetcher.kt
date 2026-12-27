@@ -7,6 +7,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.Closeable
 import java.io.File
@@ -32,7 +33,35 @@ internal data class GithubReleaseApiDto(
     val name: String = "",
     @SerialName("html_url") val htmlUrl: String = "",
     @SerialName("published_at") val publishedAt: String = "",
+    val prerelease: Boolean = false,
+    val draft: Boolean = false,
     val assets: List<GithubAssetInfo> = emptyList()
+)
+
+data class ParsedRepoSpec(
+    val host: String,
+    val owner: String,
+    val repo: String,
+    val isGithub: Boolean
+) {
+    /**
+     * Canonical identifier stored in database & presets:
+     * - GitHub repos remain compact `"owner/repo"` for full backwards compatibility.
+     * - Forgejo / Gitea repos keep `"https://{host}/{owner}/{repo}"`.
+     */
+    val canonicalId: String
+        get() = if (isGithub) "$owner/$repo" else "https://$host/$owner/$repo"
+}
+
+data class GithubReleaseSummary(
+    val repo: String,
+    val tagName: String,
+    val releaseName: String,
+    val htmlUrl: String,
+    val publishedAt: String,
+    val prerelease: Boolean,
+    val matchingAssets: List<GithubAssetInfo>,
+    val allAssets: List<GithubAssetInfo>
 )
 
 sealed interface GithubReleaseResult {
@@ -49,6 +78,12 @@ sealed interface GithubReleaseResult {
 
     data class NotModified(val etag: String?) : GithubReleaseResult
 }
+
+class RemoteSourceHttpException(
+    val httpCode: Int,
+    val retryAfterSec: Long? = null,
+    message: String
+) : IOException(message)
 
 data class DownloadedBlob(
     val file: File,
@@ -69,9 +104,9 @@ class RemoteStreamHandle(
 }
 
 /**
- * Pluggable interface for fetching user-specified remote binary data streams (GitHub Releases or
- * direct HTTPS URLs). All fetched files are treated strictly as opaque non-executable byte blobs
- * destined exclusively for remote LAN targets — never executed on Android.
+ * Pluggable interface for fetching user-specified remote binary data streams (GitHub, Forgejo/Gitea
+ * Releases, or direct HTTPS URLs). All fetched files are treated strictly as opaque non-executable
+ * byte blobs destined exclusively for remote LAN targets — never executed on Android.
  */
 interface RemoteSourceFetcher {
     suspend fun fetchLatestGithubRelease(
@@ -79,6 +114,26 @@ interface RemoteSourceFetcher {
         assetPattern: String = "*",
         etag: String? = null
     ): GithubReleaseResult
+
+    suspend fun listGithubReleases(
+        ownerRepo: String,
+        assetPattern: String = "*",
+        perPage: Int = 15
+    ): List<GithubReleaseSummary> = when (val latest = fetchLatestGithubRelease(ownerRepo, assetPattern, null)) {
+        is GithubReleaseResult.Release -> listOf(
+            GithubReleaseSummary(
+                repo = latest.repo,
+                tagName = latest.tagName,
+                releaseName = latest.releaseName,
+                htmlUrl = latest.htmlUrl,
+                publishedAt = latest.publishedAt,
+                prerelease = false,
+                matchingAssets = latest.matchingAssets,
+                allAssets = latest.allAssets
+            )
+        )
+        is GithubReleaseResult.NotModified -> emptyList()
+    }
 
     suspend fun downloadNonExecutableBlob(
         url: String,
@@ -106,27 +161,64 @@ class DefaultRemoteSourceFetcher(
         assetPattern: String,
         etag: String?
     ): GithubReleaseResult = withContext(Dispatchers.IO) {
-        val normalized = normalizeOwnerRepo(ownerRepo)
-        val endpoint = "${githubApiBaseUrl.trimEnd('/')}/repos/$normalized/releases/latest"
-        val conn = openConnection(endpoint)
-        try {
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
+        val spec = parseRepoSpec(ownerRepo)
+        if (!spec.isGithub) {
+            // Forgejo/Gitea hosts expose /api/v1/repos/{owner}/{repo}/releases (not always /latest)
+            val list = listGithubReleases(spec.canonicalId, assetPattern, perPage = 10)
+            val chosen = list.firstOrNull { it.matchingAssets.isNotEmpty() }
+                ?: list.firstOrNull()
+                ?: throw IOException("No public releases found for ${spec.canonicalId}")
+            return@withContext GithubReleaseResult.Release(
+                repo = spec.canonicalId,
+                tagName = chosen.tagName,
+                releaseName = chosen.releaseName,
+                htmlUrl = chosen.htmlUrl,
+                publishedAt = chosen.publishedAt,
+                etag = null,
+                matchingAssets = chosen.matchingAssets,
+                allAssets = chosen.allAssets
+            )
+        }
+
+        val endpoint = "${githubApiBaseUrl.trimEnd('/')}/repos/${spec.owner}/${spec.repo}/releases/latest"
+        val conn = openConnectionWithRedirects(endpoint) { c ->
+            c.setRequestProperty("Accept", "application/vnd.github+json")
             if (!etag.isNullOrBlank()) {
-                conn.setRequestProperty("If-None-Match", etag)
+                c.setRequestProperty("If-None-Match", etag)
             }
+        }
+        try {
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                 return@withContext GithubReleaseResult.NotModified(conn.getHeaderField("ETag") ?: etag)
             }
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                // Some repositories only publish pre-releases (so /releases/latest returns 404).
+                // Fall back to /releases?per_page=10 before reporting missing releases.
+                conn.disconnect()
+                val fallbackList = listGithubReleases(spec.canonicalId, assetPattern, perPage = 10)
+                val first = fallbackList.firstOrNull { it.matchingAssets.isNotEmpty() }
+                    ?: fallbackList.firstOrNull()
+                    ?: throw RemoteSourceHttpException(404, message = "No public releases found for ${spec.canonicalId}")
+                return@withContext GithubReleaseResult.Release(
+                    repo = spec.canonicalId,
+                    tagName = first.tagName,
+                    releaseName = first.releaseName,
+                    htmlUrl = first.htmlUrl,
+                    publishedAt = first.publishedAt,
+                    etag = null,
+                    matchingAssets = first.matchingAssets,
+                    allAssets = first.allAssets
+                )
+            }
             if (code !in 200..299) {
-                val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
-                throw IOException("GitHub API HTTP $code for $normalized: ${errBody.take(200)}")
+                throw buildHttpError(conn, code, spec.canonicalId)
             }
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val dto = json.decodeFromString(GithubReleaseApiDto.serializer(), body)
             val matched = dto.assets.filter { matchesAssetPattern(it.name, assetPattern) }
             GithubReleaseResult.Release(
-                repo = normalized,
+                repo = spec.canonicalId,
                 tagName = dto.tagName,
                 releaseName = dto.name.ifBlank { dto.tagName },
                 htmlUrl = dto.htmlUrl,
@@ -135,6 +227,46 @@ class DefaultRemoteSourceFetcher(
                 matchingAssets = matched,
                 allAssets = dto.assets
             )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    override suspend fun listGithubReleases(
+        ownerRepo: String,
+        assetPattern: String,
+        perPage: Int
+    ): List<GithubReleaseSummary> = withContext(Dispatchers.IO) {
+        val spec = parseRepoSpec(ownerRepo)
+        val clamped = perPage.coerceIn(1, 30)
+        val endpoint = if (spec.isGithub) {
+            "${githubApiBaseUrl.trimEnd('/')}/repos/${spec.owner}/${spec.repo}/releases?per_page=$clamped"
+        } else {
+            "https://${spec.host}/api/v1/repos/${spec.owner}/${spec.repo}/releases?limit=$clamped"
+        }
+        val conn = openConnectionWithRedirects(endpoint) { c ->
+            c.setRequestProperty("Accept", "application/vnd.github+json, application/json")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw buildHttpError(conn, code, spec.canonicalId)
+            }
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val dtos = json.decodeFromString(ListSerializer(GithubReleaseApiDto.serializer()), body)
+            dtos.filterNot { it.draft }.map { dto ->
+                val matched = dto.assets.filter { matchesAssetPattern(it.name, assetPattern) }
+                GithubReleaseSummary(
+                    repo = spec.canonicalId,
+                    tagName = dto.tagName,
+                    releaseName = dto.name.ifBlank { dto.tagName },
+                    htmlUrl = dto.htmlUrl,
+                    publishedAt = dto.publishedAt,
+                    prerelease = dto.prerelease,
+                    matchingAssets = matched,
+                    allAssets = dto.assets
+                )
+            }
         } finally {
             conn.disconnect()
         }
@@ -169,6 +301,9 @@ class DefaultRemoteSourceFetcher(
                     fos.fd.sync()
                 }
             }
+            if (totalRead <= 0L) {
+                throw IOException("Downloaded file is empty (0 bytes) from $url")
+            }
             // Enforce strictly non-executable permissions on cached data blobs
             tempFile.setExecutable(false, false)
             if (destinationFile.exists()) destinationFile.delete()
@@ -194,12 +329,31 @@ class DefaultRemoteSourceFetcher(
 
     override suspend fun openRemoteStream(url: String): RemoteStreamHandle = withContext(Dispatchers.IO) {
         validateDownloadUrl(url)
+        val conn = openConnectionWithRedirects(url)
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            val err = buildHttpError(conn, code, url)
+            conn.disconnect()
+            throw err
+        }
+        RemoteStreamHandle(
+            inputStream = conn.inputStream,
+            contentLength = conn.contentLengthLong,
+            disconnect = { conn.disconnect() }
+        )
+    }
+
+    private fun openConnectionWithRedirects(
+        url: String,
+        configure: (HttpURLConnection) -> Unit = {}
+    ): HttpURLConnection {
         var currentUrl = url
         var redirects = 0
         while (redirects <= 5) {
             val conn = openConnection(currentUrl)
+            configure(conn)
             val code = conn.responseCode
-            if (code in 300..399) {
+            if (code in 300..399 && code != HttpURLConnection.HTTP_NOT_MODIFIED) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (loc.isNullOrBlank()) throw IOException("Redirect without Location header from $currentUrl")
@@ -208,17 +362,31 @@ class DefaultRemoteSourceFetcher(
                 redirects++
                 continue
             }
-            if (code !in 200..299) {
-                conn.disconnect()
-                throw IOException("HTTP $code downloading $currentUrl")
-            }
-            return@withContext RemoteStreamHandle(
-                inputStream = conn.inputStream,
-                contentLength = conn.contentLengthLong,
-                disconnect = { conn.disconnect() }
-            )
+            return conn
         }
         throw IOException("Too many redirects for $url")
+    }
+
+    private fun buildHttpError(conn: HttpURLConnection, code: Int, target: String): RemoteSourceHttpException {
+        val retryAfter = conn.getHeaderField("Retry-After")?.toLongOrNull()
+        val rateRemaining = conn.getHeaderField("X-RateLimit-Remaining")?.toLongOrNull()
+        val rateReset = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
+        val waitSec = retryAfter ?: if (rateRemaining == 0L && rateReset != null) {
+            (rateReset - System.currentTimeMillis() / 1000L).coerceAtLeast(1L)
+        } else null
+        val detail = when {
+            code == 404 -> "Repository or release not found ($target)"
+            code == 429 || (code == 403 && rateRemaining == 0L) -> {
+                val waitMsg = waitSec?.let { " Try again in ~${(it / 60L).coerceAtLeast(1L)} min." } ?: ""
+                "API rate limit exceeded (HTTP $code).$waitMsg"
+            }
+            code == 403 -> "Access denied (HTTP 403) for $target"
+            else -> {
+                val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+                "HTTP $code for $target${if (errBody.isNotBlank()) ": ${errBody.take(160)}" else ""}"
+            }
+        }
+        return RemoteSourceHttpException(code, waitSec, detail)
     }
 
     private fun openConnection(url: String): HttpURLConnection {
@@ -233,18 +401,65 @@ class DefaultRemoteSourceFetcher(
 
     companion object {
         private val OWNER_REPO_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+        private val SEGMENT_REGEX = Regex("^[A-Za-z0-9_.-]+$")
+        private val VERSION_IN_NAME_REGEX = Regex("(?<=[^A-Za-z0-9])v?\\d+(?:[._-]\\d+)+(?:-[A-Za-z0-9]+)?")
 
-        fun normalizeOwnerRepo(input: String): String {
-            var trimmed = input.trim().removeSuffix("/")
-            trimmed = trimmed
-                .removePrefix("https://github.com/")
-                .removePrefix("http://github.com/")
-                .removePrefix("github.com/")
-            val parts = trimmed.split("/").filter { it.isNotBlank() }
+        fun parseRepoSpec(input: String): ParsedRepoSpec {
+            val trimmed = input.trim().removeSuffix("/")
+            require(trimmed.isNotBlank()) { "Repository must not be blank" }
+
+            if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                val uri = URI(trimmed)
+                val scheme = uri.scheme?.lowercase()
+                require(scheme == "https" || scheme == "http") { "Unsupported URL scheme '$scheme'" }
+                val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalArgumentException("Repository URL host must not be blank")
+                val hostWithPort = if (uri.port > 0) "$host:${uri.port}" else host
+                val segments = uri.path.split("/").filter { it.isNotBlank() }
+                require(segments.size >= 2) { "Expected URL with owner/repo path, got: $input" }
+                val owner = segments[0]
+                val repo = segments[1].removeSuffix(".git")
+                require(owner != "." && owner != ".." && repo != "." && repo != "..") {
+                    "Invalid path traversal segment in repository: $input"
+                }
+                require(SEGMENT_REGEX.matches(owner) && SEGMENT_REGEX.matches(repo)) {
+                    "Invalid repository name: $owner/$repo"
+                }
+                val isGh = host == "github.com" || host == "www.github.com"
+                return ParsedRepoSpec(
+                    host = if (isGh) "github.com" else hostWithPort,
+                    owner = owner,
+                    repo = repo,
+                    isGithub = isGh
+                )
+            }
+
+            val stripped = trimmed.removePrefix("github.com/").removePrefix("www.github.com/")
+            val parts = stripped.split("/").filter { it.isNotBlank() }
             require(parts.size >= 2) { "Expected GitHub repository in 'owner/repo' format, got: $input" }
-            val candidate = "${parts[0]}/${parts[1].removeSuffix(".git")}"
+            val owner = parts[0]
+            val repo = parts[1].removeSuffix(".git")
+            require(owner != "." && owner != ".." && repo != "." && repo != "..") {
+                "Invalid path traversal segment in repository: $input"
+            }
+            val candidate = "$owner/$repo"
             require(OWNER_REPO_REGEX.matches(candidate)) { "Invalid GitHub repository name: $candidate" }
-            return candidate
+            return ParsedRepoSpec(host = "github.com", owner = owner, repo = repo, isGithub = true)
+        }
+
+        fun normalizeOwnerRepo(input: String): String = parseRepoSpec(input).canonicalId
+
+        /**
+         * Turns a picked asset filename into a stable update-matching glob pattern:
+         * - `"ps5upload-14.0.10.elf"` -> `"ps5upload-*.elf"`
+         * - `"blackmagic-native-riscv-v2_0_0.elf"` -> `"blackmagic-native-riscv-*.elf"`
+         * - `"debugprobe.elf"` -> `"debugprobe.elf"` (exact match preserved)
+         */
+        fun suggestAssetPattern(fileName: String): String {
+            val trimmed = fileName.trim()
+            if (trimmed.isEmpty()) return "*"
+            val replaced = VERSION_IN_NAME_REGEX.replace(trimmed, "*")
+            return replaced.replace(Regex("\\*{2,}"), "*")
         }
 
         fun matchesAssetPattern(fileName: String, pattern: String): Boolean {

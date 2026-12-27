@@ -8,6 +8,7 @@ import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.FlowWithSteps
 import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.AppThemeStyle
+import org.mewx.nc.data.prefs.WorkspaceMode
 
 class PresetPackCodecTest {
 
@@ -34,7 +35,8 @@ class PresetPackCodecTest {
                     kind = "GITHUB_RELEASE",
                     tag = "Firmware",
                     repo = "https://github.com/owner/example-fw.git",
-                    assetPattern = "*.elf"
+                    assetPattern = "*.elf",
+                    pinnedTag = "v1.8.0"
                 ),
                 PresetRemoteSourceDto(
                     id = "src-2",
@@ -68,6 +70,7 @@ class PresetPackCodecTest {
         val mapped = PresetPackCodec.toEntities(decoded)
         assertEquals("owner/example-fw", mapped.remoteSources[0].uriOrUrl)
         assertEquals(BinarySourceKind.GITHUB_RELEASE, mapped.remoteSources[0].kindEnum())
+        assertEquals("v1.8.0", mapped.remoteSources[0].pinnedTag)
         assertEquals(3, mapped.flowsWithSteps.single().second.size)
 
         // Verify local SAF sources are stripped when exporting portable packs
@@ -107,6 +110,7 @@ class PresetPackCodecTest {
     fun defaultPreferencesUseMidnightBlackThemeAndRequireOnboarding() {
         val defaults = AppSettingsState()
         assertEquals(AppThemeStyle.MIDNIGHT_BLACK, defaults.themeStyle)
+        assertEquals(WorkspaceMode.SIMPLE, defaults.workspaceMode)
         assertEquals(false, defaults.onboardingCompleted)
         assertEquals(true, defaults.defaultBindToWifiLan)
         assertEquals(true, defaults.defaultHalfCloseOnEof)
