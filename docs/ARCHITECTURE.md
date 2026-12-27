@@ -60,53 +60,74 @@ flowchart TD
     UI --> Net
 ```
 
-### 2.1 Directory Blueprint
+### 2.1 Repository & Directory Blueprint
+
+All Android/Gradle project files live inside `android/` to keep the repository root clean for documentation, CI scripts, and reserved future assets (`presets/`, `branding/`, `website/`). Modules follow the `:core:<name>` convention with `:core:netcat` deliberately kept as a **pure Kotlin/JVM library** (zero Android SDK dependency) for sub-second loopback testing and potential future CLI/desktop reuse.
 
 ```text
 netcat-ng/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                              # JVM + Android unit tests, play/foss builds, compliance gates
+│       └── release.yml                         # Tagged GitHub Releases build (foss APK + play audit)
 ├── docs/
 │   ├── README.md
 │   ├── ARCHITECTURE.md
 │   ├── UI_AND_DESIGN_SYSTEM.md
+│   ├── MILESTONES.md
 │   └── RELEASE_CHECKLIST.md
-├── settings.gradle.kts
-├── build.gradle.kts
-├── gradle/
-│   └── libs.versions.toml                  # Kotlin 2.2+, Compose BOM 2026.11.00 (M3E 1.5.0+), Room, DataStore, Serialization
-├── core-network/
-│   └── src/main/kotlin/org/mewx/nc/network/
-│       ├── LocalNetworkBinder.kt           # RFC1918 check + Wi-Fi/Ethernet Network.socketFactory binding
-│       ├── LocalNetworkPermissionGuard.kt  # Android 17 (API 37+) ACCESS_LOCAL_NETWORK state & timeout diagnostics
-│       └── LanDiscoveryEngine.kt           # NsdManager mDNS + LinkProperties /24 single-port probe + single-host RTT ping
-├── core-netcat/
-│   └── src/main/kotlin/org/mewx/nc/engine/
-│       ├── RawTcpFileSender.kt             # Buffered streaming, shutdownOutput half-close, reply capture, live SHA-256, WaitForPort
-│       ├── RemoteSourceFetcher.kt          # Direct GitHub Releases Public API / HTTPS streaming or non-exec cache (no server)
-│       ├── FlowRunner.kt                   # Sequential Flow execution engine (WaitForPort / SendFile / Delay / SendPacket)
-│       ├── TcpFileReceiver.kt              # nc -l -p <port> > SAF Uri + optional mDNS service advertisement
-│       └── InteractiveSocketSession.kt     # TCP Client / UDP Client / TCP-UDP Listener with bounded ring buffer
-├── core-data/
-│   └── src/main/kotlin/org/mewx/nc/data/
-│       ├── db/                             # Room entities & DAOs (Endpoints, BinarySources, Flows, FlowSteps, Macros, History)
-│       ├── prefs/                          # DataStore (EnabledModules, ThemeStyle, DefaultSendConfig, OnboardingCompleted)
-│       └── preset/                         # PresetPackCodec (.ncng.json import/export + schema validation)
-└── app/
-    ├── build.gradle.kts                    # applicationId = "org.mewx.nc"; productFlavors: play / foss
-    ├── src/play/kotlin/org/mewx/nc/flavor/
-    │   └── FlavorPresetCatalog.kt          # Strictly empty/neutral catalog (zero third-party console strings or links)
-    ├── src/foss/kotlin/org/mewx/nc/flavor/
-    │   └── FlavorPresetCatalog.kt          # GitHub Releases edition: built-in community PS4/PS5 open-source ELF repo presets
-    └── src/main/
-        ├── AndroidManifest.xml             # Minimal permissions only
-        └── kotlin/org/mewx/nc/
-            ├── ui/theme/                   # Cobalt Blue & Midnight Black MD3 Expressive Theme
-            ├── ui/onboarding/              # 3-step modular Preset onboarding
-            ├── ui/stream/                  # Default Home: Active Target + Quick Flows + Binary Sources + Transfer Progress
-            ├── ui/listen/                  # nc -l File Receiver & TCP/UDP Listener
-            ├── ui/terminal/                # Interactive Socket Terminal + Macro Chips
-            ├── ui/hosts/                   # Endpoints + LAN Discovery Sheet + History + Preset Packs
-            ├── ui/share/                   # IncomingShareSheet (ACTION_SEND)
-            └── service/                    # TransferForegroundService
+├── scripts/
+│   └── verify_play_compliance.py               # Automated Manifest permission & play flavor zero-leakage gate
+├── presets/                                    # [RESERVED] .ncng.json schema & neutral example preset packs
+├── branding/                                   # [RESERVED] Source SVGs, store feature graphics & screenshots
+├── website/                                    # [RESERVED] https://nc.mewx.org static site & /privacy (gh-pages)
+└── android/                                    # Android Studio root (settings.gradle.kts)
+    ├── gradle/
+    │   └── libs.versions.toml                  # Kotlin 2.4+, AGP 9.5+, Compose BOM 2026.12.00 (M3E 1.5.0+), Room, DataStore
+    ├── settings.gradle.kts                     # Registers :app, :core:netcat, :core:network, :core:data
+    ├── build.gradle.kts
+    ├── core/
+    │   ├── netcat/                             # [:core:netcat] Pure Kotlin/JVM library (no Android SDK!)
+    │   │   └── src/main/kotlin/org/mewx/nc/engine/
+    │   │       ├── RawTcpFileSender.kt         # Buffered stream, shutdownOutput half-close, reply capture, SHA-256, WaitForPort
+    │   │       ├── RemoteSourceFetcher.kt      # Direct GitHub Releases Public API / HTTPS streaming or non-exec cache
+    │   │       ├── FlowRunner.kt               # Sequential Flow execution (WaitForPort / SendSource / Delay / SendPacket)
+    │   │       ├── TcpFileReceiver.kt          # nc -l -p <port> > OutputStream
+    │   │       └── InteractiveSocketSession.kt # TCP Client / UDP Client / TCP-UDP Listener with bounded ring buffer
+    │   ├── network/                            # [:core:network] Android Library
+    │   │   └── src/main/kotlin/org/mewx/nc/network/
+    │   │       ├── LocalNetworkBinder.kt       # RFC1918 check + Wi-Fi/Ethernet Network.socketFactory binding
+    │   │       ├── LocalNetworkPermissionGuard.kt # Android 17 (API 37+) ACCESS_LOCAL_NETWORK state & diagnostics
+    │   │       └── LanDiscoveryEngine.kt       # NsdManager mDNS + LinkProperties /24 single-port probe + RTT ping
+    │   └── data/                               # [:core:data] Android Library
+    │       └── src/main/kotlin/org/mewx/nc/data/
+    │           ├── db/                         # Room entities & DAOs (Endpoints, BinarySources, Flows, Macros, History)
+    │           ├── prefs/                      # DataStore (EnabledModules, ThemeStyle, DefaultSendConfig, Onboarding)
+    │           └── preset/                     # PresetPackCodec (.ncng.json import/export + validation)
+    └── app/                                    # [:app] Android Application (applicationId = "org.mewx.nc")
+        ├── build.gradle.kts                    # productFlavors: play / foss
+        ├── src/play/kotlin/org/mewx/nc/flavor/
+        │   └── FlavorPresetCatalog.kt          # Strictly empty/neutral catalog (zero third-party console strings/links)
+        ├── src/foss/kotlin/org/mewx/nc/flavor/
+        │   └── FlavorPresetCatalog.kt          # GitHub Releases edition: built-in community PS4/PS5 open-source ELF presets
+        └── src/main/
+            ├── AndroidManifest.xml             # Minimal permissions only
+            └── kotlin/org/mewx/nc/
+                ├── ui/theme/                   # Cobalt Blue & Midnight Black MD3 Expressive Theme
+                ├── ui/onboarding/              # 3-step modular Preset onboarding
+                ├── ui/stream/                  # Default Home: Active Target + Quick Flows + Binary Sources + Progress
+                ├── ui/listen/                  # nc -l File Receiver & TCP/UDP Listener
+                ├── ui/terminal/                # Interactive Socket Terminal + Macro Chips
+                ├── ui/hosts/                   # Endpoints + LAN Discovery Sheet + History + Preset Packs
+                ├── ui/share/                   # IncomingShareSheet (ACTION_SEND)
+                └── service/                    # TransferForegroundService
+```
+
+#### Module Dependency Graph (Acyclic)
+```text
+:app ──▶ :core:data    ──▶ :core:netcat (Pure JVM)
+  │  ──▶ :core:network ──▶ :core:netcat (Pure JVM)
+  └────▶ :core:netcat
 ```
 
 ---
