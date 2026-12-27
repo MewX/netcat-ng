@@ -493,6 +493,15 @@ fun HostsScreen(
                 showHostEditorDialog = false
                 editingEndpoint = null
             },
+            onDelete = currentEditing?.let { target ->
+                {
+                    scope.launch {
+                        container.repository.deleteEndpoint(target.id)
+                    }
+                    showHostEditorDialog = false
+                    editingEndpoint = null
+                }
+            },
             onSave = { name, host, port ->
                 scope.launch {
                     val ep = if (currentEditing != null) {

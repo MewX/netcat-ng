@@ -147,6 +147,7 @@ val DeepCobaltDarkColorScheme = darkColorScheme(
 data class NetcatExtendedColors(
     val online: Color,
     val onlineContainer: Color,
+    val offlineDot: Color,
     val warning: Color,
     val warningContainer: Color,
     // PlayStation Cobalt Brand & PS5 Atmosphere Header Tokens
@@ -167,6 +168,7 @@ data class NetcatExtendedColors(
 private val LightCobaltExtendedColors = NetcatExtendedColors(
     online = Color(0xFF00897B),
     onlineContainer = Color(0xFFD4F4EE),
+    offlineDot = Color(0xFFD9822B),
     warning = Color(0xFFB26A00),
     warningContainer = Color(0xFFFFECCD),
     brandBlue = Color(0xFF003791),
@@ -186,6 +188,7 @@ private val LightCobaltExtendedColors = NetcatExtendedColors(
 private val MidnightDarkExtendedColors = NetcatExtendedColors(
     online = Color(0xFF38D9B5),
     onlineContainer = Color(0xFF0B3A32),
+    offlineDot = Color(0xFFE8985E),
     warning = Color(0xFFFFB74D),
     warningContainer = Color(0xFF422C06),
     brandBlue = Color(0xFF00439C),

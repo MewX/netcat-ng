@@ -5,15 +5,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -43,7 +48,7 @@ import org.mewx.nc.ui.theme.MonoTelemetryStyle
 sealed interface TargetProbeStatus {
     data object Checking : TargetProbeStatus
     data class Connected(val rttMs: Long) : TargetProbeStatus
-    data class NotAnswering(val reason: String? = null, val retrying: Boolean = false) : TargetProbeStatus
+    data class NotAnswering(val reason: String? = null) : TargetProbeStatus
 }
 
 /**
@@ -81,8 +86,9 @@ fun formatEndpointTitle(name: String, host: String, port: Int): String {
 }
 
 /**
- * Squircle IP-octet badge (`131`) with overlaid live reachability dot (green / coral-red / blue),
- * giving instant visual status at a glance.
+ * Squircle IP-octet badge (`131`) with a subtle overlaid status dot:
+ * - Keeps a calm Cobalt-tinted container for standby/checking states (never harsh red blocks).
+ * - Uses emerald-teal when connected and a muted warm amber/coral dot when not answering.
  */
 @Composable
 fun EndpointOctetBadge(
@@ -95,18 +101,16 @@ fun EndpointOctetBadge(
     val extended = LocalNetcatExtendedColors.current
     val badgeBg = when (probeStatus) {
         is TargetProbeStatus.Connected -> extended.onlineContainer
-        is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.errorContainer
-        TargetProbeStatus.Checking, null -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer
     }
     val badgeFg = when (probeStatus) {
         is TargetProbeStatus.Connected -> extended.online
-        is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.onErrorContainer
-        TargetProbeStatus.Checking, null -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
     val dotColor = when (probeStatus) {
         is TargetProbeStatus.Connected -> extended.online
-        is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.error
-        TargetProbeStatus.Checking -> MaterialTheme.colorScheme.primary
+        is TargetProbeStatus.NotAnswering -> extended.offlineDot
+        TargetProbeStatus.Checking -> extended.brandGlow
         null -> null
     }
     val badgeText = remember(host, port) { extractEndpointBadgeText(host, port) }
@@ -143,14 +147,14 @@ fun EndpointOctetBadge(
 }
 
 /**
- * Unified dialog for BOTH adding a new endpoint and editing an existing endpoint's name, IP, or port
- * in place (preserving its ID, referencing flows, and transfer history).
+ * Unified dialog for adding, editing, or clearing/removing an endpoint's name, IP, or port.
  */
 @Composable
 fun EndpointEditorDialog(
     existing: EndpointEntity? = null,
     initialHostPrefix: String = "192.168.1.",
     onDismiss: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onSave: (name: String, host: String, port: Int) -> Unit
 ) {
     val isEditing = existing != null
@@ -196,6 +200,19 @@ fun EndpointEditorDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (isEditing && onDelete != null) {
+                    TextButton(
+                        onClick = onDelete,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.target_action_remove))
+                    }
+                }
             }
         },
         confirmButton = {

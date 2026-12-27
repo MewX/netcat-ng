@@ -309,7 +309,7 @@
     <string name="target_status_checking">Checking…</string>
     <string name="target_status_connected">Connected • %1$d ms</string>
     <string name="target_status_not_answering">Not answering</string>
-    <string name="target_status_not_answering_retrying">Not answering • Retrying…</string>
+    <string name="target_action_remove">Remove target</string>
     <string name="target_action_retry">Retry</string>
     <string name="target_action_recheck">Re-check</string>
 </resources>

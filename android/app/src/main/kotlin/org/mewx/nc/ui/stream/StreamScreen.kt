@@ -193,8 +193,8 @@ fun StreamScreen(
     var halfCloseOverride by remember(settings.defaultHalfCloseOnEof) { mutableStateOf(settings.defaultHalfCloseOnEof) }
     var showReplyAsHex by remember { mutableStateOf(false) }
 
-    // Live automatic reachability probe: checks immediately on load/switch/edit and gently retries
-    // every 4.5s ONLY while `NotAnswering` in foreground (stops automatically once Connected!).
+    // Live automatic reachability probe: checks immediately on load/switch/edit/manual Retry, then
+    // silently re-checks every 15s while `NotAnswering` in foreground WITHOUT flashing text.
     var probeStatus by remember(activeEndpoint?.id, activeEndpoint?.host, activeEndpoint?.port) {
         mutableStateOf<TargetProbeStatus>(TargetProbeStatus.Checking)
     }
@@ -216,16 +216,13 @@ fun StreamScreen(
             var firstAttempt = true
             while (true) {
                 if (isTransferActive) {
-                    delay(1_500)
+                    delay(2_000)
                     continue
                 }
-                probeStatus = if (firstAttempt) {
-                    TargetProbeStatus.Checking
-                } else {
-                    val prevReason = (probeStatus as? TargetProbeStatus.NotAnswering)?.reason
-                    TargetProbeStatus.NotAnswering(reason = prevReason, retrying = true)
+                if (firstAttempt) {
+                    probeStatus = TargetProbeStatus.Checking
+                    firstAttempt = false
                 }
-                firstAttempt = false
                 val res = container.lanDiscovery.pingEndpoint(
                     host = ep.host,
                     port = ep.port,
@@ -240,8 +237,8 @@ fun StreamScreen(
                     }
                     is ProbeResult.Unreachable -> {
                         container.repository.updateEndpointRtt(ep.id, null)
-                        probeStatus = TargetProbeStatus.NotAnswering(reason = res.reason, retrying = false)
-                        delay(4_500)
+                        probeStatus = TargetProbeStatus.NotAnswering(reason = res.reason)
+                        delay(15_000)
                     }
                 }
             }
@@ -703,6 +700,21 @@ fun StreamScreen(
                                     showEndpointEditorDialog = true
                                 }
                             )
+                            TooltipIconButton(
+                                tooltip = stringResource(R.string.action_delete),
+                                icon = Icons.Rounded.DeleteOutline,
+                                onClick = {
+                                    scope.launch {
+                                        container.repository.deleteEndpoint(ep.id)
+                                        if (ep.id == settings.selectedEndpointId) {
+                                            container.repository.setSelectedEndpointId(null)
+                                        }
+                                    }
+                                    if (endpoints.size <= 1) {
+                                        showTargetSwitcherSheet = false
+                                    }
+                                }
+                            )
                             if (isSelected) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
@@ -967,6 +979,18 @@ fun StreamScreen(
                 showEndpointEditorDialog = false
                 editingEndpoint = null
             },
+            onDelete = currentEditing?.let { target ->
+                {
+                    scope.launch {
+                        container.repository.deleteEndpoint(target.id)
+                        if (target.id == settings.selectedEndpointId) {
+                            container.repository.setSelectedEndpointId(null)
+                        }
+                    }
+                    showEndpointEditorDialog = false
+                    editingEndpoint = null
+                }
+            },
             onSave = { name, host, port ->
                 scope.launch {
                     val ep = if (currentEditing != null) {
@@ -1083,9 +1107,9 @@ private fun CompactTargetBar(
     val isNotAnswering = probeStatus is TargetProbeStatus.NotAnswering
     val isChecking = probeStatus is TargetProbeStatus.Checking
     val borderColor = when (probeStatus) {
-        is TargetProbeStatus.Connected -> extended.online.copy(alpha = 0.55f)
-        is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
-        TargetProbeStatus.Checking -> MaterialTheme.colorScheme.outlineVariant
+        is TargetProbeStatus.Connected -> extended.online.copy(alpha = 0.5f)
+        TargetProbeStatus.Checking -> extended.brandGlow.copy(alpha = 0.45f)
+        is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.outlineVariant
     }
 
     Card(
@@ -1129,16 +1153,12 @@ private fun CompactTargetBar(
                         val statusText = when (probeStatus) {
                             TargetProbeStatus.Checking -> stringResource(R.string.target_status_checking)
                             is TargetProbeStatus.Connected -> stringResource(R.string.target_status_connected, probeStatus.rttMs)
-                            is TargetProbeStatus.NotAnswering -> if (probeStatus.retrying) {
-                                stringResource(R.string.target_status_not_answering_retrying)
-                            } else {
-                                stringResource(R.string.target_status_not_answering)
-                            }
+                            is TargetProbeStatus.NotAnswering -> stringResource(R.string.target_status_not_answering)
                         }
                         val statusColor = when (probeStatus) {
                             is TargetProbeStatus.Connected -> extended.online
-                            is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.error
-                            TargetProbeStatus.Checking -> MaterialTheme.colorScheme.onSurfaceVariant
+                            TargetProbeStatus.Checking, is TargetProbeStatus.NotAnswering ->
+                                MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         Text(
                             text = statusText,
@@ -1171,15 +1191,7 @@ private fun CompactTargetBar(
                 FilledTonalButton(
                     enabled = !isChecking,
                     onClick = onRetryProbe,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    colors = if (isNotAnswering) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors()
-                    }
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))

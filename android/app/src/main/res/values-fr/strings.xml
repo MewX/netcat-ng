@@ -304,7 +304,7 @@
     <string name="target_status_checking">Vérification…</string>
     <string name="target_status_connected">Connecté • %1$d ms</string>
     <string name="target_status_not_answering">Ne répond pas</string>
-    <string name="target_status_not_answering_retrying">Ne répond pas • Nouvel essai…</string>
+    <string name="target_action_remove">Supprimer cette cible</string>
     <string name="target_action_retry">Réessayer</string>
     <string name="target_action_recheck">Revérifier</string>
 </resources>
