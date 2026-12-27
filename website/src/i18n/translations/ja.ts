@@ -16,7 +16,7 @@ export const ja: TranslationDict = {
   'hero.title.accent': 'Raw TCP / ELF ストリーミング',
   'hero.title.line2': 'Android 向けクライアント。',
   'hero.desc':
-    'ローカルの BIN/ELF ファイル送信、マルチステップの TCP/UDP フロー、nc -l 受信、UTF-8 / HEX リアルタイムソケット端末を Wi-Fi LAN 上で完結。純粋な Kotlin と Material Design 3 Expressive で構築。',
+    '組み込みボード・ホームラボ・自作ソフト対応コンソール（PS5 / PS4）へ BIN/ELF ファイルを送信。マルチステップ TCP/UDP フロー、nc -l 受信、UTF-8 / HEX ソケット端末を純粋な Kotlin と Material Design 3 Expressive で構築。',
   'hero.cta.github': 'GitHub からダウンロード',
   'hero.cta.play': 'Google Play（近日公開）',
   'hero.cta.presets': 'プリセットガイド',
@@ -53,6 +53,8 @@ export const ja: TranslationDict = {
   'gallery.title': 'コバルトライト & ディープコバルトナイトの Material Design 3 Expressive。',
   'gallery.subtitle':
     'Google Pixel 8 の Wi-Fi LAN 実測キャプチャ。画像をクリックすると高解像度で表示します。',
+  'shot.stream.title': 'Stream · ライブ ELF 転送',
+  'shot.stream.sub': '波型プログレス、Quick Flow、固定 GitHub ELF（kstuff-ng・ShadowMount+）',
   'shot.dual.title': 'ソケット端末 · Dual HEX',
   'shot.dual.sub': 'UTF-8 + HEX ダンプと TX/RX カウンター',
   'shot.listen.title': 'LAN リスナー (nc -l)',
@@ -83,7 +85,7 @@ export const ja: TranslationDict = {
   'editions.foss.desc':
     '同一のコアエンジン・パッケージ ID（org.mewx.nc）で、SHA-256 チェックサム付きで GitHub Releases にて配布。',
   'editions.foss.b1': 'Google Play 版の全機能と 9 言語ローカライズを完全収録',
-  'editions.foss.b2': 'ソース分離された任意のオープンソースプリセットを Pick Repos… / Load All で利用可能',
+  'editions.foss.b2': 'PS5 / PS4 やコミュニティ ELF プリセット（kstuff-ng、ShadowMount+、ftpsrv 等）を Pick Repos… / Load All で選択導入',
   'editions.foss.b3': 'Apache-2.0 の完全監査可能コード（テストカバレッジ 71% 超）',
 
   'presets.eyebrow': 'スキーマ v1 · ポータブル設定',
@@ -179,5 +181,5 @@ export const ja: TranslationDict = {
     'Netcat NG はご自身が所有または明示的な許可を得たネットワーク・機器での利用を目的とした汎用ネットワークツールです。プライバシーやセキュリティに関するお問い合わせは GitHub（github.com/MewX/netcat-ng）の Issue よりご連絡ください。',
 
   'footer.tagline': 'Android 向けオープンソース モダン Netcat & Raw TCP/ELF ストリーミング（org.mewx.nc）。',
-  'footer.license': 'Apache License 2.0 ライセンス · Cloudflare Pages で配信。',
+  'footer.license': 'Apache License 2.0 ライセンス · Cloudflare Pages で配信 · 各商標（PS4/PS5 等）はそれぞれの権利者に帰属します。',
 };

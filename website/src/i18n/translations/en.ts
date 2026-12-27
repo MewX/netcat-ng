@@ -16,7 +16,7 @@ export const en = {
   'hero.title.accent': 'Raw TCP / ELF Streaming',
   'hero.title.line2': 'for Android.',
   'hero.desc':
-    'Stream local BIN/ELF files, run multi-step TCP/UDP flows, listen with nc -l, and inspect live UTF-8 & HEX sockets over Wi-Fi LAN — crafted in pure Kotlin & Material Design 3 Expressive.',
+    'Stream local BIN/ELF files to embedded boards, homelabs, or homebrew consoles (PS5 / PS4), run multi-step TCP/UDP flows, listen with nc -l, and inspect live UTF-8 & HEX sockets over Wi-Fi LAN — crafted in pure Kotlin & Material Design 3 Expressive.',
   'hero.cta.github': 'Download on GitHub',
   'hero.cta.play': 'Google Play (Coming Soon)',
   'hero.cta.presets': 'Preset Pack Guide',
@@ -55,6 +55,8 @@ export const en = {
   'gallery.title': 'Material Design 3 Expressive in Cobalt Light & Deep Cobalt Night.',
   'gallery.subtitle':
     'Captured live on a Google Pixel 8 over Wi-Fi LAN. Click any preview to inspect full resolution.',
+  'shot.stream.title': 'Stream · Live ELF & Flow',
+  'shot.stream.sub': 'M3E wavy progress, Quick Flows & pinned GitHub ELFs (kstuff-ng, ShadowMount+)',
   'shot.dual.title': 'Socket Terminal · Dual HEX',
   'shot.dual.sub': 'Live UTF-8 + hex byte dump & TX/RX counters',
   'shot.listen.title': 'LAN Listener (nc -l)',
@@ -86,7 +88,7 @@ export const en = {
   'editions.foss.desc':
     'Identical core engine and package ID (org.mewx.nc), published with reproducible SHA-256 checksums on GitHub Releases.',
   'editions.foss.b1': 'Includes everything in the Google Play edition with full 9-locale support',
-  'editions.foss.b2': 'Optional source-isolated open-source preset packs via Pick Repos… or Load All',
+  'editions.foss.b2': 'Optional PS5 / PS4 & community ELF preset packs (kstuff-ng, ShadowMount+, ftpsrv, etc.) via Pick Repos… or Load All',
   'editions.foss.b3': '100% auditable Apache-2.0 source code with 71%+ automated test coverage',
 
   // Presets Page
@@ -185,7 +187,7 @@ export const en = {
 
   // Footer
   'footer.tagline': 'Open-source modern Netcat & raw TCP/ELF streaming for Android (org.mewx.nc).',
-  'footer.license': 'Licensed under Apache License 2.0 · Hosted on Cloudflare Pages.',
+  'footer.license': 'Licensed under Apache License 2.0 · Hosted on Cloudflare Pages · Third-party trademarks (e.g., PS4/PS5) belong to their respective owners.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

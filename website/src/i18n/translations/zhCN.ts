@@ -16,7 +16,7 @@ export const zhCN: TranslationDict = {
   'hero.title.accent': 'Raw TCP / ELF 流式传输',
   'hero.title.line2': 'Android 客户端。',
   'hero.desc':
-    '通过 Wi-Fi 局域网发送本地 BIN/ELF 文件、执行多步 TCP/UDP 流水线、开启 nc -l 监听接收，或进行实时 UTF-8 与 HEX 双向终端调试 —— 采用纯 Kotlin 与 Material Design 3 Expressive 打造。',
+    '面向嵌入式开发板、Linux 家庭实验室与自制主机（PS5 / PS4）的局域网 BIN/ELF 传输与 Netcat 客户端 —— 支持多步 TCP/UDP 流水线、nc -l 监听与实时 UTF-8 / HEX 终端，采用纯 Kotlin 与 Material Design 3 Expressive 打造。',
   'hero.cta.github': '前往 GitHub 下载',
   'hero.cta.play': 'Google Play（即将上架）',
   'hero.cta.presets': '预设包文档与生成器',
@@ -53,6 +53,8 @@ export const zhCN: TranslationDict = {
   'gallery.title': '钴蓝浅色与深邃钴蓝夜色下的 Material Design 3 Expressive。',
   'gallery.subtitle':
     'Google Pixel 8 局域网实机截屏，点击任意预览图查看 1080 × 2400 高清原图。',
+  'shot.stream.title': 'Stream · 实时 ELF 与流水线',
+  'shot.stream.sub': 'M3E 波浪进度、Quick Flow 与版本锁定 ELF（kstuff-ng、ShadowMount+）',
   'shot.dual.title': 'Socket 终端 · Dual HEX',
   'shot.dual.sub': '实时 UTF-8 + 十六进制转储与收发字节统计',
   'shot.listen.title': '局域网监听 (nc -l)',
@@ -83,7 +85,7 @@ export const zhCN: TranslationDict = {
   'editions.foss.desc':
     '相同核心引擎与包名（org.mewx.nc），在 GitHub Releases 附带可验证 SHA-256 校验值发布。',
   'editions.foss.b1': '完整包含 Google Play 版全部功能与 9 种社区语言',
-  'editions.foss.b2': '通过源码隔离提供可选开源预设包，支持 Pick Repos… 按需挑选或 Load All',
+  'editions.foss.b2': '内置可选 PS5 / PS4 与社区 ELF 预设包（kstuff-ng、ShadowMount+、ftpsrv 等），支持 Pick Repos… 按需勾选或 Load All',
   'editions.foss.b3': '100% 可审计 Apache-2.0 开源代码，自动化测试覆盖率超过 71%',
 
   'presets.eyebrow': 'Schema v1 · 便携配置文件',
@@ -179,5 +181,5 @@ export const zhCN: TranslationDict = {
     'Netcat NG 是一款通用网络工具，仅限用于你本人拥有或获得明确授权访问的网络与设备。如有隐私疑问、安全反馈或开源相关事宜，请通过 GitHub（github.com/MewX/netcat-ng）提交 Issue 与我们联系。',
 
   'footer.tagline': '开源现代 Android Netcat 与 Raw TCP/ELF 流式传输客户端（org.mewx.nc）。',
-  'footer.license': '基于 Apache License 2.0 开源 · 部署于 Cloudflare Pages。',
+  'footer.license': '基于 Apache License 2.0 开源 · 部署于 Cloudflare Pages · 第三方商标（如 PS4/PS5）归各自所有者所有。',
 };

@@ -43,14 +43,14 @@
 
 ## <a id="overview"></a>Overview & Dual-Flavor Editions
 
-**Netcat NG** (`org.mewx.nc`) brings the Unix **[Netcat (`nc`)](https://en.wikipedia.org/wiki/Netcat)** philosophy to modern Android with a clean, tactile **Material Design 3 Expressive** interface. Whether you want a distraction-free 2-tab **Quick File & ELF Sender** or a full 4-tab **Netcat Toolkit (Pro)** (`Stream`, `Listen nc -l`, `Terminal`, `Hosts`), Netcat NG adapts to your workflow while running **100% locally** with zero analytics, zero ads, and zero backend servers.
+**Netcat NG** (`org.mewx.nc`) brings the Unix **[Netcat (`nc`)](https://en.wikipedia.org/wiki/Netcat)** philosophy to modern Android with a clean, tactile **Material Design 3 Expressive** interface. Whether you want a distraction-free 2-tab **Quick File & ELF Sender** (for embedded boards, homelabs, or **PS5 / PS4 homebrew ELF loaders** like `kstuff-ng`, `ShadowMount+`, `ftpsrv`, and `websrv`) or a full 4-tab **Netcat Toolkit (Pro)** (`Stream`, `Listen nc -l`, `Terminal`, `Hosts`), Netcat NG adapts to your workflow while running **100% locally** with zero analytics, zero ads, and zero backend servers.
 
 Both editions share the exact same `applicationId` (`org.mewx.nc`), R8 optimization (`< 5 MiB` AAB), and core pure-Kotlin engine, while isolating optional community presets at compile time:
 
 | Edition | Distribution | Out-of-the-Box State | Preset Packs & Remote Sources |
 | :--- | :--- | :--- | :--- |
 | **`play`** | Google Play Store | Strictly neutral & blank (`android/app/src/play/`) | Bring your own local SAF files, public GitHub/Forgejo/HTTPS URLs, or `.ncng.json` preset packs |
-| **`foss`** | GitHub Releases | Source-isolated community catalog (`android/app/src/foss/`) | Everything in `play`, plus optional built-in open-source community ELF repository presets (`Pick Repos…` / `Load All`) |
+| **`foss`** | GitHub Releases | Source-isolated community catalog (`android/app/src/foss/`) | Everything in `play`, plus optional built-in **PS5 / PS4** & community ELF repository presets (`kstuff-ng`, `ShadowMount+`, `ftpsrv`, etc. via `Pick Repos…` / `Load All`) |
 
 ---
 

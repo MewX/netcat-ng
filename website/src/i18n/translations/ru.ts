@@ -16,7 +16,7 @@ export const ru: TranslationDict = {
   'hero.title.accent': 'Raw TCP / ELF стриминг',
   'hero.title.line2': 'для Android.',
   'hero.desc':
-    'Передавайте локальные BIN/ELF файлы, запускайте цепочки TCP/UDP шагов, принимайте файлы через nc -l и работайте с живым UTF-8 и HEX терминалом по Wi-Fi LAN — на чистом Kotlin и Material Design 3 Expressive.',
+    'Передавайте BIN/ELF файлы на встроенные платы, домашние серверы или homebrew-консоли (PS5 / PS4), запускайте цепочки TCP/UDP, принимайте через nc -l и работайте в живом UTF-8 и HEX терминале — на чистом Kotlin и Material Design 3 Expressive.',
   'hero.cta.github': 'Скачать на GitHub',
   'hero.cta.play': 'Google Play (Скоро)',
   'hero.cta.presets': 'Гид по пресетам',
@@ -53,6 +53,8 @@ export const ru: TranslationDict = {
   'gallery.title': 'Material Design 3 Expressive в Cobalt Light и Deep Cobalt Night.',
   'gallery.subtitle':
     'Снято вживую на Google Pixel 8 по Wi-Fi LAN. Нажмите на превью, чтобы открыть оригинал.',
+  'shot.stream.title': 'Stream · ELF и Quick Flow',
+  'shot.stream.sub': 'Волновой прогресс M3E, Quick Flows и закреплённые ELF (kstuff-ng, ShadowMount+)',
   'shot.dual.title': 'Сокет-терминал · Dual HEX',
   'shot.dual.sub': 'UTF-8 + HEX-дамп и счётчики TX/RX в реальном времени',
   'shot.listen.title': 'LAN-приёмник (nc -l)',
@@ -83,7 +85,7 @@ export const ru: TranslationDict = {
   'editions.foss.desc':
     'Идентичный движок и ID пакета (org.mewx.nc), публикуемый на GitHub Releases с контрольными суммами SHA-256.',
   'editions.foss.b1': 'Содержит все возможности Google Play версии и поддержку 9 языков',
-  'editions.foss.b2': 'Опциональные открытые пакеты пресетов (Pick Repos… или Load All)',
+  'editions.foss.b2': 'Опциональные пресеты PS5 / PS4 и сообщества ELF (kstuff-ng, ShadowMount+, ftpsrv и др.) через Pick Repos… или Load All',
   'editions.foss.b3': '100% проверяемый код Apache-2.0 с покрытием тестами выше 71%',
 
   'presets.eyebrow': 'Схема v1 · Переносимая конфигурация',
@@ -179,5 +181,5 @@ export const ru: TranslationDict = {
     'Netcat NG — универсальная сетевая утилита, предназначенная исключительно для сетей и устройств, принадлежащих вам или с явным разрешением владельца. По вопросам конфиденциальности и безопасности создайте Issue на github.com/MewX/netcat-ng.',
 
   'footer.tagline': 'Открытый современный Netcat и TCP/ELF стриминг для Android (org.mewx.nc).',
-  'footer.license': 'Лицензия Apache 2.0 · Хостинг Cloudflare Pages.',
+  'footer.license': 'Лицензия Apache 2.0 · Хостинг Cloudflare Pages · Товарные знаки третьих лиц (напр., PS4/PS5) принадлежат их владельцам.',
 };

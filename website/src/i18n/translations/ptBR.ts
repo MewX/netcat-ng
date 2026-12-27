@@ -16,7 +16,7 @@ export const ptBR: TranslationDict = {
   'hero.title.accent': 'Streaming TCP / ELF',
   'hero.title.line2': 'para Android.',
   'hero.desc':
-    'Envie arquivos BIN/ELF locais, execute fluxos TCP/UDP encadeados, escute com nc -l e inspecione sockets UTF-8 e HEX em tempo real via Wi-Fi LAN — feito em Kotlin puro e Material Design 3 Expressive.',
+    'Envie arquivos BIN/ELF para placas embarcadas, homelabs ou consoles homebrew (PS5 / PS4), execute fluxos TCP/UDP encadeados, escute com nc -l e inspecione sockets UTF-8 e HEX via Wi-Fi LAN — em Kotlin puro e Material Design 3 Expressive.',
   'hero.cta.github': 'Baixar no GitHub',
   'hero.cta.play': 'Google Play (Em breve)',
   'hero.cta.presets': 'Guia de Presets',
@@ -53,6 +53,8 @@ export const ptBR: TranslationDict = {
   'gallery.title': 'Material Design 3 Expressive em Cobalt Light e Deep Cobalt Night.',
   'gallery.subtitle':
     'Capturadas em um Google Pixel 8 via Wi-Fi LAN. Clique em qualquer prévia para ver em alta resolução.',
+  'shot.stream.title': 'Stream · ELF e Fluxos ao Vivo',
+  'shot.stream.sub': 'Progresso ondulado M3E, Quick Flows e ELFs fixados (kstuff-ng, ShadowMount+)',
   'shot.dual.title': 'Terminal Socket · Dual HEX',
   'shot.dual.sub': 'Dump UTF-8 + hexadecimal e contadores TX/RX ao vivo',
   'shot.listen.title': 'Receptor LAN (nc -l)',
@@ -83,7 +85,7 @@ export const ptBR: TranslationDict = {
   'editions.foss.desc':
     'Mesmo motor e ID de pacote (org.mewx.nc), publicado no GitHub Releases com checksums SHA-256 verificáveis.',
   'editions.foss.b1': 'Inclui tudo da edição Google Play com suporte completo aos 9 idiomas',
-  'editions.foss.b2': 'Pacotes comunitários opcionais isolados no código via Pick Repos… ou Load All',
+  'editions.foss.b2': 'Pacotes opcionais de PS5 / PS4 e comunidade ELF (kstuff-ng, ShadowMount+, ftpsrv etc.) via Pick Repos… ou Load All',
   'editions.foss.b3': 'Código Apache-2.0 100% auditável com mais de 71% de cobertura de testes',
 
   'presets.eyebrow': 'Esquema v1 · Configuração Portátil',
@@ -179,5 +181,5 @@ export const ptBR: TranslationDict = {
     'O Netcat NG é um utilitário de rede de uso geral destinado exclusivamente a redes e dispositivos de sua propriedade ou com autorização explícita. Dúvidas de privacidade ou segurança podem ser enviadas via GitHub Issues em github.com/MewX/netcat-ng.',
 
   'footer.tagline': 'Netcat moderno open-source e streaming TCP/ELF para Android (org.mewx.nc).',
-  'footer.license': 'Licenciado sob Apache License 2.0 · Hospedado no Cloudflare Pages.',
+  'footer.license': 'Licenciado sob Apache License 2.0 · Hospedado no Cloudflare Pages · Marcas de terceiros (ex.: PS4/PS5) pertencem a seus respectivos titulares.',
 };
