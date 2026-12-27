@@ -231,7 +231,7 @@ Netcat NG ships with **9 complete locales** (403 verified translatable keys, And
 - [docs/UI_AND_DESIGN_SYSTEM.md](docs/UI_AND_DESIGN_SYSTEM.md) — Material Design 3 Expressive IA, screen layouts, and Cobalt Blue / Deep Cobalt Night color tokens
 - [docs/PRESET_PACKS.md](docs/PRESET_PACKS.md) — Portable `.ncng.json` v1 preset pack specification
 - [docs/MILESTONES.md](docs/MILESTONES.md) — Engineering milestones & completion checklist
-- [docs/PLAY_STORE_LISTING.md](docs/PLAY_STORE_LISTING.md) — Google Play Console listing copy (`en-US`, `zh-CN`, `ja-JP`), Data Safety, Review Notes & store graphics mapping
+- [docs/PLAY_STORE_LISTING.md](docs/PLAY_STORE_LISTING.md) — Google Play Console listing copy (all 9 locales), Data Safety, Review Notes & store graphics mapping
 - [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) — Pre-release compliance, permission gates, and Play Console checklist
 - [branding/README.md](branding/README.md) — Official SVG logo, Play 512×512 PNG, 1024×500 Feature Graphic, 8 framed Play screenshots & live Pixel 8 gallery
 - [presets/README.md](presets/README.md) — Synced `.ncng.json` v1 preset pack catalog & import guide

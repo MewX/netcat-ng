@@ -41,7 +41,7 @@ export const zhCN: TranslationDict = {
     '将局域网 TCP 文件流直接写入任意本地文件，或开启单次/持久多连接 (-k) TCP/UDP 服务，支持一键复制 nc 命令、二维码与 mDNS 广播。',
   'feat.terminal.title': '实时 UTF-8 与 HEX 终端',
   'feat.terminal.body':
-    '双向 TCP/UDP 与纯 JDK TLS (-c) 终端，支持 IPv4/IPv6、SOCKS4/5 与 HTTP 代理 (-X/-x)、UTF-8/HEX/双栏视图、nc 命令粘贴解析与宏按钮。',
+    '双向 TCP/UDP 与纯 JDK TLS (-c) 终端，支持 IPv4/IPv6、SOCKS4/5 与 HTTP 代理 (-X/-x)、UTF-8 / HEX 及文本+十六进制对照视图、nc 命令粘贴解析与宏按钮。',
   'feat.lan.title': '强制 Wi-Fi 局域网路由',
   'feat.lan.body':
     '将私有 RFC1918 流量强制绑定到 Wi-Fi 或以太网接口，避免移动数据劫持离线局域网设备。内置 Android 17 ACCESS_LOCAL_NETWORK 诊断与零定位权限局域网扫描。',

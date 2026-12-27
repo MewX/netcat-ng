@@ -41,7 +41,7 @@ export const zhTW: TranslationDict = {
     '將區域網路 TCP 檔案串流直接寫入本機檔案，或啟動單次/持續多連線 (-k) TCP/UDP 伺服器，附可複製 nc 指令、QR Code 與 mDNS 廣播。',
   'feat.terminal.title': '即時 UTF-8 與 HEX 終端機',
   'feat.terminal.body':
-    '雙向 TCP/UDP 與純 JDK TLS (-c) 終端，支援 IPv4/IPv6、SOCKS4/5 與 HTTP 代理 (-X/-x)、UTF-8/HEX/雙欄檢視、nc 指令貼上解析與巨集按鈕。',
+    '雙向 TCP/UDP 與純 JDK TLS (-c) 終端機，支援 IPv4/IPv6、SOCKS4/5 與 HTTP 代理 (-X/-x)、UTF-8 / HEX 及文字+十六進位對照檢視、nc 指令貼上解析與巨集按鈕。',
   'feat.lan.title': '強制 Wi-Fi 區網路由',
   'feat.lan.body':
     '將私有 RFC1918 流量強制綁定至 Wi-Fi 或乙太網路介面，避免行動網路搶佔離線區網。支援 Android 17 ACCESS_LOCAL_NETWORK 診斷與免定位權限區網探索。',
