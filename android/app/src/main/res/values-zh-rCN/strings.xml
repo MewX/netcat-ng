@@ -261,6 +261,7 @@
     <string name="action_resend">重新发送</string>
     <string name="action_export_log">导出会话日志</string>
     <string name="action_clear_log">清空会话日志</string>
+    <string name="action_view_project">查看项目</string>
     <string name="action_copy_sha">复制 SHA-256</string>
     <string name="action_copy_command">复制命令</string>
     <string name="action_show_qr">显示二维码</string>

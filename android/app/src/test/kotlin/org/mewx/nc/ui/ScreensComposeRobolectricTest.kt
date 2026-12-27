@@ -2,6 +2,7 @@ package org.mewx.nc.ui
 
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -69,6 +70,9 @@ class ScreensComposeRobolectricTest {
             }
         }
 
+        val logoNode = composeRule.onNodeWithTag("onboarding_brand_logo", useUnmergedTree = true).assertIsDisplayed()
+        val titleNode = composeRule.onNodeWithText("Netcat NG", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(logoNode.getUnclippedBoundsInRoot().right <= titleNode.getUnclippedBoundsInRoot().left)
         composeRule.onNodeWithText("Full Netcat Toolkit (Pro)").performClick()
         composeRule.onNodeWithText("Import Preset Pack (.ncng.json)").performScrollTo().performClick()
         assertTrue(importClicked)

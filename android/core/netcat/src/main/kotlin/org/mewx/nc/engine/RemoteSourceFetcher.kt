@@ -554,6 +554,12 @@ open class DefaultRemoteSourceFetcher(
 
         fun normalizeOwnerRepo(input: String): String = parseRepoSpec(input).canonicalId
 
+        /** Builds a clean browser-openable project URL (`https://github.com/owner/repo`, etc.) from a repo spec. */
+        fun buildProjectUrl(repoSpec: String): String? = runCatching {
+            val parsed = parseRepoSpec(repoSpec)
+            "https://${parsed.host}/${parsed.owner}/${parsed.repo}"
+        }.getOrNull()
+
         fun classifyHttpError(
             code: Int,
             errorBody: String?,

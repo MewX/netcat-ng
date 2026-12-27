@@ -6,8 +6,10 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertTrue
@@ -202,17 +204,35 @@ class StreamScreenComposeRobolectricTest {
         }
 
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Connect → kstuff-ng → 3s → ShadowMount+").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Connect → kstuff-ng → ShadowMount+").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Pro mode live `$ nc` CLI bar & Quick Flow human-readable 3s summary
-        composeRule.onNodeWithText("Connect → kstuff-ng → 3s → ShadowMount+").assertIsDisplayed()
+        // Pro mode live `$ nc` CLI bar & Quick Flow pill steps (`Connect`, `kstuff-ng`, `3s`, `ShadowMount+`)
+        composeRule.onNodeWithText("Connect → kstuff-ng → ShadowMount+").assertIsDisplayed()
+        composeRule.onNodeWithText("Connect").assertIsDisplayed()
+        composeRule.onNodeWithText("3s").assertIsDisplayed()
         composeRule.onNodeWithText("1 file(s) need download first").assertIsDisplayed()
+
+        // Tapping the Quick Flow card directly opens Edit Quick Flow
+        composeRule.onNodeWithText("Connect → kstuff-ng → ShadowMount+").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Edit Quick Flow").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
 
         // Scroll through LazyColumn to verify all cards & borderless bottom footers render cleanly
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Update available → v1.9"))
         composeRule.onNodeWithText("Update available → v1.9").assertIsDisplayed()
         composeRule.onAllNodesWithText("Download").onFirst().assertIsEnabled()
+
+        // Open GitHub ELF `⋮` menu and verify "View Project" is present
+        composeRule.onAllNodesWithContentDescription("More options")[1].performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("View Project").assertIsDisplayed()
+        composeRule.onNodeWithText("Check for Updates").assertIsDisplayed()
+        // Dismiss dropdown before scrolling further
+        composeRule.onNodeWithText("Copy SHA-256").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Moved Tool"))
         composeRule.onNodeWithText("Moved Tool").assertIsDisplayed()

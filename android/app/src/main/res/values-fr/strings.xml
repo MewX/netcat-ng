@@ -261,6 +261,7 @@
     <string name="action_resend">Renvoyer</string>
     <string name="action_export_log">Exporter le journal</string>
     <string name="action_clear_log">Effacer le journal</string>
+    <string name="action_view_project">Voir le projet</string>
     <string name="action_copy_sha">Copier SHA-256</string>
     <string name="action_copy_command">Copier la commande</string>
     <string name="action_show_qr">Afficher le code QR</string>

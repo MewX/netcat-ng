@@ -261,6 +261,7 @@
     <string name="action_resend">Erneut senden</string>
     <string name="action_export_log">Sitzungslog exportieren</string>
     <string name="action_clear_log">Sitzungslog leeren</string>
+    <string name="action_view_project">Projekt ansehen</string>
     <string name="action_copy_sha">SHA-256 kopieren</string>
     <string name="action_copy_command">Befehl kopieren</string>
     <string name="action_show_qr">QR-Code anzeigen</string>

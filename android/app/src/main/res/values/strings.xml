@@ -266,6 +266,7 @@
     <string name="action_resend">Resend</string>
     <string name="action_export_log">Export session log</string>
     <string name="action_clear_log">Clear session log</string>
+    <string name="action_view_project">View Project</string>
     <string name="action_copy_sha">Copy SHA-256</string>
     <string name="action_copy_command">Copy command</string>
     <string name="action_show_qr">Show QR code</string>

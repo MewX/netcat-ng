@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -64,6 +65,7 @@ import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.network.LocalNetworkPermissionGuard
+import org.mewx.nc.ui.components.NetcatBrandLogo
 import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 
@@ -123,11 +125,20 @@ fun OnboardingScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.app_short_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = extended.onTopBar
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        NetcatBrandLogo(
+                            size = 36.dp,
+                            modifier = Modifier.testTag("onboarding_brand_logo")
+                        )
+                        Text(
+                            text = stringResource(R.string.app_short_name),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = extended.onTopBar
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         repeat(2) { idx ->
                             val active = pagerState.currentPage == idx

@@ -261,6 +261,7 @@
     <string name="action_resend">Reenviar</string>
     <string name="action_export_log">Exportar registro</string>
     <string name="action_clear_log">Limpiar registro</string>
+    <string name="action_view_project">Ver proyecto</string>
     <string name="action_copy_sha">Copiar SHA-256</string>
     <string name="action_copy_command">Copiar comando</string>
     <string name="action_show_qr">Mostrar código QR</string>

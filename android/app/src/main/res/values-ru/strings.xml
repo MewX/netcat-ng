@@ -261,6 +261,7 @@
     <string name="action_resend">Повторить отправку</string>
     <string name="action_export_log">Экспорт журнала</string>
     <string name="action_clear_log">Очистить журнал</string>
+    <string name="action_view_project">Открыть проект</string>
     <string name="action_copy_sha">Копировать SHA-256</string>
     <string name="action_copy_command">Копировать команду</string>
     <string name="action_show_qr">Показать QR-код</string>

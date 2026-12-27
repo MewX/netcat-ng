@@ -261,6 +261,7 @@
     <string name="action_resend">重新傳送</string>
     <string name="action_export_log">匯出工作階段日誌</string>
     <string name="action_clear_log">清空工作階段日誌</string>
+    <string name="action_view_project">檢視專案</string>
     <string name="action_copy_sha">複製 SHA-256</string>
     <string name="action_copy_command">複製指令</string>
     <string name="action_show_qr">顯示 QR 碼</string>

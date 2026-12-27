@@ -261,6 +261,7 @@
     <string name="action_resend">再送信</string>
     <string name="action_export_log">セッションログを書き出し</string>
     <string name="action_clear_log">セッションログを消去</string>
+    <string name="action_view_project">プロジェクトを見る</string>
     <string name="action_copy_sha">SHA-256 をコピー</string>
     <string name="action_copy_command">コマンドをコピー</string>
     <string name="action_show_qr">QR コードを表示</string>

@@ -218,7 +218,7 @@ python scripts/generate_play_store_screenshots.py
 
 ## <a id="i18n"></a>Localization (i18n)
 
-Netcat NG ships with **9 complete locales** (402 verified translatable keys, Android 13+ per-app language support via `locales_config.xml`):
+Netcat NG ships with **9 complete locales** (403 verified translatable keys, Android 13+ per-app language support via `locales_config.xml`):
 
 `English (en)` · `日本語 (ja)` · `简体中文 (zh-CN)` · `繁體中文 (zh-TW)` · `Español (es)` · `Português do Brasil (pt-BR)` · `Русский (ru)` · `Deutsch (de)` · `Français (fr)`
 
