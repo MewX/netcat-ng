@@ -276,4 +276,10 @@
     <string name="toast_upstream_removed">%1$s удалён из источника — локальная копия цела</string>
     <string name="toast_backup_exported">Локальная копия экспортирована: %1$s</string>
     <string name="toast_backup_failed">Ошибка экспорта копии: %1$s</string>
+    <string name="preset_help_tooltip">Что такое пакет .ncng.json?</string>
+    <string name="preset_help_title">Пакеты пресетов (.ncng.json)</string>
+    <string name="preset_help_body">Файл .ncng.json — это текстовый JSON-конфиг с адресами хостов, источниками GitHub/HTTPS, сценариями и макросами терминала. Он не содержит бинарных файлов, а свой пакет можно экспортировать в разделе Хосты → Пресеты.</string>
+    <string name="preset_help_open_docs">Открыть документацию (GitHub)</string>
+    <string name="preset_help_open_example">Посмотреть пример пакета</string>
+    <string name="preset_help_open_failed">Не удалось открыть ссылку: %1$s</string>
 </resources>

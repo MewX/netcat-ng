@@ -281,4 +281,10 @@
     <string name="toast_upstream_removed">%1$s removed upstream — local copy is intact</string>
     <string name="toast_backup_exported">Exported local backup: %1$s</string>
     <string name="toast_backup_failed">Backup export failed: %1$s</string>
+    <string name="preset_help_tooltip">What is a .ncng.json Preset Pack?</string>
+    <string name="preset_help_title">Preset Packs (.ncng.json)</string>
+    <string name="preset_help_body">A .ncng.json file is a plain-text JSON bundle that stores saved endpoints, GitHub/HTTPS binary sources, flows, and terminal macros — with zero executables inside. You can also export and share your own pack from Hosts → Presets.</string>
+    <string name="preset_help_open_docs">Open Documentation (GitHub)</string>
+    <string name="preset_help_open_example">View Example Pack</string>
+    <string name="preset_help_open_failed">Unable to open link: %1$s</string>
 </resources>

@@ -276,4 +276,10 @@
     <string name="toast_upstream_removed">远端已移除 %1$s，本地副本完好可用</string>
     <string name="toast_backup_exported">已导出本地备份：%1$s</string>
     <string name="toast_backup_failed">导出备份失败：%1$s</string>
+    <string name="preset_help_tooltip">什么是 .ncng.json 预设包？</string>
+    <string name="preset_help_title">预设包说明 (.ncng.json)</string>
+    <string name="preset_help_body">.ncng.json 是纯文本 JSON 配置包，用于批量导入或分享目标主机、GitHub/HTTPS 二进制源、工作流与终端宏，不包含任何可执行文件。您也可以在「主机 → 预设包」中一键导出自己的配置分享给他人。</string>
+    <string name="preset_help_open_docs">查看完整说明文档 (GitHub)</string>
+    <string name="preset_help_open_example">查看示例预设包</string>
+    <string name="preset_help_open_failed">无法打开链接：%1$s</string>
 </resources>

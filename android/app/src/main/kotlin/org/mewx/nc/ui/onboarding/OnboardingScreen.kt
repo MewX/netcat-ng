@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Wifi
@@ -54,39 +53,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.R
-import org.mewx.nc.data.prefs.AppThemeStyle
-import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.network.LocalNetworkPermissionGuard
+import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OnboardingScreen(
     initialWorkspaceMode: WorkspaceMode,
-    initialThemeStyle: AppThemeStyle,
-    initialDarkMode: DarkModePreference,
-    onPreviewThemeChanged: (AppThemeStyle, DarkModePreference) -> Unit,
     onImportPresetJsonClick: () -> Unit,
     onLoadStarterCommunityPack: (() -> Unit)? = null,
-    onComplete: (WorkspaceMode, EnabledModules, AppThemeStyle, DarkModePreference) -> Unit
+    onComplete: (WorkspaceMode, EnabledModules) -> Unit
 ) {
-    val pagerState = rememberPagerState(pageCount = { 3 })
+    val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
 
     var selectedMode by remember { mutableStateOf(initialWorkspaceMode) }
-    var themeStyle by remember { mutableStateOf(initialThemeStyle) }
-    var darkMode by remember { mutableStateOf(initialDarkMode) }
 
     val context = LocalContext.current
     var localNetGranted by remember {
@@ -126,7 +117,7 @@ fun OnboardingScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(3) { idx ->
+                    repeat(2) { idx ->
                         val active = pagerState.currentPage == idx
                         Box(
                             modifier = Modifier
@@ -155,7 +146,7 @@ fun OnboardingScreen(
                         onImportPresetJsonClick = onImportPresetJsonClick,
                         onLoadStarterCommunityPack = onLoadStarterCommunityPack
                     )
-                    1 -> StepNetworkPermissions(
+                    else -> StepNetworkPermissions(
                         localNetGranted = localNetGranted,
                         requiresLocalNet = LocalNetworkPermissionGuard.requiresRuntimePermission(),
                         onRequestPermissions = {
@@ -168,15 +159,6 @@ fun OnboardingScreen(
                                 }
                             }
                             if (reqs.isNotEmpty()) permLauncher.launch(reqs.toTypedArray())
-                        }
-                    )
-                    else -> StepThemePreview(
-                        themeStyle = themeStyle,
-                        darkMode = darkMode,
-                        onSelectTheme = { style, mode ->
-                            themeStyle = style
-                            darkMode = mode
-                            onPreviewThemeChanged(style, mode)
                         }
                     )
                 }
@@ -196,14 +178,14 @@ fun OnboardingScreen(
                 } else {
                     TextButton(
                         onClick = {
-                            onComplete(selectedMode, modulesForMode(selectedMode), themeStyle, darkMode)
+                            onComplete(selectedMode, modulesForMode(selectedMode))
                         }
                     ) {
                         Text(stringResource(R.string.action_skip))
                     }
                 }
 
-                if (pagerState.currentPage < 2) {
+                if (pagerState.currentPage < 1) {
                     Button(
                         onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
                         colors = ButtonDefaults.buttonColors(
@@ -216,7 +198,7 @@ fun OnboardingScreen(
                 } else {
                     Button(
                         onClick = {
-                            onComplete(selectedMode, modulesForMode(selectedMode), themeStyle, darkMode)
+                            onComplete(selectedMode, modulesForMode(selectedMode))
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -283,11 +265,18 @@ private fun StepWorkspaceMode(
             }
         }
 
-        OutlinedButton(
-            onClick = onImportPresetJsonClick,
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(stringResource(R.string.onboarding_import_preset))
+            OutlinedButton(
+                onClick = onImportPresetJsonClick,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.onboarding_import_preset))
+            }
+            PresetPackHelpButton()
         }
     }
 }
@@ -430,134 +419,6 @@ private fun StepNetworkPermissions(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepThemePreview(
-    themeStyle: AppThemeStyle,
-    darkMode: DarkModePreference,
-    onSelectTheme: (AppThemeStyle, DarkModePreference) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.onboarding_theme_title), style = MaterialTheme.typography.headlineMedium)
-        }
-        Text(
-            text = stringResource(R.string.onboarding_theme_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        ThemeOptionRow(
-            title = stringResource(R.string.theme_midnight_title),
-            subtitle = stringResource(R.string.theme_midnight_desc),
-            swatchA = Color(0xFF003791),
-            swatchB = Color(0xFF090A0F),
-            selected = themeStyle == AppThemeStyle.MIDNIGHT_BLACK,
-            onClick = { onSelectTheme(AppThemeStyle.MIDNIGHT_BLACK, darkMode) }
-        )
-        ThemeOptionRow(
-            title = stringResource(R.string.theme_oled_title),
-            subtitle = stringResource(R.string.theme_oled_desc),
-            swatchA = Color(0xFF003791),
-            swatchB = Color(0xFF000000),
-            selected = themeStyle == AppThemeStyle.PURE_OLED,
-            onClick = { onSelectTheme(AppThemeStyle.PURE_OLED, DarkModePreference.DARK) }
-        )
-        ThemeOptionRow(
-            title = stringResource(R.string.theme_cobalt_title),
-            subtitle = stringResource(R.string.theme_cobalt_desc),
-            swatchA = Color(0xFF00439C),
-            swatchB = Color(0xFF050D21),
-            selected = themeStyle == AppThemeStyle.DEEP_COBALT,
-            onClick = { onSelectTheme(AppThemeStyle.DEEP_COBALT, DarkModePreference.DARK) }
-        )
-        ThemeOptionRow(
-            title = stringResource(R.string.theme_dynamic_title),
-            subtitle = stringResource(R.string.theme_dynamic_desc),
-            swatchA = MaterialTheme.colorScheme.primary,
-            swatchB = MaterialTheme.colorScheme.tertiary,
-            selected = themeStyle == AppThemeStyle.DYNAMIC_SYSTEM,
-            onClick = { onSelectTheme(AppThemeStyle.DYNAMIC_SYSTEM, DarkModePreference.SYSTEM) }
-        )
-
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.brightness_mode), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            DarkModePreference.entries.forEach { mode ->
-                val active = darkMode == mode
-                val labelRes = when (mode) {
-                    DarkModePreference.SYSTEM -> R.string.brightness_system
-                    DarkModePreference.DARK -> R.string.brightness_dark
-                    DarkModePreference.LIGHT -> R.string.brightness_light
-                }
-                FilledTonalButton(
-                    onClick = { onSelectTheme(themeStyle, mode) },
-                    modifier = Modifier.weight(1f),
-                    colors = if (active) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors()
-                    }
-                ) {
-                    Text(stringResource(labelRes), fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeOptionRow(
-    title: String,
-    subtitle: String,
-    swatchA: Color,
-    swatchB: Color,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
-        ),
-        border = BorderStroke(
-            if (selected) 1.5.dp else 1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(swatchA))
-                Box(Modifier.size(22.dp).clip(CircleShape).background(swatchB))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (selected) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
         }
     }

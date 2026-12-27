@@ -22,8 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.mewx.nc.data.prefs.AppSettingsState
-import org.mewx.nc.data.prefs.AppThemeStyle
-import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.NetcatAppShell
 import org.mewx.nc.ui.hosts.HostsScreen
@@ -88,8 +86,6 @@ private fun NetcatRootApp(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var previewStyle by remember(settings.themeStyle) { mutableStateOf<AppThemeStyle?>(null) }
-    var previewDarkMode by remember(settings.darkMode) { mutableStateOf<DarkModePreference?>(null) }
     var selectedTab by remember { mutableStateOf(NetcatTab.STREAM) }
     var showSettings by remember { mutableStateOf(false) }
 
@@ -134,19 +130,13 @@ private fun NetcatRootApp(
     }
 
     NetcatNgTheme(
-        darkModePreference = previewDarkMode ?: settings.darkMode,
-        themeStyle = previewStyle ?: settings.themeStyle
+        darkModePreference = settings.darkMode,
+        themeStyle = settings.themeStyle
     ) {
         when {
             !settings.onboardingCompleted -> {
                 OnboardingScreen(
                     initialWorkspaceMode = settings.workspaceMode,
-                    initialThemeStyle = previewStyle ?: settings.themeStyle,
-                    initialDarkMode = previewDarkMode ?: settings.darkMode,
-                    onPreviewThemeChanged = { style, mode ->
-                        previewStyle = style
-                        previewDarkMode = mode
-                    },
                     onImportPresetJsonClick = {
                         importPresetLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
@@ -163,11 +153,14 @@ private fun NetcatRootApp(
                             }
                         }
                     },
-                    onComplete = { mode, modules, style, dark ->
+                    onComplete = { mode, modules ->
                         scope.launch {
-                            container.repository.completeOnboarding(mode, modules, style, dark)
-                            previewStyle = null
-                            previewDarkMode = null
+                            container.repository.completeOnboarding(
+                                workspaceMode = mode,
+                                modules = modules,
+                                style = settings.themeStyle,
+                                darkMode = settings.darkMode
+                            )
                         }
                     }
                 )

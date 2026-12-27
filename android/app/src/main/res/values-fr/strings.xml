@@ -276,4 +276,10 @@
     <string name="toast_upstream_removed">%1$s retiré en amont — la copie locale est intacte</string>
     <string name="toast_backup_exported">Sauvegarde locale exportée : %1$s</string>
     <string name="toast_backup_failed">Échec de l\'export de la sauvegarde : %1$s</string>
+    <string name="preset_help_tooltip">Qu\'est-ce qu\'un pack .ncng.json ?</string>
+    <string name="preset_help_title">Packs de préréglages (.ncng.json)</string>
+    <string name="preset_help_body">Un fichier .ncng.json est un JSON en texte brut regroupant hôtes, sources GitHub/HTTPS, workflows et macros terminal — sans aucun binaire inclus. Vous pouvez aussi exporter le vôtre depuis Hôtes → Packs.</string>
+    <string name="preset_help_open_docs">Ouvrir la documentation (GitHub)</string>
+    <string name="preset_help_open_example">Voir un pack d\'exemple</string>
+    <string name="preset_help_open_failed">Impossible d\'ouvrir le lien : %1$s</string>
 </resources>

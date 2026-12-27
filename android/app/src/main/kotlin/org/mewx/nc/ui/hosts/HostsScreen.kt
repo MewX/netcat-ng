@@ -65,6 +65,7 @@ import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
+import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
@@ -354,7 +355,18 @@ fun HostsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(stringResource(R.string.hosts_presets_title), style = MaterialTheme.typography.titleMedium)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.hosts_presets_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    PresetPackHelpButton()
+                                }
                                 Text(
                                     text = stringResource(R.string.hosts_presets_desc),
                                     style = MaterialTheme.typography.bodySmall,

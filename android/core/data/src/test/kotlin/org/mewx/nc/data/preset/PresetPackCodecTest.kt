@@ -8,6 +8,7 @@ import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.FlowWithSteps
 import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.AppThemeStyle
+import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.WorkspaceMode
 
 class PresetPackCodecTest {
@@ -110,6 +111,7 @@ class PresetPackCodecTest {
     fun defaultPreferencesUseMidnightBlackThemeAndRequireOnboarding() {
         val defaults = AppSettingsState()
         assertEquals(AppThemeStyle.MIDNIGHT_BLACK, defaults.themeStyle)
+        assertEquals(DarkModePreference.SYSTEM, defaults.darkMode)
         assertEquals(WorkspaceMode.SIMPLE, defaults.workspaceMode)
         assertEquals(false, defaults.onboardingCompleted)
         assertEquals(true, defaults.defaultBindToWifiLan)

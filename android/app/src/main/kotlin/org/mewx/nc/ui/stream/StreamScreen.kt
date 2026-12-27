@@ -107,6 +107,7 @@ import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.engine.DefaultRemoteSourceFetcher
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
+import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.hosts.LanDiscoveryBottomSheet
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
@@ -573,6 +574,7 @@ fun StreamScreen(
                     icon = Icons.Rounded.UploadFile,
                     title = stringResource(R.string.onboarding_import_preset),
                     subtitle = stringResource(R.string.send_add_import_desc),
+                    trailing = { PresetPackHelpButton() },
                     onClick = {
                         showAddMenuSheet = false
                         onImportPresetPack()
@@ -1077,6 +1079,7 @@ private fun AddActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Card(
@@ -1105,6 +1108,7 @@ private fun AddActionRow(
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            trailing?.invoke()
         }
     }
 }

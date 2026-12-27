@@ -276,4 +276,10 @@
     <string name="toast_upstream_removed">%1$s は配信元から削除されました（ローカル版は利用可能）</string>
     <string name="toast_backup_exported">バックアップを書き出しました：%1$s</string>
     <string name="toast_backup_failed">バックアップ書き出し失敗：%1$s</string>
+    <string name="preset_help_tooltip">.ncng.json プリセットパックとは？</string>
+    <string name="preset_help_title">プリセットパック (.ncng.json)</string>
+    <string name="preset_help_body">.ncng.json は、接続先ホスト・GitHub/HTTPS バイナリ取得元・フロー・端末マクロをまとめたテキスト JSON 設定ファイルです。実行バイナリは一切含まれず、「ホスト → プリセット」から書き出して共有できます。</string>
+    <string name="preset_help_open_docs">仕様ドキュメントを開く (GitHub)</string>
+    <string name="preset_help_open_example">サンプルパックを見る</string>
+    <string name="preset_help_open_failed">リンクを開けませんでした：%1$s</string>
 </resources>

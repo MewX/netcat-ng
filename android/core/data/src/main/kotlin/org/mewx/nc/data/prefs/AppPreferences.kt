@@ -58,14 +58,15 @@ class AppPreferencesStore(context: Context) {
     private val dataStore = context.applicationContext.netcatPrefsDataStore
 
     val settings: Flow<AppSettingsState> = dataStore.data.map { prefs ->
+        val onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false
         val listen = prefs[KEY_MODULE_LISTEN] ?: true
         val terminal = prefs[KEY_MODULE_TERMINAL] ?: true
         val savedMode = prefs[KEY_WORKSPACE_MODE]?.let {
             runCatching { WorkspaceMode.valueOf(it) }.getOrNull()
         }
-        val inferredMode = savedMode ?: if (listen || terminal) WorkspaceMode.PRO else WorkspaceMode.SIMPLE
+        val inferredMode = savedMode ?: if (onboardingCompleted && (listen || terminal)) WorkspaceMode.PRO else WorkspaceMode.SIMPLE
         AppSettingsState(
-            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
+            onboardingCompleted = onboardingCompleted,
             workspaceMode = inferredMode,
             themeStyle = prefs[KEY_THEME_STYLE]?.let {
                 runCatching { AppThemeStyle.valueOf(it) }.getOrNull()
