@@ -279,7 +279,7 @@
     <string name="preset_help_tooltip">Was ist ein .ncng.json-Preset-Paket?</string>
     <string name="preset_help_title">Preset-Pakete (.ncng.json)</string>
     <string name="preset_help_body">Eine .ncng.json-Datei ist eine Klartext-JSON-Konfiguration für Ziele, GitHub-/HTTPS-Quellen, Abläufe und Terminal-Makros — ganz ohne Binärdateien. Unter Hosts → Presets kannst du auch dein eigenes Paket exportieren.</string>
-    <string name="preset_help_open_docs">Dokumentation öffnen (GitHub)</string>
+    <string name="preset_help_open_docs">Dokumentation öffnen (nc.mewx.org)</string>
     <string name="preset_help_open_example">Beispiel-Paket ansehen</string>
     <string name="preset_help_open_failed">Link konnte nicht geöffnet werden: %1$s</string>
 </resources>

@@ -279,7 +279,7 @@
     <string name="preset_help_tooltip">什麼是 .ncng.json 預設套件？</string>
     <string name="preset_help_title">預設套件說明 (.ncng.json)</string>
     <string name="preset_help_body">.ncng.json 是純文字 JSON 設定套件，用來批次匯入或分享目標主機、GitHub/HTTPS 二進位來源、工作流與終端巨集，不包含任何執行檔。您也可以在「主機 → 預設套件」中一鍵匯出自己的設定。</string>
-    <string name="preset_help_open_docs">檢視完整說明文件 (GitHub)</string>
+    <string name="preset_help_open_docs">檢視完整說明文件 (nc.mewx.org)</string>
     <string name="preset_help_open_example">檢視範例預設套件</string>
     <string name="preset_help_open_failed">無法開啟連結：%1$s</string>
 </resources>

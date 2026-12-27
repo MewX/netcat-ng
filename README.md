@@ -2,7 +2,7 @@
 
 **Netcat NG: TCP & ELF Stream** (`org.mewx.nc`) is a free, open-source (Apache-2.0), serverless modern Netcat client for Android built with **100% pure Kotlin**, **Jetpack Compose**, and **Material Design 3 Expressive**.
 
-> Website (planned via `gh-pages`): [nc.mewx.org](https://nc.mewx.org)
+> Website (Cloudflare Pages): [nc.mewx.org](https://nc.mewx.org)
 
 ## Highlights
 

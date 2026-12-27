@@ -39,7 +39,7 @@ import org.mewx.nc.R
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 
 const val PRESET_PACK_DOCS_URL =
-    "https://github.com/MewX/netcat-ng/blob/main/docs/PRESET_PACKS.md"
+    "https://nc.mewx.org/presets"
 
 const val PRESET_PACK_EXAMPLE_URL =
     "https://github.com/MewX/netcat-ng/blob/main/presets/embedded-elf-demo.ncng.json"
@@ -84,7 +84,7 @@ fun PresetPackHelpButton(modifier: Modifier = Modifier) {
 
 /**
  * Lightweight in-app guide explaining `.ncng.json` Preset Packs offline, with direct links
- * to the open specification and neutral example pack on GitHub.
+ * to the official guide (`nc.mewx.org/presets`) and neutral example pack on GitHub.
  */
 @Composable
 fun PresetPackHelpDialog(onDismiss: () -> Unit) {

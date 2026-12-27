@@ -43,8 +43,9 @@
 
 ## P1 — Play Console Submission & Quality Gates
 
-- [ ] **Official Website (`nc.mewx.org` via `gh-pages`), Privacy Policy & Data Safety Form**
-  - Deploy the project landing page & privacy policy on **`https://nc.mewx.org`** via GitHub Pages (`gh-pages`) before launch (and configure redirects from `netcat.mewx.org`, `netcat-ng.mewx.org`, `netcatng.mewx.org` → `https://nc.mewx.org`).
+- [ ] **Official Website (`nc.mewx.org` via Cloudflare Pages), Preset Guide (`/presets`), Privacy Policy (`/privacy`) & Data Safety Form**
+  - Deploy `website/` to **`https://nc.mewx.org`** via **Cloudflare Pages** before launch (and configure Cloudflare Redirect Rules from `netcat.mewx.org`, `netcat-ng.mewx.org`, `netcatng.mewx.org` → `https://nc.mewx.org`).
+  - Publish the neutral `.ncng.json` Preset Pack guide & generator at **`https://nc.mewx.org/presets`** (linked directly from the in-app `?` Preset Pack Help dialog — must remain 100% neutral and free of console/jailbreak references for Play Store compliance).
   - Publish a clean Privacy Policy at `https://nc.mewx.org/privacy` stating:
     - Netcat NG is open-source (Apache-2.0) and runs **100% locally** on the user's device with **no backend servers**.
     - Zero analytics, zero crash telemetry, zero ads, and zero personal data collection or sharing.

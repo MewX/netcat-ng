@@ -279,7 +279,7 @@
     <string name="preset_help_tooltip">O que é um pacote .ncng.json?</string>
     <string name="preset_help_title">Pacotes de predefinições (.ncng.json)</string>
     <string name="preset_help_body">Um arquivo .ncng.json é um JSON em texto simples que guarda destinos, fontes GitHub/HTTPS, fluxos e macros de terminal — sem nenhum binário incluso. Você também pode exportar e compartilhar o seu em Hosts → Pacotes.</string>
-    <string name="preset_help_open_docs">Abrir documentação (GitHub)</string>
+    <string name="preset_help_open_docs">Abrir documentação (nc.mewx.org)</string>
     <string name="preset_help_open_example">Ver pacote de exemplo</string>
     <string name="preset_help_open_failed">Não foi possível abrir o link: %1$s</string>
 </resources>
