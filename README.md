@@ -31,6 +31,7 @@
   - [Stream, Live Wavy Transfer & Verified SHA-256 (Light)](#shots-stream)
   - [Quick Flows, Batch Manage, Presets & Transfer History](#shots-flows)
   - [Full Netcat Pro Mode & Live Socket Terminal (Deep Cobalt Dark)](#shots-pro-dark)
+  - [Google Play Neutral Edition (Embedded Lab Showcase & Onboarding)](#shots-play)
   - [LAN Endpoints & Preferences](#shots-hosts-settings)
 - [Architecture & Repository Layout](#architecture)
 - [Tech Stack & Dependencies](#tech-stack)
@@ -91,7 +92,7 @@ Both editions share the exact same `applicationId` (`org.mewx.nc`), R8 optimizat
 
 ## <a id="screenshots"></a>Live Screenshots (Pixel 8)
 
-> Click any thumbnail to view the full `1080 × 2400` real-device capture (originals & channel notes in [`branding/screenshots/`](branding/screenshots/README.md)).
+> Click any thumbnail to view the full `1080 × 2400` real-device capture. Framed `1080 × 1920` Google Play Store marketing screenshots and compliance tags live in [`branding/screenshots/`](branding/screenshots/README.md).
 
 ### <a id="shots-stream"></a>Stream, Live Wavy Transfer & Verified SHA-256 (Light)
 
@@ -113,12 +114,21 @@ Multi-step Quick Flow execution (`Step 3/4 • Waiting 1.5s…`), Batch Manage s
 
 ### <a id="shots-pro-dark"></a>Full Netcat Pro Mode & Live Socket Terminal (Deep Cobalt Dark)
 
-Pro mode with live `$ nc -N` CLI mirror bar, `Listen (nc -l)` receiver with copyable CLI & QR/mDNS, and live interactive `Socket Terminal` in **`UTF-8`** and **`Dual` (UTF-8 + HEX dump)** modes:
+Pro mode with live `$ nc -N` CLI mirror bar, dual-stack IPv4/IPv6 `Listen (nc -l)` receiver (`Auto / -4 / -6`) with copyable CLI & QR/mDNS, and live interactive `Socket Terminal` in **`UTF-8`** and **`Dual` (UTF-8 + HEX dump)** modes:
 
 [![11-stream-pro-dark](branding/screenshots/pixel8-live/11_stream_pro_dark.thumb.jpg)](branding/screenshots/pixel8-live/11_stream_pro_dark.png)
-[![12-listen-dark](branding/screenshots/pixel8-live/12_listen_dark.thumb.jpg)](branding/screenshots/pixel8-live/12_listen_dark.png)
+[![play-06-listen-dark](branding/screenshots/pixel8-play/play_06_listen_dark.thumb.jpg)](branding/screenshots/pixel8-play/play_06_listen_dark.png)
 [![13-terminal-dark](branding/screenshots/pixel8-live/13_terminal_dark.thumb.jpg)](branding/screenshots/pixel8-live/13_terminal_dark.png)
 [![14-terminal-dual-dark](branding/screenshots/pixel8-live/14_terminal_dual_dark.thumb.jpg)](branding/screenshots/pixel8-live/14_terminal_dual_dark.png)
+
+### <a id="shots-play"></a>Google Play Neutral Edition (Embedded Lab Showcase & Onboarding)
+
+100% Play-Safe `play` flavor captures using the neutral [`embedded-elf-demo.ncng.json`](presets/embedded-elf-demo.ncng.json) pack (`raspberrypi/debugprobe`, `blackmagic-debug/blackmagic`, `pico-bootrom`) — also available as 8 framed `1080 × 1920` store graphics in [`branding/screenshots/play-store/`](branding/screenshots/README.md#framed-google-play-store-screenshots-play-store):
+
+[![play-01-onboarding](branding/screenshots/pixel8-play/play_01_onboarding.thumb.jpg)](branding/screenshots/pixel8-play/play_01_onboarding.png)
+[![play-02-stream-connected](branding/screenshots/pixel8-play/play_02_stream_connected.thumb.jpg)](branding/screenshots/pixel8-play/play_02_stream_connected.png)
+[![play-03-stream-transfer-active](branding/screenshots/pixel8-play/play_03_stream_transfer_active.thumb.jpg)](branding/screenshots/pixel8-play/play_03_stream_transfer_active.png)
+[![play-05-hosts-presets-manager](branding/screenshots/pixel8-play/play_05_hosts_presets_manager.thumb.jpg)](branding/screenshots/pixel8-play/play_05_hosts_presets_manager.png)
 
 ### <a id="shots-hosts-settings"></a>LAN Endpoints & Preferences
 
@@ -198,9 +208,10 @@ python scripts/verify_play_compliance.py --android-dir android --variant playRel
 # Sync & verify .ncng.json packs across FOSS FlavorPresetCatalog.kt, presets/, and website/public/presets/
 python scripts/sync_preset_packs.py --check
 
-# Regenerate Android launcher vectors, Play 512px icon, and 1024x500 Feature Graphic
+# Regenerate Android launcher vectors, Play 512px icon, 1024x500 Feature Graphic, and 8 framed Play screenshots
 python scripts/generate_launcher_icons.py
 python scripts/generate_play_feature_graphic.py
+python scripts/generate_play_store_screenshots.py
 ```
 
 ---
@@ -220,8 +231,9 @@ Netcat NG ships with **9 complete locales** (402 verified translatable keys, And
 - [docs/UI_AND_DESIGN_SYSTEM.md](docs/UI_AND_DESIGN_SYSTEM.md) — Material Design 3 Expressive IA, screen layouts, and Cobalt Blue / Deep Cobalt Night color tokens
 - [docs/PRESET_PACKS.md](docs/PRESET_PACKS.md) — Portable `.ncng.json` v1 preset pack specification
 - [docs/MILESTONES.md](docs/MILESTONES.md) — Engineering milestones & completion checklist
+- [docs/PLAY_STORE_LISTING.md](docs/PLAY_STORE_LISTING.md) — Google Play Console listing copy (`en-US`, `zh-CN`, `ja-JP`), Data Safety, Review Notes & store graphics mapping
 - [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) — Pre-release compliance, permission gates, and Play Console checklist
-- [branding/README.md](branding/README.md) — Official SVG logo, Play Store 512×512 PNG, 1024×500 Feature Graphic, and live Pixel 8 screenshot index
+- [branding/README.md](branding/README.md) — Official SVG logo, Play 512×512 PNG, 1024×500 Feature Graphic, 8 framed Play screenshots & live Pixel 8 gallery
 - [presets/README.md](presets/README.md) — Synced `.ncng.json` v1 preset pack catalog & import guide
 - [scripts/README.md](scripts/README.md) — Build, asset generation, preset sync, i18n, and Play compliance scripts
 - [android/README.md](android/README.md) — 4-module Android architecture, flavor isolation, and Gradle build guide
