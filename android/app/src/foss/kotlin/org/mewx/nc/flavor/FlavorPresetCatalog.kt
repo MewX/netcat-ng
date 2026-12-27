@@ -26,18 +26,6 @@ object FlavorPresetCatalog {
           "packName": "PS5 Core ELF Pack (ps5upload Catalog)",
           "description": "Essential PS5 ELF loader repos synced from phantomptr/ps5upload (kstuff-ng, ShadowMount+, elfldr, kstuff-lite variants, etaHEN, nexHEN, OnionHEN, ps5drive, ftpsrv, websrv, klogsrv, nanoDNS).",
           "enableModules": ["stream"],
-          "endpoints": [
-            {
-              "id": "foss-ps5-9021",
-              "name": "PS5 ELF Loader",
-              "host": "192.168.1.50",
-              "port": 9021,
-              "bindToWifiLan": true,
-              "halfCloseOnEof": true,
-              "readReplyTimeoutMs": 1500,
-              "waitForPortTimeoutSec": 30
-            }
-          ],
           "remoteSources": [
             {
               "id": "ps5-kstuff-ng",
@@ -297,28 +285,6 @@ object FlavorPresetCatalog {
           "packName": "PS4 ELF & BinLoader Pack (ps4upload Catalog)",
           "description": "Complete PS4 ELF & BinLoader catalog synced from phantomptr/ps4upload & ps5drive (nexHEN, GoldHEN, ps4upload, ps4drive, elfldr, ftpsrv-ps4, klogsrv-ps4, nanoDNS-ps4, np-fake-signin-ps4).",
           "enableModules": ["stream"],
-          "endpoints": [
-            {
-              "id": "foss-ps4-9021",
-              "name": "PS4 ELF Loader",
-              "host": "192.168.1.51",
-              "port": 9021,
-              "bindToWifiLan": true,
-              "halfCloseOnEof": true,
-              "readReplyTimeoutMs": 1500,
-              "waitForPortTimeoutSec": 20
-            },
-            {
-              "id": "foss-ps4-9090",
-              "name": "PS4 BinLoader",
-              "host": "192.168.1.51",
-              "port": 9090,
-              "bindToWifiLan": true,
-              "halfCloseOnEof": true,
-              "readReplyTimeoutMs": 1000,
-              "waitForPortTimeoutSec": 20
-            }
-          ],
           "remoteSources": [
             {
               "id": "ps4-ps4upload",

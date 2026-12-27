@@ -16,6 +16,7 @@ interface CatalogMeta {
   sourcesCount: number;
   flowsCount: number;
   macrosCount: number;
+  metaSummary: string;
   sourceNames: string[];
   publicUrl: string;
 }
@@ -57,6 +58,13 @@ const catalogPacks: CatalogMeta[] = CATALOG_SPECS.map((spec) => {
   const rawJson = fs.readFileSync(path.join(presetsDir, spec.fileName), 'utf-8').trim();
   const parsed = JSON.parse(rawJson);
   const sources = Array.isArray(parsed.remoteSources) ? parsed.remoteSources : [];
+  const endpointsCount = Array.isArray(parsed.endpoints) ? parsed.endpoints.length : 0;
+  const flowsCount = Array.isArray(parsed.flows) ? parsed.flows.length : 0;
+  const macrosCount = Array.isArray(parsed.macros) ? parsed.macros.length : 0;
+  const parts: string[] = [`${sources.length} repos`];
+  if (endpointsCount > 0) parts.push(`${endpointsCount} hosts`);
+  if (flowsCount > 0) parts.push(`${flowsCount} flows`);
+  if (macrosCount > 0) parts.push(`${macrosCount} macros`);
   return {
     slug: spec.slug,
     fileName: spec.fileName,
@@ -65,10 +73,11 @@ const catalogPacks: CatalogMeta[] = CATALOG_SPECS.map((spec) => {
     rawJson,
     packName: parsed.packName ?? spec.slug,
     description: parsed.description ?? '',
-    endpointsCount: Array.isArray(parsed.endpoints) ? parsed.endpoints.length : 0,
+    endpointsCount,
     sourcesCount: sources.length,
-    flowsCount: Array.isArray(parsed.flows) ? parsed.flows.length : 0,
-    macrosCount: Array.isArray(parsed.macros) ? parsed.macros.length : 0,
+    flowsCount,
+    macrosCount,
+    metaSummary: parts.join(' · '),
     sourceNames: sources.map((s: { name?: string }) => s.name ?? '').filter(Boolean),
     publicUrl: `https://nc.mewx.org/presets/${spec.fileName}`,
   };
@@ -150,9 +159,7 @@ for (const p of catalogPacks) {
           <article class="md3-card md3-card-flat preset-pack-card" data-pack-slug={pack.slug}>
             <div class="preset-pack-header">
               <span class={`pill-badge ${pack.badgeClass}`} data-i18n={pack.badgeKey}>{t(pack.badgeKey)}</span>
-              <span class="preset-pack-meta mono">
-                {pack.sourcesCount} repos · {pack.endpointsCount} hosts · {pack.flowsCount} flows
-              </span>
+              <span class="preset-pack-meta mono">{pack.metaSummary}</span>
             </div>
 
             <h3 class="card-title" style="margin:0;font-size:1.12rem;">{pack.packName}</h3>
@@ -465,20 +472,9 @@ for (const p of catalogPacks) {
       var state = {
         schemaVersion: 1,
         packName: 'Embedded Lab Setup',
-        description: 'Local TCP receiver and open-source ARM/RISC-V firmware releases.',
+        description: 'Open-source ARM/RISC-V firmware releases (targets use your active host in Netcat NG).',
         enableModules: ['stream', 'listen', 'terminal'],
-        endpoints: [
-          {
-            id: 'lab-receiver',
-            name: 'Lab PC Receiver',
-            host: '192.168.1.50',
-            port: 9021,
-            bindToWifiLan: true,
-            halfCloseOnEof: true,
-            readReplyTimeoutMs: 1500,
-            waitForPortTimeoutSec: 0,
-          },
-        ],
+        endpoints: [],
         remoteSources: [
           {
             id: 'rpi-debugprobe',
@@ -494,8 +490,8 @@ for (const p of catalogPacks) {
             id: 'wait-and-send',
             name: 'Connect -> Debug Probe ELF',
             steps: [
-              { type: 'WAIT_FOR_PORT', endpointId: 'lab-receiver', timeoutSec: 30 },
-              { type: 'SEND_SOURCE', endpointId: 'lab-receiver', sourceId: 'rpi-debugprobe' },
+              { type: 'WAIT_FOR_PORT', timeoutSec: 30 },
+              { type: 'SEND_SOURCE', sourceId: 'rpi-debugprobe' },
             ],
           },
         ],

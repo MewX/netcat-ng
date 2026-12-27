@@ -5,18 +5,6 @@
   "enableModules": [
     "stream"
   ],
-  "endpoints": [
-    {
-      "id": "foss-ps5-9021",
-      "name": "PS5 ELF Loader",
-      "host": "192.168.1.50",
-      "port": 9021,
-      "bindToWifiLan": true,
-      "halfCloseOnEof": true,
-      "readReplyTimeoutMs": 1500,
-      "waitForPortTimeoutSec": 30
-    }
-  ],
   "remoteSources": [
     {
       "id": "ps5-kstuff-ng",

@@ -19,6 +19,10 @@ class FlavorIsolationTest {
                 val decoded = PresetPackCodec.decode(raw)
                 assertTrue("Built-in FOSS preset failed schema validation: ${decoded.exceptionOrNull()}", decoded.isSuccess)
                 val mapped = PresetPackCodec.toEntities(decoded.getOrThrow())
+                assertTrue(
+                    "Built-in community preset packs should not hardcode placeholder hosts: ${decoded.getOrThrow().packName}",
+                    mapped.endpoints.isEmpty()
+                )
                 totalSources += mapped.remoteSources.size
             }
             assertTrue("Expected full phantomptr PS5+PS4 ELF catalog (>= 35 sources), got $totalSources", totalSources >= 35)
