@@ -174,9 +174,9 @@ interface RemoteSourceFetcher {
     suspend fun openRemoteStream(url: String): RemoteStreamHandle
 }
 
-class DefaultRemoteSourceFetcher(
+open class DefaultRemoteSourceFetcher(
     private val githubApiBaseUrl: String = "https://api.github.com",
-    private val userAgent: String = "Netcat-NG/0.1 (https://github.com/MewX/netcat-ng)",
+    private val userAgent: String = "Netcat-NG/1.0 (https://github.com/MewX/netcat-ng)",
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 20_000
 ) : RemoteSourceFetcher {
@@ -323,7 +323,9 @@ class DefaultRemoteSourceFetcher(
 
         val handle = openRemoteStream(url)
         try {
+            var expectedContentLength = -1L
             handle.use { streamHandle ->
+                expectedContentLength = streamHandle.contentLength
                 val buf = ByteArray(64 * 1024)
                 FileOutputStream(tempFile).use { fos ->
                     while (true) {
@@ -334,13 +336,18 @@ class DefaultRemoteSourceFetcher(
                         fos.write(buf, 0, n)
                         digest.update(buf, 0, n)
                         totalRead += n
-                        onProgress(totalRead, streamHandle.contentLength)
+                        onProgress(totalRead, expectedContentLength)
                     }
                     fos.fd.sync()
                 }
             }
             if (totalRead <= 0L) {
                 throw IOException("Downloaded file is empty (0 bytes) from $url")
+            }
+            if (expectedContentLength > 0L && totalRead != expectedContentLength) {
+                throw IOException(
+                    "Incomplete download from $url: expected $expectedContentLength bytes (Content-Length) but received $totalRead bytes"
+                )
             }
             // Enforce strictly non-executable permissions on cached data blobs
             tempFile.setExecutable(false, false)
@@ -367,7 +374,10 @@ class DefaultRemoteSourceFetcher(
 
     override suspend fun openRemoteStream(url: String): RemoteStreamHandle = withContext(Dispatchers.IO) {
         validateDownloadUrl(url)
-        val conn = openConnectionWithRedirects(url)
+        val conn = openConnectionWithRedirects(url) { c ->
+            // Request raw identity encoding so Content-Length matches the exact byte stream read
+            c.setRequestProperty("Accept-Encoding", "identity")
+        }
         val code = conn.responseCode
         if (code !in 200..299) {
             val err = buildHttpError(conn, code, url)

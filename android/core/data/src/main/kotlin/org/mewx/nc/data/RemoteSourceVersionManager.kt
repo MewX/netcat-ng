@@ -14,8 +14,9 @@ import java.io.IOException
 import java.io.OutputStream
 
 /**
- * Thrown when re-downloading a previously pinned tag returns bytes whose SHA-256 no longer matches
- * the user's previously trusted [expectedSha256]. Prevents silently streaming a mutated binary.
+ * Thrown when a downloaded release binary fails SHA-256 verification — either against the upstream
+ * GitHub API `digest` on initial install/upgrade, or against the user's previously trusted
+ * [expectedSha256] (TOFU) when re-downloading a pinned tag.
  */
 class PinnedHashMismatchException(
     val tag: String,
@@ -545,7 +546,33 @@ class RemoteSourceVersionManager(
                         )
                         throw PinnedHashMismatchException(pinned, expectedSha, asset.sha256Hex!!)
                     }
-                    val installed = installSpecificRelease(source, targetRel.tagName, asset, onProgress = onProgress)
+                    val installed = installSpecificRelease(
+                        source = source,
+                        tagName = targetRel.tagName,
+                        asset = asset,
+                        expectedShaOverride = expectedSha,
+                        onHashMismatch = if (expectedSha != null) {
+                            { actualSha, actualSize ->
+                                persistSource(
+                                    source.copy(
+                                        upstreamStatus = UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED.name,
+                                        upstreamStatusDetail = null,
+                                        redirectedRepo = null,
+                                        latestAvailableTag = pinned,
+                                        latestAvailableFileName = asset.name,
+                                        latestAvailableDownloadUrl = asset.downloadUrl,
+                                        latestAvailableSizeBytes = actualSize,
+                                        latestAvailableSha256Hex = actualSha,
+                                        latestAvailableUpdatedAt = asset.updatedAt.takeIf { it.isNotBlank() },
+                                        lastCheckedAtMs = nowMs()
+                                    )
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onProgress = onProgress
+                    )
                     return@runGuardingUpstreamHttp installed to File(installed.cachedBlobPath!!)
                 }
 
@@ -698,7 +725,9 @@ class RemoteSourceVersionManager(
 
     /**
      * Downloads and activates a user-chosen release tag & asset into a hash-keyed persistent path
-     * (`<id>/<tag>-<sha8>/<file>`). Preserves previous copy whenever tag OR SHA-256 differs!
+     * (`<id>/<tag>-<sha8>/<file>`). Verifies both the upstream declared `asset.size` (truncation guard)
+     * and `asset.sha256Hex` (or [expectedShaOverride] for TOFU re-downloads) before persisting.
+     * Preserves previous copy whenever tag OR SHA-256 differs!
      */
     suspend fun installSpecificRelease(
         source: BinarySourceEntity,
@@ -706,6 +735,8 @@ class RemoteSourceVersionManager(
         asset: GithubAssetInfo,
         etag: String? = null,
         updateAssetPattern: Boolean = false,
+        expectedShaOverride: String? = null,
+        onHashMismatch: (suspend (actualSha: String, actualSize: Long) -> Unit)? = null,
         onProgress: (bytesRead: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): BinarySourceEntity {
         val placed = downloadIntoHashKeyedPath(
@@ -713,8 +744,9 @@ class RemoteSourceVersionManager(
             tagName = tagName,
             fileName = asset.name,
             url = asset.downloadUrl,
-            expectedTrustedSha256 = null, // Explicit user action accepts the chosen release's hash
-            onMismatch = null,
+            expectedTrustedSha256 = expectedShaOverride?.takeIf { it.isNotBlank() } ?: asset.sha256Hex,
+            expectedSizeBytes = asset.size.takeIf { it > 0L },
+            onMismatch = onHashMismatch,
             onProgress = onProgress
         )
 
@@ -848,6 +880,7 @@ class RemoteSourceVersionManager(
         fileName: String,
         url: String,
         expectedTrustedSha256: String?,
+        expectedSizeBytes: Long? = null,
         onMismatch: (suspend (actualSha: String, actualSize: Long) -> Unit)?,
         onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
     ): PlacedBlob {
@@ -855,6 +888,12 @@ class RemoteSourceVersionManager(
         val stagingFile = File(stagingDir, "${System.nanoTime()}.tmp")
         try {
             val downloaded = fetcher.downloadNonExecutableBlob(url, stagingFile, onProgress)
+            if (expectedSizeBytes != null && expectedSizeBytes > 0L && downloaded.bytesDownloaded != expectedSizeBytes) {
+                stagingFile.delete()
+                throw IOException(
+                    "Downloaded file size mismatch for $fileName ($tagName): expected $expectedSizeBytes bytes but received ${downloaded.bytesDownloaded} bytes"
+                )
+            }
             if (expectedTrustedSha256 != null && !downloaded.sha256Hex.equals(expectedTrustedSha256, ignoreCase = true)) {
                 stagingFile.delete()
                 onMismatch?.invoke(downloaded.sha256Hex, downloaded.bytesDownloaded)

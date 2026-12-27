@@ -8,8 +8,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.nio.file.Files
 
 class RemoteSourceFetcherTest {
@@ -307,6 +311,80 @@ class RemoteSourceFetcherTest {
             }
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun downloadNonExecutableBlobRejectsTruncatedStreamAndCleansUpPartFile() = runBlocking {
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            val port = server.localPort
+            val partialBody = ByteArray(24) { (it + 1).toByte() }
+            val serverThread = Thread {
+                runCatching {
+                    server.accept().use { sock ->
+                        // Drain request headers briefly before responding
+                        val reader = sock.getInputStream().bufferedReader(Charsets.US_ASCII)
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        val responseHeaders = (
+                            "HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/octet-stream\r\n" +
+                                "Content-Length: 100\r\n" +
+                                "Connection: close\r\n\r\n"
+                            ).toByteArray(Charsets.US_ASCII)
+                        sock.getOutputStream().write(responseHeaders)
+                        sock.getOutputStream().write(partialBody)
+                        sock.getOutputStream().flush()
+                    }
+                }
+            }.apply { start() }
+
+            val tmpDir = Files.createTempDirectory("ncng-trunc-test").toFile()
+            try {
+                val dest = File(tmpDir, "truncated.elf")
+                val part = File(tmpDir, "truncated.elf.part")
+                val fetcher = DefaultRemoteSourceFetcher()
+                var caught: IOException? = null
+                try {
+                    fetcher.downloadNonExecutableBlob("http://127.0.0.1:$port/truncated.elf", dest)
+                } catch (e: IOException) {
+                    caught = e
+                }
+                assertTrue("Expected IOException on truncated download", caught != null)
+                assertFalse("Destination file must not exist after truncated download", dest.exists())
+                assertFalse("Temporary .part file must be deleted after failure", part.exists())
+            } finally {
+                serverThread.join(2000)
+                tmpDir.deleteRecursively()
+            }
+        }
+
+        // Also explicitly verify silent early-EOF (read() returns -1 without throwing) against Content-Length
+        val silentEofFetcher = object : DefaultRemoteSourceFetcher() {
+            override suspend fun openRemoteStream(url: String): RemoteStreamHandle =
+                RemoteStreamHandle(ByteArrayInputStream(ByteArray(24) { 0x5A }), contentLength = 100L) {}
+        }
+        val tmpDir2 = Files.createTempDirectory("ncng-silent-eof-test").toFile()
+        try {
+            val dest = File(tmpDir2, "silent-eof.elf")
+            val part = File(tmpDir2, "silent-eof.elf.part")
+            var caught: IOException? = null
+            try {
+                silentEofFetcher.downloadNonExecutableBlob("https://example.com/silent-eof.elf", dest)
+            } catch (e: IOException) {
+                caught = e
+            }
+            assertTrue("Expected IOException on silent early-EOF", caught != null)
+            assertTrue(
+                "Expected Content-Length mismatch details, got: ${caught?.message}",
+                caught?.message?.contains("100") == true && caught.message?.contains("24") == true
+            )
+            assertFalse("Destination file must not exist after silent EOF", dest.exists())
+            assertFalse("Temporary .part file must be deleted after silent EOF", part.exists())
+        } finally {
+            tmpDir2.deleteRecursively()
         }
     }
 }

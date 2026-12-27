@@ -551,6 +551,196 @@ class RemoteSourceVersionManagerTest {
     }
 
     @Test
+    fun firstDownloadAndUpgradeRejectCorruptedDigestWithoutOverwritingOldCopy() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ncng-digest-verify-test").toFile()
+        try {
+            val v18Good = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 8, 0, 0)
+            val v18Corrupt = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 8, 9, 9)
+            val v19Good = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 9, 0, 0)
+            val v19Corrupt = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 9, 9, 9)
+            val v18GoodSha = HexCodec.sha256Hex(v18Good)
+            val v18CorruptSha = HexCodec.sha256Hex(v18Corrupt)
+            val v19GoodSha = HexCodec.sha256Hex(v19Good)
+            val v19CorruptSha = HexCodec.sha256Hex(v19Corrupt)
+
+            val fetcher = FakeFetcher().apply {
+                blobsByUrl["https://dl.test/v1.8.elf"] = v18Corrupt
+                blobsByUrl["https://dl.test/v1.9.elf"] = v19Corrupt
+            }
+            var saved: BinarySourceEntity? = null
+            val manager = RemoteSourceVersionManager(tmpDir, fetcher, persistSource = { saved = it })
+            val base = BinarySourceEntity(
+                id = "src-digest",
+                name = "Digest Verified Tool",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "demo/tool",
+                assetPattern = "*.elf"
+            )
+
+            // 1. First-time download: GitHub API reports v18GoodSha, but CDN serves corrupted bytes of identical length
+            val v18Asset = GithubAssetInfo(
+                name = "v1.8.elf",
+                downloadUrl = "https://dl.test/v1.8.elf",
+                size = v18Good.size.toLong(),
+                digest = "sha256:$v18GoodSha"
+            )
+            fetcher.latestRelease = GithubReleaseResult.Release(
+                repo = "demo/tool",
+                tagName = "v1.8",
+                releaseName = "v1.8",
+                htmlUrl = "https://github.com/demo/tool/releases/tag/v1.8",
+                publishedAt = "2026-12-27T00:00:00Z",
+                etag = null,
+                matchingAssets = listOf(v18Asset),
+                allAssets = listOf(v18Asset),
+                canonicalRepo = "demo/tool"
+            )
+
+            var firstErr: PinnedHashMismatchException? = null
+            try {
+                manager.ensurePinnedBlobReady(base)
+            } catch (e: PinnedHashMismatchException) {
+                firstErr = e
+            }
+            assertEquals("v1.8", firstErr?.tag)
+            assertEquals(v18GoodSha, firstErr?.expectedSha256)
+            assertEquals(v18CorruptSha, firstErr?.actualSha256)
+            assertNull("Corrupted initial download must not be persisted", saved)
+            val leftoverFiles = tmpDir.walkTopDown().filter { it.isFile }.toList()
+            assertTrue("No temp or final files should remain after digest mismatch: $leftoverFiles", leftoverFiles.isEmpty())
+
+            // 2. Clean first install succeeds once CDN serves authentic v1.8 bytes
+            fetcher.blobsByUrl["https://dl.test/v1.8.elf"] = v18Good
+            val (pinnedV18, v18File) = manager.ensurePinnedBlobReady(base)
+            assertEquals("v1.8", pinnedV18.pinnedTag)
+            assertEquals(v18GoodSha, pinnedV18.sha256Hex)
+            assertArrayEquals(v18Good, v18File.readBytes())
+
+            // 3. Explicit upgrade to v1.9 fails if CDN returns bytes that disagree with GitHub API digest
+            val v19Asset = GithubAssetInfo(
+                name = "v1.9.elf",
+                downloadUrl = "https://dl.test/v1.9.elf",
+                size = v19Good.size.toLong(),
+                digest = "sha256:$v19GoodSha"
+            )
+            fetcher.releasesList = listOf(releaseSummary("v1.9", v19Asset), releaseSummary("v1.8", v18Asset))
+            val updateOutcome = manager.checkForUpdate(pinnedV18) as UpdateCheckOutcome.UpdateAvailable
+            val notified = updateOutcome.updatedEntity
+
+            var upgradeErr: PinnedHashMismatchException? = null
+            try {
+                manager.applyPendingUpdate(notified)
+            } catch (e: PinnedHashMismatchException) {
+                upgradeErr = e
+            }
+            assertEquals("v1.9", upgradeErr?.tag)
+            assertEquals(v19GoodSha, upgradeErr?.expectedSha256)
+            assertEquals(v19CorruptSha, upgradeErr?.actualSha256)
+            assertEquals("v1.8", saved?.pinnedTag)
+            assertEquals(v18GoodSha, saved?.sha256Hex)
+            assertArrayEquals(v18Good, File(pinnedV18.cachedBlobPath!!).readBytes())
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun installSpecificReleaseRejectsTruncatedAssetSizeEvenWithoutDigest() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ncng-size-guard-test").toFile()
+        try {
+            val truncatedBytes = ByteArray(32) { 0x42 }
+            val fetcher = FakeFetcher().apply {
+                blobsByUrl["https://dl.test/legacy.elf"] = truncatedBytes
+            }
+            var saved: BinarySourceEntity? = null
+            val manager = RemoteSourceVersionManager(tmpDir, fetcher, persistSource = { saved = it })
+            val base = BinarySourceEntity(
+                id = "src-size-guard",
+                name = "Legacy Asset",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "demo/legacy",
+                assetPattern = "*.elf"
+            )
+            val assetWithoutDigest = GithubAssetInfo(
+                name = "legacy.elf",
+                downloadUrl = "https://dl.test/legacy.elf",
+                size = 128L,
+                digest = null
+            )
+
+            var caught: IOException? = null
+            try {
+                manager.installSpecificRelease(base, "v1.0", assetWithoutDigest)
+            } catch (e: IOException) {
+                caught = e
+            }
+            assertTrue("Expected IOException on size mismatch", caught != null)
+            assertTrue(
+                "Unexpected message: ${caught?.message}",
+                caught?.message?.contains("128") == true && caught.message?.contains("32") == true
+            )
+            assertNull("Truncated release must not be persisted", saved)
+            assertTrue(tmpDir.walkTopDown().filter { it.isFile }.toList().isEmpty())
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pinnedTagRedownloadWithoutUrlEnforcesTofuEvenWhenApiDigestMissing() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ncng-tofu-nodigest-test").toFile()
+        try {
+            val origBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 2, 3, 4)
+            val tamperedBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 9, 8, 7, 6, 5)
+            val origSha = HexCodec.sha256Hex(origBytes)
+            val tamperedSha = HexCodec.sha256Hex(tamperedBytes)
+
+            val fetcher = FakeFetcher().apply {
+                blobsByUrl["https://dl.test/v1.8/forgejo.elf"] = tamperedBytes
+            }
+            var persisted: BinarySourceEntity? = null
+            val manager = RemoteSourceVersionManager(tmpDir, fetcher, persistSource = { persisted = it })
+
+            // Pinned tag with prior trusted hash, local file gone, and resolvedDownloadUrl empty (forces branch 2)
+            val uncachedPinned = BinarySourceEntity(
+                id = "src-forgejo-tofu",
+                name = "Forgejo Tool",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "demo/tool",
+                assetPattern = "forgejo.elf",
+                pinnedTag = "v1.8",
+                cachedTag = "v1.8",
+                resolvedDownloadUrl = "",
+                cachedBlobPath = null,
+                sha256Hex = origSha,
+                sizeBytes = origBytes.size.toLong()
+            )
+            val noDigestMutatedAsset = GithubAssetInfo(
+                name = "forgejo.elf",
+                downloadUrl = "https://dl.test/v1.8/forgejo.elf",
+                size = tamperedBytes.size.toLong(),
+                digest = null
+            )
+            fetcher.releasesList = listOf(releaseSummary("v1.8", noDigestMutatedAsset))
+
+            var caught: PinnedHashMismatchException? = null
+            try {
+                manager.ensurePinnedBlobReady(uncachedPinned)
+            } catch (e: PinnedHashMismatchException) {
+                caught = e
+            }
+            assertEquals("v1.8", caught?.tag)
+            assertEquals(origSha, caught?.expectedSha256)
+            assertEquals(tamperedSha, caught?.actualSha256)
+            assertEquals(UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED, persisted?.upstreamStatusEnum())
+            assertEquals(tamperedSha, persisted?.latestAvailableSha256Hex)
+            assertTrue(tmpDir.walkTopDown().filter { it.isFile }.toList().isEmpty())
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun sanitizeSegmentRejectsPathTraversal() {
         assertEquals("latest", RemoteSourceVersionManager.sanitizeSegment("../..", "latest"))
         assertEquals("v1.8.0", RemoteSourceVersionManager.sanitizeSegment("v1.8.0", "latest"))

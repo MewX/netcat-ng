@@ -336,6 +336,63 @@ class TransferCoordinatorRobolectricTest {
     }
 
     @Test
+    fun sendCachedGithubReleaseDoesNotOverwritePinnedHashInRepository() = runBlocking {
+        val diskBytes = "ACTUAL_BYTES_SENT_OVER_TCP".toByteArray()
+        val blobFile = File(context.filesDir, "test_immutable_gh.elf").apply { writeBytes(diskBytes) }
+        val pinnedSha = "a".repeat(64)
+        val pinnedSize = 999L
+        val source = BinarySourceEntity(
+            id = "src-gh-immutable",
+            name = "Pinned Release ELF",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "owner/tool",
+            assetPattern = "*.elf",
+            pinnedTag = "v1.8",
+            cachedTag = "v1.8",
+            cachedBlobPath = blobFile.absolutePath,
+            sizeBytes = pinnedSize,
+            sha256Hex = pinnedSha
+        )
+        repository.saveBinarySource(source)
+
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            val port = server.localPort
+            val serverThread = Thread {
+                runCatching {
+                    server.accept().use { sock ->
+                        sock.soTimeout = 1000
+                        sock.getInputStream().readBytes()
+                    }
+                }
+            }.apply { start() }
+
+            val endpoint = EndpointEntity(
+                id = "ep-immutable",
+                name = "Loopback",
+                host = "127.0.0.1",
+                port = port,
+                bindToWifiLan = false,
+                halfCloseOnEof = true,
+                readReplyTimeoutMs = 200
+            )
+            repository.saveEndpoint(endpoint)
+
+            coordinator.sendBinarySource(endpoint, source)
+            val completed = withTimeout(5_000) {
+                coordinator.state.first { it.phase == TransferPhase.COMPLETED || it.phase == TransferPhase.FAILED }
+            }
+            serverThread.join(2000)
+
+            assertEquals(TransferPhase.COMPLETED, completed.phase)
+            assertEquals(HexCodec.sha256Hex(diskBytes), completed.sha256Hex)
+
+            val stored = repository.getBinarySource("src-gh-immutable")!!
+            assertEquals("Pinned GitHub release SHA-256 must not be silently overwritten", pinnedSha, stored.sha256Hex)
+            assertEquals("Pinned GitHub release size must not be silently overwritten", pinnedSize, stored.sizeBytes)
+        }
+    }
+
+    @Test
     fun transferForegroundServiceHandlesStartStopAndCancel() {
         var cancelled = false
         TransferForegroundService.cancelHandler = { cancelled = true }

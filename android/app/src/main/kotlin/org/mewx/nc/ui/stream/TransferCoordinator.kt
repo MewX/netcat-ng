@@ -519,7 +519,12 @@ class TransferCoordinator(
                             replyPreviewHex = replyHex
                         )
                     }
-                    if (activeSource.id != "share-temp" && (activeSource.sha256Hex != done.sha256Hex || activeSource.sizeBytes != done.bytesSent)) {
+                    // Only refresh stored hash/size for mutable local SAF files; never silently
+                    // overwrite pinned hashes belonging to GITHUB_RELEASE or HTTPS_URL sources.
+                    if (activeSource.id != "share-temp" &&
+                        activeSource.kindEnum() == BinarySourceKind.LOCAL_SAF &&
+                        (activeSource.sha256Hex != done.sha256Hex || activeSource.sizeBytes != done.bytesSent)
+                    ) {
                         repository.saveBinarySource(
                             activeSource.copy(
                                 sha256Hex = done.sha256Hex,
