@@ -2,41 +2,219 @@
   <img src="branding/netcat-ng-logo.svg" alt="Netcat NG Logo" width="112" height="112" />
 </p>
 
-<h1 align="center">Netcat NG</h1>
+<h1 align="center">Netcat NG: TCP &amp; ELF Stream</h1>
+
+<p align="center">
+  <strong>A modern, serverless, open-source Netcat &amp; raw TCP/UDP BIN/ELF streaming client for Android.</strong>
+</p>
 
 <p align="center">
   <a href="https://github.com/MewX/netcat-ng/actions/workflows/ci.yml"><img src="https://github.com/MewX/netcat-ng/actions/workflows/ci.yml/badge.svg" alt="Android CI" /></a>
-  <a href="https://coveralls.io/github/MewX/netcat-ng?branch=main"><img src="https://coveralls.io/repos/github/MewX/netcat-ng/badge.svg?branch=main" alt="Coverage Status" /></a>
+  <a href="https://coveralls.io/github/MewX/netcat-ng?branch=main"><img src="https://img.shields.io/coverallsCoverage/github/MewX/netcat-ng?branch=main&color=brightgreen&logo=Coveralls&logoColor=white" alt="Coverage Status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-1240BF.svg" alt="License: Apache-2.0" /></a>
+  <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF.svg?logo=kotlin&logoColor=white" alt="Kotlin 2.4.21" />
+  <img src="https://img.shields.io/badge/Material%203-Expressive-00E8BA.svg" alt="Material 3 Expressive" />
+  <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024--37)-3DDC84.svg?logo=android&logoColor=white" alt="Android 7.0+" />
 </p>
 
-**Netcat NG: TCP & ELF Stream** (`org.mewx.nc`) is a free, open-source (Apache-2.0), serverless modern Netcat client for Android built with **100% pure Kotlin**, **Jetpack Compose**, and **Material Design 3 Expressive**.
+<p align="center">
+  Website: <a href="https://nc.mewx.org"><strong>nc.mewx.org</strong></a> · Package ID: <code>org.mewx.nc</code> · 100% Pure Kotlin &amp; Jetpack Compose · Zero Servers · Zero Telemetry
+</p>
 
-> Website (Cloudflare Pages): [nc.mewx.org](https://nc.mewx.org)
+---
 
-## Highlights
+## <a id="toc"></a>Table of Contents
 
-- **Raw TCP & BIN/ELF Binary Streaming (`nc host port < file`)**: Stream local SAF files, user-added GitHub Release assets, or HTTPS streams over raw TCP with proper `shutdownOutput()` half-close, peer reply capture, live `MB/s` throughput, and **SHA-256** verification.
-- **Wait-for-Port & Chained Flows**: Queue multi-step pipelines (`Wait for Port` → `Send File` → `Delay` → `Send Packet`) for 1-tap execution on IoT boards, embedded Linux/RTOS targets, homelabs, and local consoles.
-- **LAN Listener (`nc -l`)**: Receive raw TCP streams directly into a user-chosen SAF file (`nc -l -p port > out.bin`), or spin up an ephemeral TCP/UDP log server with copyable CLI commands, QR code, and mDNS discovery.
-- **Interactive TCP/UDP Terminal**: Real-time `UTF-8` / `HEX` / `Dual` console with pinned quick-send Macro Chips, customizable line endings, and log export.
-- **Built for Real-World Android Networks**: Forced Wi-Fi/Ethernet LAN routing (`Network.socketFactory`) so cellular data never hijacks offline routers, Android 17 `ACCESS_LOCAL_NETWORK` support, foreground service Doze protection, and zero-location-permission LAN discovery (mDNS + scoped private `/24` single-port sweep).
-- **Material Design 3 Expressive**: Modular onboarding presets (dynamic navigation trimming), wavy transfer indicators, spring motion physics, and a WCAG-verified **Cobalt Blue & Midnight Black** (plus Pure OLED) theme system.
-- **Zero Bloat, Zero Server, Dual Flavors**:
-  - **`play` flavor** (Google Play): Blank, neutral out-of-the-box utility — bring your own local files, public GitHub URLs, or `.ncng.json` preset packs.
-  - **`foss` flavor** (GitHub Releases): Source-isolated community edition with optional built-in open-source ELF repository presets.
+- [Overview & Dual-Flavor Editions](#overview)
+- [Key Highlights](#highlights)
+- [Live Screenshots (Pixel 8)](#screenshots)
+  - [Stream, Live Wavy Transfer & Verified SHA-256 (Light)](#shots-stream)
+  - [Quick Flows, Batch Manage, Presets & Transfer History](#shots-flows)
+  - [Full Netcat Pro Mode & Live Socket Terminal (Deep Cobalt Dark)](#shots-pro-dark)
+  - [LAN Endpoints & Preferences](#shots-hosts-settings)
+- [Architecture & Repository Layout](#architecture)
+- [Tech Stack & Dependencies](#tech-stack)
+- [Building, Testing & Verification](#build-guide)
+- [Localization (i18n)](#i18n)
+- [Documentation & Branding](#docs)
+- [Inspiration, Credits & License](#credits)
 
-## Documentation
+---
+
+## <a id="overview"></a>Overview & Dual-Flavor Editions
+
+**Netcat NG** (`org.mewx.nc`) brings the Unix **[Netcat (`nc`)](https://en.wikipedia.org/wiki/Netcat)** philosophy to modern Android with a clean, tactile **Material Design 3 Expressive** interface. Whether you want a distraction-free 2-tab **Quick File & ELF Sender** or a full 4-tab **Netcat Toolkit (Pro)** (`Stream`, `Listen nc -l`, `Terminal`, `Hosts`), Netcat NG adapts to your workflow while running **100% locally** with zero analytics, zero ads, and zero backend servers.
+
+Both editions share the exact same `applicationId` (`org.mewx.nc`), R8 optimization (`< 5 MiB` AAB), and core pure-Kotlin engine, while isolating optional community presets at compile time:
+
+| Edition | Distribution | Out-of-the-Box State | Preset Packs & Remote Sources |
+| :--- | :--- | :--- | :--- |
+| **`play`** | Google Play Store | Strictly neutral & blank (`android/app/src/play/`) | Bring your own local SAF files, public GitHub/Forgejo/HTTPS URLs, or `.ncng.json` preset packs |
+| **`foss`** | GitHub Releases | Source-isolated community catalog (`android/app/src/foss/`) | Everything in `play`, plus optional built-in open-source community ELF repository presets (`Pick Repos…` / `Load All`) |
+
+---
+
+## <a id="highlights"></a>Key Highlights
+
+- **Raw TCP & BIN/ELF Binary Streaming (`nc host port < file`)**:
+  - Stream local SAF files, pinned GitHub/Forgejo Release assets, or HTTPS URLs with buffered `128 KiB` transfers, proper TCP `shutdownOutput()` half-close, peer reply capture (`UTF-8` / `HEX`), live `MB/s` throughput, M3E wavy progress, and end-to-end **SHA-256** verification.
+  - **Download-First & Versioned Releases**: Pin a specific tag (e.g., `v1.8`), get non-intrusive card-bottom update banners (`Update available → v1.9`) with one-tap upgrade & offline rollback, plus resilient handling for deleted releases, upstream hash drift, DMCA blocks, and repository transfers.
+  - **Silent Daily Auto-Update Check**: Optional 24-hour background metadata check when opening the app, plus hot app-scoped `StateFlow` caching and reachability probe caching for **zero-flash** tab switching.
+- **Chained Quick Flows & Batch Manage**:
+  - Compose multi-step pipelines (`Wait for Port` → `Send File` → `Delay (3s)` → `Send Packet`) executed sequentially with live step progress, cumulative byte tracking, and instant cancellation.
+  - Select multiple files in **Manage** mode to **Select All**, **Create Flow**, or **Delete** with automatic referential cleanup of dependent Quick Flows and disk blobs.
+- **LAN Listener (`nc -l`)**:
+  - Receive incoming raw TCP binary streams directly into any user-selected SAF file (`nc -l -p 9021 > out.bin`), or spin up an ephemeral TCP/UDP log server with copyable CLI commands, QR code sharing, and mDNS (`_netcat-ng._tcp`) broadcast.
+- **Interactive TCP/UDP Socket Terminal**:
+  - Real-time bidirectional console with **`UTF-8`**, **`HEX`**, and **`Dual` (UTF-8 + HEX dump)** views, live `TX`/`RX` byte counters, customizable line endings (`LF` / `CRLF` / `None`), pinned Macro Chips, session log export, and automatic history summarization on disconnect.
+- **Built for Real-World Android Networks**:
+  - Forced Wi-Fi / Ethernet LAN routing (`Network.socketFactory`) so mobile cellular data never hijacks private RFC1918 LAN targets, **Android 17 (API 37) `ACCESS_LOCAL_NETWORK`** diagnostics, foreground service (`FOREGROUND_SERVICE_DATA_SYNC`) Doze protection, and zero-location-permission LAN discovery (mDNS + scoped `/24` single-port sweep).
+- **Material Design 3 Expressive & Cobalt Blue Palette**:
+  - Adaptive navigation (`ShortNavigationBar` on phones / `NavigationRail` on tablets & foldables), **Cobalt Light** & **Deep Cobalt Night** dark theme with optional **System Dynamic Color**, tabular-nums monospace telemetry, and full Android 13+ monochrome themed icon support.
+
+---
+
+## <a id="screenshots"></a>Live Screenshots (Pixel 8)
+
+> Click any thumbnail to view the full `1080 × 2400` real-device capture (originals & channel notes in [`branding/screenshots/`](branding/screenshots/README.md)).
+
+### <a id="shots-stream"></a>Stream, Live Wavy Transfer & Verified SHA-256 (Light)
+
+Target reachability (`Not answering` → `Connected • 37 ms`), active raw TCP streaming with M3E wavy progress (`790.4 KB/s`), and completed transfer card with end-to-end SHA-256 & peer reply verification:
+
+[![01-stream-offline](branding/screenshots/pixel8-live/01_stream_offline.thumb.jpg)](branding/screenshots/pixel8-live/01_stream_offline.png)
+[![02-stream-connected](branding/screenshots/pixel8-live/02_stream_connected.thumb.jpg)](branding/screenshots/pixel8-live/02_stream_connected.png)
+[![03-stream-transfer-active](branding/screenshots/pixel8-live/03_stream_transfer_active.thumb.jpg)](branding/screenshots/pixel8-live/03_stream_transfer_active.png)
+[![04-stream-transfer-completed](branding/screenshots/pixel8-live/04_stream_transfer_completed.thumb.jpg)](branding/screenshots/pixel8-live/04_stream_transfer_completed.png)
+
+### <a id="shots-flows"></a>Quick Flows, Batch Manage, Presets & Transfer History
+
+Multi-step Quick Flow execution (`Step 3/4 • Waiting 1.5s…`), Batch Manage selection (`Create Flow` / `Delete`), `.ncng.json` & Community Preset Packs (`Pick Repos…`), and recorded Transfer History with SHA-256 & 1-tap resend:
+
+[![05-stream-flow-running](branding/screenshots/pixel8-live/05_stream_flow_running.thumb.jpg)](branding/screenshots/pixel8-live/05_stream_flow_running.png)
+[![06-stream-batch-manage](branding/screenshots/pixel8-live/06_stream_batch_manage.thumb.jpg)](branding/screenshots/pixel8-live/06_stream_batch_manage.png)
+[![08-hosts-presets](branding/screenshots/pixel8-live/08_hosts_presets.thumb.jpg)](branding/screenshots/pixel8-live/08_hosts_presets.png)
+[![09-hosts-history](branding/screenshots/pixel8-live/09_hosts_history.thumb.jpg)](branding/screenshots/pixel8-live/09_hosts_history.png)
+
+### <a id="shots-pro-dark"></a>Full Netcat Pro Mode & Live Socket Terminal (Deep Cobalt Dark)
+
+Pro mode with live `$ nc -N` CLI mirror bar, `Listen (nc -l)` receiver with copyable CLI & QR/mDNS, and live interactive `Socket Terminal` in **`UTF-8`** and **`Dual` (UTF-8 + HEX dump)** modes:
+
+[![11-stream-pro-dark](branding/screenshots/pixel8-live/11_stream_pro_dark.thumb.jpg)](branding/screenshots/pixel8-live/11_stream_pro_dark.png)
+[![12-listen-dark](branding/screenshots/pixel8-live/12_listen_dark.thumb.jpg)](branding/screenshots/pixel8-live/12_listen_dark.png)
+[![13-terminal-dark](branding/screenshots/pixel8-live/13_terminal_dark.thumb.jpg)](branding/screenshots/pixel8-live/13_terminal_dark.png)
+[![14-terminal-dual-dark](branding/screenshots/pixel8-live/14_terminal_dual_dark.thumb.jpg)](branding/screenshots/pixel8-live/14_terminal_dual_dark.png)
+
+### <a id="shots-hosts-settings"></a>LAN Endpoints & Preferences
+
+Saved Endpoints with live ping & LAN Scanner, plus modular Experience Mode, Theme, and Wi-Fi LAN Binding preferences:
+
+[![07-hosts-endpoints](branding/screenshots/pixel8-live/07_hosts_endpoints.thumb.jpg)](branding/screenshots/pixel8-live/07_hosts_endpoints.png)
+[![10-settings-light](branding/screenshots/pixel8-live/10_settings_light.thumb.jpg)](branding/screenshots/pixel8-live/10_settings_light.png)
+
+---
+
+## <a id="architecture"></a>Architecture & Repository Layout
+
+Netcat NG uses a clean 4-module architecture under `android/` with `:core:netcat` kept strictly **pure Kotlin/JVM** (zero Android SDK dependency) for sub-second loopback socket testing:
+
+```text
+netcat-ng/
+├── .github/workflows/
+│   ├── ci.yml                              # Unit/Robolectric tests, JaCoCo + Coveralls, play/foss R8 builds, i18n & Play gates
+│   └── release.yml                         # Tagged GitHub Releases (foss APK + SHA-256 checksums + play compliance gate)
+├── branding/
+│   ├── netcat-ng-logo.svg                  # Master 512x512 vector logo
+│   ├── netcat-ng-logo-fullbleed.svg        # Full-bleed square source SVG
+│   ├── play-store-icon-512.png             # 512x512 32-bit RGBA Play Console icon
+│   └── screenshots/pixel8-live/            # Real Pixel 8 PNG captures + 210px .thumb.jpg thumbnails
+├── docs/                                   # Architecture, MD3E design system, milestones, preset schema & release checklist
+├── presets/                                # Neutral .ncng.json v1 preset pack examples
+├── scripts/
+│   ├── generate_launcher_icons.py          # Generates adaptive, monochrome (evenOdd), legacy vectors & Play 512px PNG
+│   ├── verify_i18n.py                      # Enforces <= 10 locales and 100% key/placeholder parity
+│   └── verify_play_compliance.py           # Manifest permission allowlist, size ceiling (< 6 MiB) & play zero-leakage gate
+└── android/
+    ├── core/
+    │   ├── netcat/                         # [:core:netcat] Pure JVM engine (RawTcpFileSender, FlowRunner, TcpFileReceiver, InteractiveSocketSession, RemoteSourceFetcher, HexCodec)
+    │   ├── network/                        # [:core:network] LocalNetworkBinder (Wi-Fi/Ethernet SocketFactory), LanDiscoveryEngine (mDNS + /24 sweep), LocalNetworkPermissionGuard (API 37+)
+    │   └── data/                           # [:core:data] Room SQLite (WAL), DataStore preferences, RemoteSourceVersionManager, PresetPackCodec (.ncng.json)
+    └── app/                                # [:app] Jetpack Compose M3E UI, TransferCoordinator, ForegroundService, play/ vs foss/ flavor catalogs
+```
+
+---
+
+## <a id="tech-stack"></a>Tech Stack & Dependencies
+
+| Layer | Technology |
+| :--- | :--- |
+| **Language & Build** | Kotlin `2.4.21` · Android Gradle Plugin `9.5.3` · KSP `2.3.14` · JDK 21 · R8 minification & resource shrinking |
+| **UI & Design** | Jetpack Compose BOM `2026.12.00` · Material 3 Expressive (`1.5.0`) · Adaptive WindowSizeClass · VectorDrawable icons |
+| **Concurrency & Networking** | Kotlinx Coroutines `1.11.0` · Raw JVM `java.net.Socket` / `DatagramSocket` · `ConnectivityManager` LAN binding · `NsdManager` mDNS |
+| **Persistence & Serialization** | AndroidX Room `2.8.5` · Jetpack DataStore `1.3.0` · Kotlinx Serialization JSON `1.13.0` · ZXing Core `3.6.0` (QR generation) |
+| **Testing & Coverage** | JUnit 4 · Real Loopback Socket Integration Tests · Robolectric `4.18.1` + Compose UI Test · JaCoCo `0.8.12` + Coveralls.io |
+
+---
+
+## <a id="build-guide"></a>Building, Testing & Verification
+
+All Gradle commands run from `android/` (JDK 21 + Android SDK required):
+
+```bash
+cd android
+
+# 1. Run full unit + Robolectric Compose tests & generate JaCoCo reports across all 4 modules
+./gradlew :core:netcat:jacocoTestReport \
+          :core:network:jacocoDebugUnitTestReport \
+          :core:data:jacocoDebugUnitTestReport \
+          :app:testPlayDebugUnitTest \
+          :app:jacocoFossDebugUnitTestReport
+
+# 2. Install FOSS debug build to a connected device (Work Profile User 0 enforced automatically)
+./gradlew :app:installFossDebug
+
+# 3. Build R8-minified release artifacts (play AAB/APK & foss APK)
+./gradlew :app:bundlePlayRelease :app:assemblePlayRelease :app:assembleFossRelease
+```
+
+Run automated quality & Play compliance gates from the repository root:
+
+```bash
+# Verify 100% i18n key & printf placeholder parity (<= 10 locales cap)
+python scripts/verify_i18n.py --res-dir android/app/src/main/res --max-locales 10
+
+# Verify Play Store compliance (allowlisted permissions, zero foss leakage, < 6.0 MiB)
+python scripts/verify_play_compliance.py --android-dir android --variant playRelease --max-mb 6.0
+
+# Regenerate Android adaptive/monochrome/legacy vector icons & Play 512px PNG from branding/netcat-ng-logo.svg
+python scripts/generate_launcher_icons.py
+```
+
+---
+
+## <a id="i18n"></a>Localization (i18n)
+
+Netcat NG ships with **9 complete locales** (334 verified translatable keys, Android 13+ per-app language support via `locales_config.xml`):
+
+`English (en)` · `日本語 (ja)` · `简体中文 (zh-CN)` · `繁體中文 (zh-TW)` · `Español (es)` · `Português do Brasil (pt-BR)` · `Русский (ru)` · `Deutsch (de)` · `Français (fr)`
+
+---
+
+## <a id="docs"></a>Documentation & Branding
 
 - [docs/README.md](docs/README.md) — Documentation overview
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Product scope, pure Kotlin 4-module architecture, `.ncng.json` schema, and verification plan
-- [docs/UI_AND_DESIGN_SYSTEM.md](docs/UI_AND_DESIGN_SYSTEM.md) — Material Design 3 Expressive IA, screen wireframes, and Cobalt Blue / Midnight Black color tokens
-- [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) — Pre-release compliance, permission gates, and store submission checklist
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Product scope, 4-module architecture, `.ncng.json` schema, and verification strategy
+- [docs/UI_AND_DESIGN_SYSTEM.md](docs/UI_AND_DESIGN_SYSTEM.md) — Material Design 3 Expressive IA, screen layouts, and Cobalt Blue / Deep Cobalt Night color tokens
+- [docs/PRESET_PACKS.md](docs/PRESET_PACKS.md) — Portable `.ncng.json` v1 preset pack specification
+- [docs/MILESTONES.md](docs/MILESTONES.md) — Engineering milestones & completion checklist
+- [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) — Pre-release compliance, permission gates, and Play Console checklist
+- [branding/README.md](branding/README.md) — Official SVG logo, Play Store 512×512 PNG, and live Pixel 8 screenshot index
 
-## Inspiration & Acknowledgements
+---
+
+## <a id="credits"></a>Inspiration, Credits & License
 
 - Inspired by the classic Unix **[Netcat (`nc`)](https://en.wikipedia.org/wiki/Netcat)** philosophy of clean, composable raw TCP/UDP tooling.
 - Inspired by **[ps5upload](https://github.com/phantomptr/ps5upload)** for demonstrating how fast, ergonomic, mobile-friendly LAN binary transfer workflows can feel. *(Netcat NG is an independent, clean-room Apache-2.0 general-purpose Netcat client with no shared GPL code and no bundled third-party binaries.)*
 
-## License
-
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the **[Apache License, Version 2.0](LICENSE)**.

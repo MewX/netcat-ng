@@ -1,6 +1,6 @@
 # Netcat NG — Pixel 8 Live Screenshots
 
-Real-device screenshots captured on a **Google Pixel 8** (`1080×2400`) connected over Wi-Fi LAN to a live TCP receiver on port `9021`.
+Real-device screenshots captured on a **Google Pixel 8** (`1080×2400`) connected over Wi-Fi LAN to a live TCP receiver on port `9021`. Every full-resolution `.png` has a paired `210×467` JPEG thumbnail (`*.thumb.jpg`, ~12–25 KiB) used by the root [README.md](../../README.md) gallery.
 
 > [!WARNING]
 > **Google Play Compliance Separation**:
