@@ -350,4 +350,6 @@
     <string name="hosts_pick_repos">Выбрать…</string>
     <string name="hosts_load_all">Загрузить все</string>
     <string name="preset_already_added">Добавлено</string>
+    <string name="settings_auto_update_title">Ежедневная проверка обновлений</string>
+    <string name="settings_auto_update_subtitle">Раз в день тихо проверяет обновления скачанных релизов GitHub без перезаписи закреплённой версии</string>
 </resources>

@@ -3,6 +3,8 @@ package org.mewx.nc.ui.stream
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,9 +28,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
@@ -125,6 +129,7 @@ import org.mewx.nc.data.db.FlowEntity
 import org.mewx.nc.data.db.FlowStepEntity
 import org.mewx.nc.data.db.FlowStepType
 import org.mewx.nc.data.db.FlowWithSteps
+import org.mewx.nc.data.prefs.AppPreferencesStore
 import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.data.preset.PresetPackCodec
@@ -337,6 +342,35 @@ fun StreamScreen(
         sources.any {
             it.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
                 RemoteSourceVersionManager.hasUsableLocalCopy(it)
+        }
+    }
+
+    // Silent background auto-check for downloaded GitHub/Forgejo sources (~once per 24h when online).
+    // Never overwrites pinned local versions; skips air-gapped offline LANs so the 24h window isn't wasted.
+    LaunchedEffect(
+        settings.autoCheckUpdatesDaily,
+        settings.lastAutoUpdateCheckMs,
+        hasDownloadedGithubSources,
+        lifecycleOwner
+    ) {
+        if (!AppPreferencesStore.shouldRunDailyAutoUpdateCheck(
+                enabled = settings.autoCheckUpdatesDaily,
+                lastCheckMs = settings.lastAutoUpdateCheckMs,
+                nowMs = System.currentTimeMillis(),
+                hasDownloadedGithubSources = hasDownloadedGithubSources
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!hasInternetCapability(context)) return@repeatOnLifecycle
+            container.transferCoordinator.checkUpdatesBatch(sources) { summary ->
+                if (summary.checked > 0 && summary.failed < summary.checked) {
+                    scope.launch {
+                        container.repository.setLastAutoUpdateCheckMs(System.currentTimeMillis())
+                    }
+                }
+            }
         }
     }
 
@@ -671,6 +705,9 @@ fun StreamScreen(
                                         onClick = {
                                             container.transferCoordinator.checkUpdatesBatch(sources) { summary ->
                                                 scope.launch {
+                                                    if (summary.checked > 0 && summary.failed < summary.checked) {
+                                                        container.repository.setLastAutoUpdateCheckMs(System.currentTimeMillis())
+                                                    }
                                                     val msg = when {
                                                         summary.updatesFound > 0 -> context.getString(
                                                             R.string.toast_batch_updates_found,
@@ -2361,13 +2398,23 @@ private fun AddHttpsSourceDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.stream_https_url)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.stream_display_name)) }, singleLine = true)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.stream_display_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = target,
                     onValueChange = { target = it; errorMsg = null },
                     label = { Text(stringResource(R.string.stream_https_hint)) },
-                    singleLine = true
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = stringResource(R.string.stream_remote_disclaimer),
@@ -2401,6 +2448,13 @@ private fun AddHttpsSourceDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
+}
+
+private fun hasInternetCapability(context: Context): Boolean {
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+    val active = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(active) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 private fun formatUpdateCheckOutcome(

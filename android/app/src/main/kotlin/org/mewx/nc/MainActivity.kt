@@ -196,6 +196,9 @@ private fun NetcatRootApp(
                         scope.launch {
                             container.repository.updateDefaultStreamOptions(bindWifi, halfClose, replyMs, waitPortSec)
                         }
+                    },
+                    onToggleAutoCheckUpdates = { enabled ->
+                        scope.launch { container.repository.setAutoCheckUpdatesDaily(enabled) }
                     }
                 )
             }

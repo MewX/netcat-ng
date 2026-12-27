@@ -63,7 +63,8 @@ fun SettingsScreen(
     onUpdateModules: (EnabledModules) -> Unit,
     onSelectThemeStyle: (AppThemeStyle) -> Unit,
     onSelectDarkMode: (DarkModePreference) -> Unit,
-    onUpdateStreamDefaults: (bindWifi: Boolean, halfClose: Boolean, replyMs: Int, waitPortSec: Int) -> Unit
+    onUpdateStreamDefaults: (bindWifi: Boolean, halfClose: Boolean, replyMs: Int, waitPortSec: Int) -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -193,6 +194,13 @@ fun SettingsScreen(
                             settings.defaultWaitForPortSec
                         )
                     }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SwitchRow(
+                    title = stringResource(R.string.settings_auto_update_title),
+                    subtitle = stringResource(R.string.settings_auto_update_subtitle),
+                    checked = settings.autoCheckUpdatesDaily,
+                    onCheckedChange = onToggleAutoCheckUpdates
                 )
             }
 

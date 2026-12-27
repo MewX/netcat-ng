@@ -355,4 +355,6 @@
     <string name="hosts_pick_repos">Pick Repos…</string>
     <string name="hosts_load_all">Load All</string>
     <string name="preset_already_added">Added</string>
+    <string name="settings_auto_update_title">Daily update check</string>
+    <string name="settings_auto_update_subtitle">Silently check downloaded GitHub releases once a day without overwriting pinned files</string>
 </resources>

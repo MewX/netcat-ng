@@ -350,4 +350,6 @@
     <string name="hosts_pick_repos">挑选仓库…</string>
     <string name="hosts_load_all">全部加载</string>
     <string name="preset_already_added">已添加</string>
+    <string name="settings_auto_update_title">每日自动检查更新</string>
+    <string name="settings_auto_update_subtitle">每天在后台静默检查已下载的 GitHub 发布更新，不会覆盖已固定的本地版本</string>
 </resources>

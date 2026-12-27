@@ -350,4 +350,6 @@
     <string name="hosts_pick_repos">Escolher…</string>
     <string name="hosts_load_all">Carregar tudo</string>
     <string name="preset_already_added">Adicionado</string>
+    <string name="settings_auto_update_title">Verificação diária de atualizações</string>
+    <string name="settings_auto_update_subtitle">Verifica silenciosamente uma vez por dia as versões do GitHub baixadas sem sobrescrever arquivos fixados</string>
 </resources>

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -49,7 +50,9 @@ data class AppSettingsState(
     val defaultBindToWifiLan: Boolean = true,
     val defaultHalfCloseOnEof: Boolean = true,
     val defaultReadReplyMs: Int = 1_500,
-    val defaultWaitForPortSec: Int = 0
+    val defaultWaitForPortSec: Int = 0,
+    val autoCheckUpdatesDaily: Boolean = true,
+    val lastAutoUpdateCheckMs: Long = 0L
 )
 
 private val Context.netcatPrefsDataStore: DataStore<Preferences> by preferencesDataStore(name = "netcat_ng_prefs")
@@ -83,7 +86,9 @@ class AppPreferencesStore(context: Context) {
             defaultBindToWifiLan = prefs[KEY_DEFAULT_WIFI_BIND] ?: true,
             defaultHalfCloseOnEof = prefs[KEY_DEFAULT_HALF_CLOSE] ?: true,
             defaultReadReplyMs = prefs[KEY_DEFAULT_READ_REPLY_MS] ?: 1_500,
-            defaultWaitForPortSec = prefs[KEY_DEFAULT_WAIT_PORT_SEC] ?: 0
+            defaultWaitForPortSec = prefs[KEY_DEFAULT_WAIT_PORT_SEC] ?: 0,
+            autoCheckUpdatesDaily = prefs[KEY_AUTO_CHECK_UPDATES_DAILY] ?: true,
+            lastAutoUpdateCheckMs = prefs[KEY_LAST_AUTO_UPDATE_CHECK_MS] ?: 0L
         )
     }
 
@@ -155,7 +160,28 @@ class AppPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun setAutoCheckUpdatesDaily(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTO_CHECK_UPDATES_DAILY] = enabled }
+    }
+
+    suspend fun setLastAutoUpdateCheckMs(timestampMs: Long) {
+        dataStore.edit { it[KEY_LAST_AUTO_UPDATE_CHECK_MS] = timestampMs }
+    }
+
     companion object {
+        const val DAILY_UPDATE_CHECK_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
+
+        fun shouldRunDailyAutoUpdateCheck(
+            enabled: Boolean,
+            lastCheckMs: Long,
+            nowMs: Long,
+            hasDownloadedGithubSources: Boolean
+        ): Boolean {
+            if (!enabled || !hasDownloadedGithubSources) return false
+            if (lastCheckMs <= 0L) return true
+            return (nowMs - lastCheckMs) >= DAILY_UPDATE_CHECK_INTERVAL_MS
+        }
+
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         private val KEY_WORKSPACE_MODE = stringPreferencesKey("workspace_mode")
         private val KEY_THEME_STYLE = stringPreferencesKey("theme_style")
@@ -167,5 +193,7 @@ class AppPreferencesStore(context: Context) {
         private val KEY_DEFAULT_HALF_CLOSE = booleanPreferencesKey("default_half_close")
         private val KEY_DEFAULT_READ_REPLY_MS = intPreferencesKey("default_read_reply_ms")
         private val KEY_DEFAULT_WAIT_PORT_SEC = intPreferencesKey("default_wait_port_sec")
+        private val KEY_AUTO_CHECK_UPDATES_DAILY = booleanPreferencesKey("auto_check_updates_daily")
+        private val KEY_LAST_AUTO_UPDATE_CHECK_MS = longPreferencesKey("last_auto_update_check_ms")
     }
 }

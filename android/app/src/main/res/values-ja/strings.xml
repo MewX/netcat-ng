@@ -350,4 +350,6 @@
     <string name="hosts_pick_repos">選んで追加…</string>
     <string name="hosts_load_all">すべて読み込む</string>
     <string name="preset_already_added">追加済み</string>
+    <string name="settings_auto_update_title">毎日の自動アップデート確認</string>
+    <string name="settings_auto_update_subtitle">ダウンロード済みの GitHub リリースを1日1回確認します（固定済みファイルは上書きしません）</string>
 </resources>

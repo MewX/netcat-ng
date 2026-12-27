@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -104,7 +106,7 @@ fun HostsScreen(
     val history by container.repository.history.collectAsState(initial = emptyList())
     val lanStatus by container.networkBinder.status.collectAsState()
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=History, 2=Presets
+    var subTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=Presets, 2=History
     var showDiscovery by remember { mutableStateOf(false) }
     var showHostEditorDialog by remember { mutableStateOf(false) }
     var editingEndpoint by remember { mutableStateOf<EndpointEntity?>(null) }
@@ -180,8 +182,8 @@ fun HostsScreen(
         ) {
             val tabLabels = listOf(
                 R.string.hosts_tab_endpoints,
-                R.string.hosts_tab_history,
-                R.string.hosts_tab_presets
+                R.string.hosts_tab_presets,
+                R.string.hosts_tab_history
             )
             SecondaryTabRow(
                 selectedTabIndex = subTab,
@@ -311,6 +313,127 @@ fun HostsScreen(
                 }
 
                 1 -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.hosts_presets_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    PresetPackHelpButton()
+                                }
+                                Text(
+                                    text = stringResource(R.string.hosts_presets_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    ) {
+                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.action_import))
+                                    }
+                                    OutlinedButton(
+                                        onClick = { exportLauncher.launch("netcat-ng-pack.ncng.json") },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.action_export))
+                                    }
+                                }
+                            }
+                        }
+
+                        // Built-in community preset packs (ONLY populated in `foss` flavor; empty in `play` flavor)
+                        val builtInPacks = remember {
+                            FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
+                                PresetPackCodec.decode(raw).getOrNull()?.let { raw to it }
+                            }
+                        }
+                        if (builtInPacks.isNotEmpty()) {
+                            Text(stringResource(R.string.hosts_builtin_packs), style = MaterialTheme.typography.titleMedium)
+                            builtInPacks.forEachIndexed { idx, (raw, pack) ->
+                                Card(
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(pack.packName, style = MaterialTheme.typography.titleSmall)
+                                        Text(pack.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                            FilledTonalButton(
+                                                onClick = { pickerPackIndex = idx },
+                                                modifier = Modifier.weight(1f),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                    contentColor = MaterialTheme.colorScheme.primary
+                                                )
+                                            ) {
+                                                Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = stringResource(R.string.hosts_pick_repos),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        container.repository.importPresetPackJson(raw).onSuccess { s ->
+                                                            Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.hosts_load_all),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -410,106 +533,6 @@ fun HostsScreen(
                                     }
                                     item.errorMessage?.let { err ->
                                         Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.hosts_presets_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    PresetPackHelpButton()
-                                }
-                                Text(
-                                    text = stringResource(R.string.hosts_presets_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Button(
-                                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                        modifier = Modifier.weight(1f),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    ) {
-                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.action_import))
-                                    }
-                                    OutlinedButton(
-                                        onClick = { exportLauncher.launch("netcat-ng-pack.ncng.json") },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.action_export))
-                                    }
-                                }
-                            }
-                        }
-
-                        // Built-in community preset packs (ONLY populated in `foss` flavor; empty in `play` flavor)
-                        val builtInPacks = remember {
-                            FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
-                                PresetPackCodec.decode(raw).getOrNull()?.let { raw to it }
-                            }
-                        }
-                        if (builtInPacks.isNotEmpty()) {
-                            Text(stringResource(R.string.hosts_builtin_packs), style = MaterialTheme.typography.titleMedium)
-                            builtInPacks.forEachIndexed { idx, (raw, pack) ->
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(pack.packName, style = MaterialTheme.typography.titleSmall)
-                                        Text(pack.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                            FilledTonalButton(
-                                                onClick = { pickerPackIndex = idx },
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text(stringResource(R.string.hosts_pick_repos))
-                                            }
-                                            OutlinedButton(
-                                                onClick = {
-                                                    scope.launch {
-                                                        container.repository.importPresetPackJson(raw).onSuccess { s ->
-                                                            Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    }
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text(stringResource(R.string.hosts_load_all))
-                                            }
-                                        }
                                     }
                                 }
                             }

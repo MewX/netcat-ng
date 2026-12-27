@@ -350,4 +350,6 @@
     <string name="hosts_pick_repos">Auswählen…</string>
     <string name="hosts_load_all">Alle laden</string>
     <string name="preset_already_added">Hinzugefügt</string>
+    <string name="settings_auto_update_title">Tägliche Update-Prüfung</string>
+    <string name="settings_auto_update_subtitle">Prüft geladene GitHub-Releases einmal täglich im Hintergrund, ohne gepinnte Dateien zu überschreiben</string>
 </resources>
