@@ -2,6 +2,7 @@ package org.mewx.nc.ui.stream
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -92,8 +94,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
 import org.mewx.nc.data.NetcatRepository
+import org.mewx.nc.data.RemoteSourceVersionManager
 import org.mewx.nc.data.UpdateCheckOutcome
 import org.mewx.nc.data.db.BinarySourceEntity
 import org.mewx.nc.data.db.BinarySourceKind
@@ -465,32 +469,7 @@ fun StreamScreen(
                             container.transferCoordinator.checkForUpdate(source) { res ->
                                 scope.launch {
                                     val msg = res.fold(
-                                        onSuccess = { outcome ->
-                                            when (outcome) {
-                                                is UpdateCheckOutcome.UpdateAvailable -> context.getString(
-                                                    R.string.toast_update_available,
-                                                    outcome.latestTag,
-                                                    outcome.currentTag
-                                                )
-                                                is UpdateCheckOutcome.SameTagBinaryChanged -> context.getString(
-                                                    R.string.toast_same_tag_changed,
-                                                    outcome.tag
-                                                )
-                                                is UpdateCheckOutcome.UpstreamRemoved -> context.getString(
-                                                    R.string.toast_upstream_removed,
-                                                    outcome.pinnedTag
-                                                )
-                                                is UpdateCheckOutcome.UpToDate -> context.getString(
-                                                    R.string.toast_up_to_date,
-                                                    outcome.currentTag
-                                                )
-                                                is UpdateCheckOutcome.InitialMetadataDiscovered -> context.getString(
-                                                    R.string.toast_updated_remote,
-                                                    outcome.latestFileName,
-                                                    outcome.latestTag
-                                                )
-                                            }
-                                        },
+                                        onSuccess = { outcome -> formatUpdateCheckOutcome(context, source, outcome) },
                                         onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
                                     )
                                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -731,32 +710,7 @@ fun StreamScreen(
                     scope.launch {
                         versionBusy = false
                         val msg = res.fold(
-                            onSuccess = { outcome ->
-                                when (outcome) {
-                                    is UpdateCheckOutcome.UpdateAvailable -> context.getString(
-                                        R.string.toast_update_available,
-                                        outcome.latestTag,
-                                        outcome.currentTag
-                                    )
-                                    is UpdateCheckOutcome.SameTagBinaryChanged -> context.getString(
-                                        R.string.toast_same_tag_changed,
-                                        outcome.tag
-                                    )
-                                    is UpdateCheckOutcome.UpstreamRemoved -> context.getString(
-                                        R.string.toast_upstream_removed,
-                                        outcome.pinnedTag
-                                    )
-                                    is UpdateCheckOutcome.UpToDate -> context.getString(
-                                        R.string.toast_up_to_date,
-                                        outcome.currentTag
-                                    )
-                                    is UpdateCheckOutcome.InitialMetadataDiscovered -> context.getString(
-                                        R.string.toast_updated_remote,
-                                        outcome.latestFileName,
-                                        outcome.latestTag
-                                    )
-                                }
-                            },
+                            onSuccess = { outcome -> formatUpdateCheckOutcome(context, versionDialogSource, outcome) },
                             onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
                         )
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -795,6 +749,32 @@ fun StreamScreen(
                 backupPendingSource = versionDialogSource
                 val suggestedName = versionDialogSource.resolvedFileName.ifBlank { "${versionDialogSource.name}.bin" }
                 exportBackupLauncher.launch(suggestedName)
+            },
+            onTrustTransferredRepo = {
+                versionBusy = true
+                container.transferCoordinator.trustTransferredRepo(versionDialogSource) { res ->
+                    scope.launch {
+                        versionBusy = false
+                        val msg = res.fold(
+                            onSuccess = { context.getString(R.string.toast_repo_migrated, it.uriOrUrl) },
+                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
+                        )
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onRepointRepository = { newRepo ->
+                versionBusy = true
+                container.transferCoordinator.repointRepository(versionDialogSource, newRepo) { res ->
+                    scope.launch {
+                        versionBusy = false
+                        val msg = res.fold(
+                            onSuccess = { context.getString(R.string.toast_repo_migrated, it.uriOrUrl) },
+                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
+                        )
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
             },
             onBrowseAllReleases = {
                 githubPickerTargetSource = versionDialogSource
@@ -862,7 +842,7 @@ fun StreamScreen(
         LanDiscoveryBottomSheet(
             lanStatus = lanStatus,
             discoveryEngine = container.lanDiscovery,
-            defaultPort = activeEndpoint?.port ?: 9000,
+            defaultPort = activeEndpoint?.port ?: DEFAULT_TCP_PORT,
             onSelectHost = { found ->
                 scope.launch {
                     val newEp = EndpointEntity(
@@ -926,7 +906,7 @@ private fun InlineFirstTargetCard(
     onSave: (host: String, port: Int) -> Unit
 ) {
     var host by remember(initialHostPrefix) { mutableStateOf(initialHostPrefix) }
-    var portText by remember { mutableStateOf("9000") }
+    var portText by remember { mutableStateOf(DEFAULT_TCP_PORT.toString()) }
     val port = portText.toIntOrNull()
 
     Card(
@@ -1438,12 +1418,40 @@ private fun BinarySourceCard(
                 }
             }
 
-            // Non-destructive upstream status badges (same-tag mutation warning, upstream removed, or normal update)
+            // Non-destructive upstream status badges (transfer, same-tag mutation, DMCA/451, 404/removed, or update)
             val extended = LocalNetcatExtendedColors.current
             val latest = source.latestAvailableTag
             val currentTag = source.activeVersionTag
+            val redirected = source.redirectedRepo
+            val hasLocalFile = remember(source.cachedBlobPath) {
+                RemoteSourceVersionManager.hasUsableLocalCopy(source)
+            }
             if (kind == BinarySourceKind.GITHUB_RELEASE) {
                 when {
+                    source.isRepoTransferred && !redirected.isNullOrBlank() -> {
+                        AssistChip(
+                            onClick = onOpenVersionDialog,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.SwapHoriz,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.version_badge_transferred, redirected),
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                        )
+                    }
                     source.isSameTagBinaryChanged && currentTag != null -> {
                         AssistChip(
                             onClick = onOpenVersionDialog,
@@ -1468,7 +1476,20 @@ private fun BinarySourceCard(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                         )
                     }
-                    source.isUpstreamRemoved -> {
+                    source.isUpstreamUnavailable -> {
+                        val isDmca = source.isUpstreamDmcaBlocked
+                        val accent = if (hasLocalFile) extended.warning else MaterialTheme.colorScheme.error
+                        val chipBg = if (hasLocalFile) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                        }
+                        val labelRes = when {
+                            isDmca && hasLocalFile -> R.string.version_badge_dmca_local
+                            isDmca -> R.string.version_badge_dmca_nocache
+                            hasLocalFile -> R.string.version_badge_removed
+                            else -> R.string.version_badge_removed_nocache
+                        }
                         AssistChip(
                             onClick = onOpenVersionDialog,
                             leadingIcon = {
@@ -1476,20 +1497,18 @@ private fun BinarySourceCard(
                                     Icons.Rounded.WarningAmber,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = extended.warning
+                                    tint = accent
                                 )
                             },
                             label = {
                                 Text(
-                                    text = stringResource(R.string.version_badge_removed),
-                                    color = extended.warning,
+                                    text = stringResource(labelRes),
+                                    color = accent,
                                     fontWeight = FontWeight.Medium
                                 )
                             },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ),
-                            border = BorderStroke(1.dp, extended.warning)
+                            colors = AssistChipDefaults.assistChipColors(containerColor = chipBg),
+                            border = BorderStroke(1.dp, accent)
                         )
                     }
                     source.hasPendingUpdate && latest != null -> {
@@ -1530,7 +1549,7 @@ private fun QuickAddEndpointDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var host by remember { mutableStateOf(initialHostPrefix) }
-    var portText by remember { mutableStateOf("9000") }
+    var portText by remember { mutableStateOf(DEFAULT_TCP_PORT.toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1689,5 +1708,44 @@ private fun CreateFlowDialog(
             ) { Text(stringResource(R.string.action_create)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
+}
+
+private fun formatUpdateCheckOutcome(
+    context: Context,
+    source: BinarySourceEntity,
+    outcome: UpdateCheckOutcome
+): String = when (outcome) {
+    is UpdateCheckOutcome.UpdateAvailable -> context.getString(
+        R.string.toast_update_available,
+        outcome.latestTag,
+        outcome.currentTag
+    )
+    is UpdateCheckOutcome.SameTagBinaryChanged -> context.getString(
+        R.string.toast_same_tag_changed,
+        outcome.tag
+    )
+    is UpdateCheckOutcome.RepoTransferred -> context.getString(
+        R.string.toast_repo_transferred,
+        outcome.configuredRepo,
+        outcome.redirectedRepo
+    )
+    is UpdateCheckOutcome.UpstreamRemoved -> {
+        val label = outcome.pinnedTag ?: source.uriOrUrl
+        when {
+            outcome.isDmcaBlocked && outcome.hasLocalCopy -> context.getString(R.string.toast_dmca_cached, label)
+            outcome.isDmcaBlocked -> context.getString(R.string.toast_dmca_nocache, source.uriOrUrl)
+            outcome.hasLocalCopy -> context.getString(R.string.toast_upstream_removed, label)
+            else -> context.getString(R.string.toast_upstream_removed_nocache, source.uriOrUrl)
+        }
+    }
+    is UpdateCheckOutcome.UpToDate -> context.getString(
+        R.string.toast_up_to_date,
+        outcome.currentTag
+    )
+    is UpdateCheckOutcome.InitialMetadataDiscovered -> context.getString(
+        R.string.toast_updated_remote,
+        outcome.latestFileName,
+        outcome.latestTag
     )
 }

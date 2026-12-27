@@ -47,6 +47,7 @@ import org.mewx.nc.R
 import org.mewx.nc.network.DiscoveredLanHost
 import org.mewx.nc.network.LanConnectionStatus
 import org.mewx.nc.network.LanDiscoveryEngine
+import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 
@@ -55,7 +56,7 @@ import org.mewx.nc.ui.theme.MonoTelemetryStyle
 fun LanDiscoveryBottomSheet(
     lanStatus: LanConnectionStatus,
     discoveryEngine: LanDiscoveryEngine,
-    defaultPort: Int = 9000,
+    defaultPort: Int = DEFAULT_TCP_PORT,
     onSelectHost: (DiscoveredLanHost) -> Unit,
     onDismiss: () -> Unit
 ) {

@@ -282,4 +282,21 @@
     <string name="preset_help_open_docs">查看完整说明文档 (nc.mewx.org)</string>
     <string name="preset_help_open_example">查看示例预设包</string>
     <string name="preset_help_open_failed">无法打开链接：%1$s</string>
+    <string name="version_badge_transferred">仓库已转移 → %1$s</string>
+    <string name="version_badge_dmca_local">仅本地可用（远端受限 / 451）</string>
+    <string name="version_badge_dmca_nocache">远端已下架受限（451，无本地缓存）</string>
+    <string name="version_badge_removed_nocache">远端不可用（404，无本地缓存）</string>
+    <string name="version_transferred_notice_cached">仓库 %1$s 现已重定向至 %2$s，归属权或仓库名可能已变更。在您手动确认信任前，将继续使用现有可信本地副本。</string>
+    <string name="version_transferred_notice_nocache">仓库 %1$s 现已重定向至 %2$s。为防供应链风险，已暂停下载，不会静默从新归属者拉取文件。</string>
+    <string name="version_trust_migrate">信任并迁移至 %1$s</string>
+    <string name="version_dmca_notice_cached">%1$s 的远端仓库因法务/DMCA 受限（HTTP 451）。您的本地副本完好无损，仍可离线发送并导出备份。</string>
+    <string name="version_dmca_notice_nocache">远端仓库 %1$s 因法务/DMCA 受限（HTTP 451）且本地尚无缓存。可更换为可信镜像/Fork 仓库地址或删除该条目。</string>
+    <string name="version_removed_notice_nocache">远端仓库 %1$s 不可用（HTTP 404 或无发行版）且本地尚无缓存。可更换仓库地址或删除该条目。</string>
+    <string name="version_change_repo">更换仓库地址</string>
+    <string name="version_change_repo_hint">owner/repo 或完整 Git 链接</string>
+    <string name="toast_repo_transferred">安全提示：%1$s 已转移至 %2$s，请先确认信任</string>
+    <string name="toast_dmca_cached">%1$s 远端受限（451），本地副本完好可用</string>
+    <string name="toast_dmca_nocache">%1$s 远端受限（451）且无本地缓存</string>
+    <string name="toast_upstream_removed_nocache">%1$s 远端不存在（404）且无本地缓存</string>
+    <string name="toast_repo_migrated">已将仓库地址更新为 %1$s</string>
 </resources>

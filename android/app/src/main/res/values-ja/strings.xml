@@ -282,4 +282,21 @@
     <string name="preset_help_open_docs">仕様ドキュメントを開く (nc.mewx.org)</string>
     <string name="preset_help_open_example">サンプルパックを見る</string>
     <string name="preset_help_open_failed">リンクを開けませんでした：%1$s</string>
+    <string name="version_badge_transferred">リポジトリ移行 → %1$s</string>
+    <string name="version_badge_dmca_local">ローカルのみ（配信制限 / 451）</string>
+    <string name="version_badge_dmca_nocache">配信制限中（451・ローカル版なし）</string>
+    <string name="version_badge_removed_nocache">配信元なし（404・ローカル版なし）</string>
+    <string name="version_transferred_notice_cached">リポジトリ %1$s は現在 %2$s にリダイレクトされています。所有者が変更された可能性があるため、承認するまでローカルの信頼済みコピーを維持します。</string>
+    <string name="version_transferred_notice_nocache">リポジトリ %1$s は現在 %2$s にリダイレクトされています。未承認の所有者からの自動取得を防ぐため、ダウンロードを一時停止しました。</string>
+    <string name="version_trust_migrate">信頼して %1$s へ移行</string>
+    <string name="version_dmca_notice_cached">%1$s の配信元は法的制限/DMCA によりアクセス不可です（HTTP 451）。ローカル版は安全に保持されており、オフライン送信やバックアップ書き出しが可能です。</string>
+    <string name="version_dmca_notice_nocache">リポジトリ %1$s は配信制限中（HTTP 451 / DMCA）で、ローカルキャッシュもありません。別の信頼できるリポジトリ URL へ変更するか削除してください。</string>
+    <string name="version_removed_notice_nocache">リポジトリ %1$s は見つからず（HTTP 404）、ローカルキャッシュもありません。URL を変更するか削除してください。</string>
+    <string name="version_change_repo">リポジトリ URL を変更</string>
+    <string name="version_change_repo_hint">owner/repo または Git URL</string>
+    <string name="toast_repo_transferred">警告：%1$s が %2$s に移行されました（取得を一時停止）</string>
+    <string name="toast_dmca_cached">%1$s は配信制限中（451）ですがローカル版は利用可能です</string>
+    <string name="toast_dmca_nocache">%1$s は配信制限中（451）でローカル版もありません</string>
+    <string name="toast_upstream_removed_nocache">%1$s は配信元から削除され（404）、ローカル版もありません</string>
+    <string name="toast_repo_migrated">リポジトリを %1$s に更新しました</string>
 </resources>

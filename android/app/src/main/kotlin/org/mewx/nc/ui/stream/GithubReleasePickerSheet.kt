@@ -13,13 +13,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -344,13 +348,22 @@ fun SourceVersionDialog(
     onApplyUpdate: () -> Unit,
     onRollback: () -> Unit,
     onExportLocalBackup: () -> Unit,
+    onTrustTransferredRepo: () -> Unit,
+    onRepointRepository: (String) -> Unit,
     onBrowseAllReleases: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val extended = LocalNetcatExtendedColors.current
     val currentTag = source.activeVersionTag
+    val redirected = source.redirectedRepo
+    val statusDetail = source.upstreamStatusDetail
     val hasLocalFile = remember(source.cachedBlobPath) {
         source.cachedBlobPath?.let { java.io.File(it) }?.let { it.isFile && it.length() > 0L } == true
+    }
+    var showRepointEditor by remember(source.id) { mutableStateOf(false) }
+    var repointInput by remember(source.id, source.uriOrUrl) { mutableStateOf(source.uriOrUrl) }
+    val repointValid = remember(repointInput) {
+        repointInput.isNotBlank() && runCatching { DefaultRemoteSourceFetcher.normalizeOwnerRepo(repointInput) }.isSuccess
     }
 
     AlertDialog(
@@ -368,7 +381,10 @@ fun SourceVersionDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = if (currentTag != null) {
                         stringResource(R.string.version_current, currentTag)
@@ -400,8 +416,56 @@ fun SourceVersionDialog(
 
                 val latestTag = source.latestAvailableTag
 
-                // 1) Same-Tag Binary Mutation Warning (Amber/Error distinct card with side-by-side SHA-256 diff)
-                if (source.isSameTagBinaryChanged && currentTag != null) {
+                // 0) Repository Ownership Transfer / Rename Guard (HIGH-RISK supply-chain card!)
+                if (source.isRepoTransferred && !redirected.isNullOrBlank()) {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(
+                                    Icons.Rounded.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.version_badge_transferred, redirected),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (hasLocalFile) R.string.version_transferred_notice_cached
+                                    else R.string.version_transferred_notice_nocache,
+                                    source.uriOrUrl,
+                                    redirected
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Button(
+                                enabled = !busy,
+                                onClick = onTrustTransferredRepo,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
+                            ) {
+                                Text(stringResource(R.string.version_trust_migrate, redirected))
+                            }
+                        }
+                    }
+                } else if (source.isSameTagBinaryChanged && currentTag != null) {
+                    // 1) Same-Tag Binary Mutation Warning (Amber/Error distinct card with side-by-side SHA-256 diff)
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -466,12 +530,33 @@ fun SourceVersionDialog(
                             }
                         }
                     }
-                } else if (source.isUpstreamRemoved && currentTag != null) {
-                    // 2) Upstream Deleted / Yanked Release Notice (Local copy remains 100% intact & exportable!)
+                } else if (source.isUpstreamUnavailable) {
+                    // 2) Upstream Deleted (404 / yanked) OR DMCA / Legal Block (HTTP 451) — handles BOTH cached & uncached!
+                    val isDmca = source.isUpstreamDmcaBlocked
+                    val cardBg = if (hasLocalFile) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    }
+                    val accent = if (hasLocalFile) extended.warning else MaterialTheme.colorScheme.error
+                    val bodyColor = if (hasLocalFile) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
+                    val titleRes = when {
+                        isDmca && hasLocalFile -> R.string.version_badge_dmca_local
+                        isDmca -> R.string.version_badge_dmca_nocache
+                        hasLocalFile -> R.string.version_badge_removed
+                        else -> R.string.version_badge_removed_nocache
+                    }
+                    val targetLabel = currentTag ?: source.uriOrUrl
+                    val bodyText = when {
+                        isDmca && hasLocalFile -> stringResource(R.string.version_dmca_notice_cached, targetLabel)
+                        isDmca -> stringResource(R.string.version_dmca_notice_nocache, source.uriOrUrl)
+                        hasLocalFile -> stringResource(R.string.version_removed_notice, targetLabel)
+                        else -> stringResource(R.string.version_removed_notice_nocache, source.uriOrUrl)
+                    }
                     Card(
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                        border = BorderStroke(1.dp, extended.warning),
+                        colors = CardDefaults.cardColors(containerColor = cardBg),
+                        border = BorderStroke(1.dp, accent),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -482,19 +567,27 @@ fun SourceVersionDialog(
                                 Icon(
                                     Icons.Rounded.WarningAmber,
                                     contentDescription = null,
-                                    tint = extended.warning,
+                                    tint = accent,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = stringResource(R.string.version_badge_removed),
+                                    text = stringResource(titleRes),
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = extended.warning
+                                    color = accent
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.version_removed_notice, currentTag),
-                                style = MaterialTheme.typography.bodySmall
+                                text = bodyText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = bodyColor
                             )
+                            if (!statusDetail.isNullOrBlank()) {
+                                Text(
+                                    text = statusDetail,
+                                    style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                    color = bodyColor.copy(alpha = 0.8f)
+                                )
+                            }
                             if (latestTag != null && latestTag != currentTag && !source.latestAvailableDownloadUrl.isNullOrBlank()) {
                                 Button(
                                     enabled = !busy,
@@ -591,12 +684,56 @@ fun SourceVersionDialog(
                 ) {
                     Text(stringResource(R.string.version_switch_other))
                 }
+
+                // Inline repository URL editor (e.g. switch to a trusted fork/mirror after 404/DMCA/transfer)
+                if (!showRepointEditor) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { showRepointEditor = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.version_change_repo))
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = repointInput,
+                            onValueChange = { repointInput = it },
+                            label = { Text(stringResource(R.string.version_change_repo_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            TextButton(
+                                onClick = {
+                                    repointInput = source.uriOrUrl
+                                    showRepointEditor = false
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                            Button(
+                                enabled = !busy && repointValid,
+                                onClick = {
+                                    onRepointRepository(repointInput.trim())
+                                    showRepointEditor = false
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.action_save))
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(
-                    if (currentTag != null && (source.hasPendingUpdate || source.isUpstreamRemoved)) {
+                    if (currentTag != null && (source.hasPendingUpdate || source.isUpstreamUnavailable || source.isRepoTransferred)) {
                         stringResource(R.string.version_keep_current, currentTag)
                     } else {
                         stringResource(R.string.action_close)

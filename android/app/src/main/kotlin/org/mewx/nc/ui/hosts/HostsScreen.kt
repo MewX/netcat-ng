@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.preset.PresetPackCodec
@@ -459,7 +460,7 @@ fun HostsScreen(
         }
         var name by remember { mutableStateOf("") }
         var host by remember { mutableStateOf(defaultHostPrefix) }
-        var portText by remember { mutableStateOf("9000") }
+        var portText by remember { mutableStateOf(DEFAULT_TCP_PORT.toString()) }
         AlertDialog(
             onDismissRequest = { showAddHostDialog = false },
             title = { Text(stringResource(R.string.stream_dialog_add_endpoint)) },

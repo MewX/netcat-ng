@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
 import org.mewx.nc.data.db.TransferDirection
 import org.mewx.nc.data.db.TransferHistoryEntity
@@ -91,7 +92,7 @@ fun ListenScreen(
     val lanStatus by container.networkBinder.status.collectAsState()
 
     var fileReceiveMode by remember { mutableStateOf(true) }
-    var portText by remember { mutableStateOf("9000") }
+    var portText by remember { mutableStateOf(DEFAULT_TCP_PORT.toString()) }
     var broadcastMdns by remember { mutableStateOf(true) }
     var outputUri by remember { mutableStateOf<Uri?>(null) }
     var outputFileName by remember { mutableStateOf("received.bin") }
@@ -133,7 +134,7 @@ fun ListenScreen(
         else -> null
     }
     val localIp = lanStatus.localIpv4 ?: "<phone-ip>"
-    val ncCommand = "nc $localIp ${portNum ?: 9000} < file.bin"
+    val ncCommand = "nc $localIp ${portNum ?: DEFAULT_TCP_PORT} < file.bin"
 
     Scaffold(
         topBar = {
@@ -204,7 +205,7 @@ fun ListenScreen(
                             CircularWavyProgressIndicator(modifier = Modifier.size(64.dp))
                         }
                         Text(
-                            text = "$localIp:${portNum ?: 9000}",
+                            text = "$localIp:${portNum ?: DEFAULT_TCP_PORT}",
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.headlineSmall),
                             color = MaterialTheme.colorScheme.primary
                         )

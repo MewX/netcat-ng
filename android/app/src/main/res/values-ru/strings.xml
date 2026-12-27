@@ -282,4 +282,21 @@
     <string name="preset_help_open_docs">Открыть документацию (nc.mewx.org)</string>
     <string name="preset_help_open_example">Посмотреть пример пакета</string>
     <string name="preset_help_open_failed">Не удалось открыть ссылку: %1$s</string>
+    <string name="version_badge_transferred">Репозиторий перенесён → %1$s</string>
+    <string name="version_badge_dmca_local">Только локально (заблокирован / 451)</string>
+    <string name="version_badge_dmca_nocache">Заблокирован (451 — нет локальной копии)</string>
+    <string name="version_badge_removed_nocache">Недоступен (404 — нет локальной копии)</string>
+    <string name="version_transferred_notice_cached">Репозиторий %1$s теперь перенаправляет на %2$s. Владелец мог смениться. Ваша локальная копия остаётся активной, пока вы не подтвердите перенос.</string>
+    <string name="version_transferred_notice_nocache">Репозиторий %1$s теперь перенаправляет на %2$s. Загрузка приостановлена, чтобы не скачивать файлы от неподтверждённого владельца.</string>
+    <string name="version_trust_migrate">Доверять и перейти на %1$s</string>
+    <string name="version_dmca_notice_cached">Доступ к %1$s заблокирован по требованию правообладателя (HTTP 451 / DMCA). Ваша локальная копия цела, доступна офлайн и готова к экспорту.</string>
+    <string name="version_dmca_notice_nocache">Репозиторий %1$s заблокирован (HTTP 451 / DMCA), а локальной копии нет. Укажите URL доверенного зеркала или удалите запись.</string>
+    <string name="version_removed_notice_nocache">Репозиторий %1$s недоступен (HTTP 404), и локальной копии нет. Измените URL репозитория или удалите запись.</string>
+    <string name="version_change_repo">Изменить URL репозитория</string>
+    <string name="version_change_repo_hint">owner/repo или Git URL</string>
+    <string name="toast_repo_transferred">Внимание: %1$s перенесён на %2$s — проверьте перед загрузкой</string>
+    <string name="toast_dmca_cached">%1$s заблокирован (451) — локальная копия цела</string>
+    <string name="toast_dmca_nocache">%1$s заблокирован (451), локальной копии нет</string>
+    <string name="toast_upstream_removed_nocache">%1$s недоступен (404), локальной копии нет</string>
+    <string name="toast_repo_migrated">Репозиторий обновлён на %1$s</string>
 </resources>

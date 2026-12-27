@@ -32,7 +32,9 @@ enum class UpstreamSyncStatus {
     NORMAL,
     UPDATE_AVAILABLE,
     SAME_TAG_BINARY_CHANGED,
-    UPSTREAM_REMOVED
+    UPSTREAM_REMOVED,
+    UPSTREAM_DMCA_BLOCKED,
+    REPO_TRANSFERRED
 }
 
 @Entity(tableName = "binary_sources")
@@ -68,7 +70,10 @@ data class BinarySourceEntity(
     val pinnedAssetUpdatedAt: String? = null,
     val upstreamStatus: String = UpstreamSyncStatus.NORMAL.name,
     val latestAvailableSha256Hex: String? = null,
-    val latestAvailableUpdatedAt: String? = null
+    val latestAvailableUpdatedAt: String? = null,
+    // Repository lifecycle: DMCA/451 takedown & ownership transfer guard (Room v4)
+    val upstreamStatusDetail: String? = null,
+    val redirectedRepo: String? = null
 ) {
     fun kindEnum(): BinarySourceKind =
         runCatching { BinarySourceKind.valueOf(kind) }.getOrDefault(BinarySourceKind.LOCAL_SAF)
@@ -84,13 +89,26 @@ data class BinarySourceEntity(
     val isSameTagBinaryChanged: Boolean
         get() = upstreamStatusEnum() == UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED
 
-    /** True when the upstream release/tag/repo was deleted (404 / yanked) while our local copy remains usable. */
+    /** True when the upstream release/tag/repo was deleted (404 / yanked). */
     val isUpstreamRemoved: Boolean
         get() = upstreamStatusEnum() == UpstreamSyncStatus.UPSTREAM_REMOVED
+
+    /** True when the upstream repository was blocked or taken down for legal/DMCA reasons (HTTP 451 / blocked 403). */
+    val isUpstreamDmcaBlocked: Boolean
+        get() = upstreamStatusEnum() == UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED
+
+    /** True when upstream is unavailable due to deletion, 404, or DMCA/legal takedown. */
+    val isUpstreamUnavailable: Boolean
+        get() = isUpstreamRemoved || isUpstreamDmcaBlocked
+
+    /** True when upstream silently redirected to a different repository owner or renamed repo. */
+    val isRepoTransferred: Boolean
+        get() = upstreamStatusEnum() == UpstreamSyncStatus.REPO_TRANSFERRED
 
     /** True when a newer version OR a same-tag re-upload awaits explicit user approval. */
     val hasPendingUpdate: Boolean
         get() {
+            if (isRepoTransferred) return false
             val latest = latestAvailableTag?.takeIf { it.isNotBlank() } ?: return false
             val current = activeVersionTag ?: return false
             return latest != current || isSameTagBinaryChanged

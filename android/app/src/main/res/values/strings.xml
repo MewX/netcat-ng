@@ -287,4 +287,21 @@
     <string name="preset_help_open_docs">Open Documentation (nc.mewx.org)</string>
     <string name="preset_help_open_example">View Example Pack</string>
     <string name="preset_help_open_failed">Unable to open link: %1$s</string>
+    <string name="version_badge_transferred">Repo moved → %1$s</string>
+    <string name="version_badge_dmca_local">Local only (blocked / 451)</string>
+    <string name="version_badge_dmca_nocache">Blocked upstream (451 — no local copy)</string>
+    <string name="version_badge_removed_nocache">Unavailable upstream (no local copy)</string>
+    <string name="version_transferred_notice_cached">Repository %1$s now redirects to %2$s. A new owner may control future releases. Your trusted local copy stays active until you review and approve.</string>
+    <string name="version_transferred_notice_nocache">Repository %1$s now redirects to %2$s. Download was paused so binaries are never fetched silently from an unapproved owner.</string>
+    <string name="version_trust_migrate">Trust &amp; Migrate to %1$s</string>
+    <string name="version_dmca_notice_cached">Upstream access for %1$s is blocked (HTTP 451 / DMCA). Your local copy is intact, sendable offline, and ready for backup export.</string>
+    <string name="version_dmca_notice_nocache">Repository %1$s is blocked upstream (HTTP 451 / DMCA) and no local copy is cached. Change the repository URL to a trusted mirror or remove this entry.</string>
+    <string name="version_removed_notice_nocache">Repository %1$s is unavailable (HTTP 404 / no releases) and no local copy is cached. Change the repository URL or remove this entry.</string>
+    <string name="version_change_repo">Change Repository URL</string>
+    <string name="version_change_repo_hint">owner/repo or Git URL</string>
+    <string name="toast_repo_transferred">Warning: %1$s moved to %2$s — review before downloading</string>
+    <string name="toast_dmca_cached">%1$s blocked upstream (451) — local copy is intact</string>
+    <string name="toast_dmca_nocache">%1$s blocked upstream (451) and no local copy exists</string>
+    <string name="toast_upstream_removed_nocache">%1$s unavailable upstream (404) and no local copy exists</string>
+    <string name="toast_repo_migrated">Repository updated to %1$s</string>
 </resources>

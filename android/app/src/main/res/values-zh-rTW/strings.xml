@@ -282,4 +282,21 @@
     <string name="preset_help_open_docs">檢視完整說明文件 (nc.mewx.org)</string>
     <string name="preset_help_open_example">檢視範例預設套件</string>
     <string name="preset_help_open_failed">無法開啟連結：%1$s</string>
+    <string name="version_badge_transferred">儲存庫已轉移 → %1$s</string>
+    <string name="version_badge_dmca_local">僅本機可用（遠端受限 / 451）</string>
+    <string name="version_badge_dmca_nocache">遠端已下架受限（451，無本機快取）</string>
+    <string name="version_badge_removed_nocache">遠端無法存取（404，無本機快取）</string>
+    <string name="version_transferred_notice_cached">儲存庫 %1$s 現已重新導向至 %2$s，所有權或名稱可能已變更。在您手動確認信任前，將持續使用現有可信本機副本。</string>
+    <string name="version_transferred_notice_nocache">儲存庫 %1$s 現已重新導向至 %2$s。為防範供應鏈風險，已暫停下載，不會靜默從新擁有者擷取檔案。</string>
+    <string name="version_trust_migrate">信任並遷移至 %1$s</string>
+    <string name="version_dmca_notice_cached">%1$s 的遠端儲存庫因法務/DMCA 受限（HTTP 451）。您的本機副本完好無損，仍可離線傳送並匯出備份。</string>
+    <string name="version_dmca_notice_nocache">遠端儲存庫 %1$s 因法務/DMCA 受限（HTTP 451）且本機尚無快取。可更換為可信鏡像/Fork 位址或刪除此項目。</string>
+    <string name="version_removed_notice_nocache">遠端儲存庫 %1$s 無法存取（HTTP 404 或無發行版）且本機尚無快取。可更換儲存庫位址或刪除此項目。</string>
+    <string name="version_change_repo">更換儲存庫位址</string>
+    <string name="version_change_repo_hint">owner/repo 或完整 Git 連結</string>
+    <string name="toast_repo_transferred">安全提示：%1$s 已轉移至 %2$s，請先確認信任</string>
+    <string name="toast_dmca_cached">%1$s 遠端受限（451），本機副本完好可用</string>
+    <string name="toast_dmca_nocache">%1$s 遠端受限（451）且無本機快取</string>
+    <string name="toast_upstream_removed_nocache">%1$s 遠端不存在（404）且無本機快取</string>
+    <string name="toast_repo_migrated">已將儲存庫位址更新為 %1$s</string>
 </resources>

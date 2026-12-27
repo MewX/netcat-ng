@@ -16,6 +16,7 @@ import org.mewx.nc.engine.GithubAssetInfo
 import org.mewx.nc.engine.GithubReleaseResult
 import org.mewx.nc.engine.GithubReleaseSummary
 import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.engine.RemoteSourceErrorKind
 import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.RemoteSourceHttpException
 import org.mewx.nc.engine.RemoteStreamHandle
@@ -30,14 +31,19 @@ class RemoteSourceVersionManagerTest {
         var latestRelease: GithubReleaseResult = GithubReleaseResult.NotModified(null)
         var releasesList: List<GithubReleaseSummary> = emptyList()
         var listError: Throwable? = null
+        var latestError: Throwable? = null
         val blobsByUrl = mutableMapOf<String, ByteArray>()
         var failDownloadForUrl: String? = null
+        var downloadCallCount: Int = 0
 
         override suspend fun fetchLatestGithubRelease(
             ownerRepo: String,
             assetPattern: String,
             etag: String?
-        ): GithubReleaseResult = latestRelease
+        ): GithubReleaseResult {
+            latestError?.let { throw it }
+            return latestRelease
+        }
 
         override suspend fun listGithubReleases(
             ownerRepo: String,
@@ -53,6 +59,7 @@ class RemoteSourceVersionManagerTest {
             destinationFile: File,
             onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
         ): DownloadedBlob {
+            downloadCallCount++
             if (url == failDownloadForUrl) {
                 throw IOException("Simulated download network failure for $url")
             }
@@ -73,15 +80,21 @@ class RemoteSourceVersionManagerTest {
         }
     }
 
-    private fun releaseSummary(tag: String, asset: GithubAssetInfo) = GithubReleaseSummary(
-        repo = "demo/tool",
+    private fun releaseSummary(
+        tag: String,
+        asset: GithubAssetInfo,
+        repo: String = "demo/tool",
+        canonicalRepo: String = repo
+    ) = GithubReleaseSummary(
+        repo = repo,
         tagName = tag,
         releaseName = tag,
-        htmlUrl = "https://github.com/demo/tool/releases/tag/$tag",
+        htmlUrl = "https://github.com/$canonicalRepo/releases/tag/$tag",
         publishedAt = "2026-12-27T00:00:00Z",
         prerelease = false,
         matchingAssets = listOf(asset),
-        allAssets = listOf(asset)
+        allAssets = listOf(asset),
+        canonicalRepo = canonicalRepo
     )
 
     @Test
@@ -337,6 +350,201 @@ class RemoteSourceVersionManagerTest {
             assertEquals(tamperedSha, caught?.actualSha256)
             assertEquals(UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED, persisted?.upstreamStatusEnum())
             assertEquals(tamperedSha, persisted?.latestAvailableSha256Hex)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun dmca451AndDeleted404HandleBothCachedAndUncachedSourcesAndAllowRepointing() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ncng-dmca-test").toFile()
+        try {
+            val cachedBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 5, 5)
+            val fetcher = FakeFetcher().apply {
+                blobsByUrl["https://dl.test/v1.0.elf"] = cachedBytes
+            }
+            var persisted: BinarySourceEntity? = null
+            val manager = RemoteSourceVersionManager(tmpDir, fetcher, persistSource = { persisted = it })
+
+            val uncached = BinarySourceEntity(
+                id = "src-uncached",
+                name = "Uncached Repo",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "alice/gone",
+                assetPattern = "*.elf"
+            )
+
+            // 1. Uncached source hitting HTTP 451 DMCA on Send -> persists UPSTREAM_DMCA_BLOCKED & throws typed exception
+            fetcher.latestError = RemoteSourceHttpException(
+                httpCode = 451,
+                message = "Repository access blocked (HTTP 451)",
+                errorKind = RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK
+            )
+            var dmcaSendErr: UpstreamUnavailableException? = null
+            try {
+                manager.ensurePinnedBlobReady(uncached)
+            } catch (e: UpstreamUnavailableException) {
+                dmcaSendErr = e
+            }
+            assertEquals(true, dmcaSendErr?.isDmcaBlocked)
+            assertEquals(451, dmcaSendErr?.httpCode)
+            assertEquals(false, dmcaSendErr?.hasLocalCopy)
+            assertEquals(UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED, persisted?.upstreamStatusEnum())
+
+            // 2. Uncached source hitting HTTP 404 on checkForUpdate -> persists UPSTREAM_REMOVED with hasLocalCopy=false
+            fetcher.listError = RemoteSourceHttpException(404, message = "Not found", errorKind = RemoteSourceErrorKind.NOT_FOUND)
+            val uncached404 = manager.checkForUpdate(uncached)
+            assertTrue(uncached404 is UpdateCheckOutcome.UpstreamRemoved)
+            assertFalse((uncached404 as UpdateCheckOutcome.UpstreamRemoved).hasLocalCopy)
+            assertFalse(uncached404.isDmcaBlocked)
+            assertEquals(UpstreamSyncStatus.UPSTREAM_REMOVED, uncached404.updatedEntity.upstreamStatusEnum())
+
+            // 3. Cached source hitting HTTP 451 DMCA -> marks UPSTREAM_DMCA_BLOCKED, local copy stays sendable offline!
+            fetcher.listError = null
+            fetcher.latestError = null
+            val baseCached = BinarySourceEntity(
+                id = "src-cached-dmca",
+                name = "Cached Tool",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "alice/taken-down",
+                assetPattern = "*.elf"
+            )
+            val pinned = manager.installSpecificRelease(
+                baseCached,
+                "v1.0",
+                GithubAssetInfo("v1.0.elf", "https://dl.test/v1.0.elf", cachedBytes.size.toLong())
+            )
+            fetcher.listError = RemoteSourceHttpException(
+                httpCode = 451,
+                message = "Repository access blocked (DMCA)",
+                errorKind = RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK
+            )
+            val cachedDmca = manager.checkForUpdate(pinned) as UpdateCheckOutcome.UpstreamRemoved
+            assertTrue(cachedDmca.hasLocalCopy)
+            assertTrue(cachedDmca.isDmcaBlocked)
+            assertEquals(UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED, cachedDmca.updatedEntity.upstreamStatusEnum())
+
+            // Local copy STILL sends offline untouched!
+            val (_, sendFile) = manager.ensurePinnedBlobReady(cachedDmca.updatedEntity)
+            assertArrayEquals(cachedBytes, sendFile.readBytes())
+
+            // 4. Rate limit (HTTP 429) must NOT overwrite existing status!
+            fetcher.listError = RemoteSourceHttpException(429, retryAfterSec = 60, message = "Rate limited", errorKind = RemoteSourceErrorKind.RATE_LIMITED)
+            var rateLimitThrown = false
+            try {
+                manager.checkForUpdate(pinned)
+            } catch (e: RemoteSourceHttpException) {
+                rateLimitThrown = e.isRateLimited
+            }
+            assertTrue(rateLimitThrown)
+
+            // 5. Repointing to a trusted fork preserves cached local copy while clearing DMCA flag!
+            val repointed = manager.repointRepository(cachedDmca.updatedEntity, "https://github.com/trusted-mirror/tool")
+            assertEquals("trusted-mirror/tool", repointed.uriOrUrl)
+            assertEquals(UpstreamSyncStatus.NORMAL, repointed.upstreamStatusEnum())
+            assertEquals("v1.0", repointed.pinnedTag)
+            assertArrayEquals(cachedBytes, File(repointed.cachedBlobPath!!).readBytes())
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun repoOwnershipTransferBlocksUncachedDownloadAndProtectsCachedCopyUntilExplicitTrust() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ncng-transfer-test").toFile()
+        try {
+            val trustedBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 1)
+            val newOwnerBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 2)
+            val fetcher = FakeFetcher().apply {
+                blobsByUrl["https://github.com/alice/app/releases/download/v1.0/app.elf"] = trustedBytes
+                blobsByUrl["https://github.com/bob/app/releases/download/v2.0/app.elf"] = newOwnerBytes
+            }
+            var persisted: BinarySourceEntity? = null
+            val manager = RemoteSourceVersionManager(tmpDir, fetcher, persistSource = { persisted = it })
+
+            // --- Case A: UNCACHED source silently redirects alice/app -> bob/app on first Send! ---
+            val uncached = BinarySourceEntity(
+                id = "src-xfer-uncached",
+                name = "Uncached App",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "alice/app",
+                assetPattern = "*.elf"
+            )
+            val bobAsset = GithubAssetInfo(
+                name = "app.elf",
+                downloadUrl = "https://github.com/bob/app/releases/download/v2.0/app.elf",
+                size = newOwnerBytes.size.toLong()
+            )
+            fetcher.latestRelease = GithubReleaseResult.Release(
+                repo = "alice/app",
+                tagName = "v2.0",
+                releaseName = "v2.0",
+                htmlUrl = "https://github.com/bob/app/releases/tag/v2.0",
+                publishedAt = "2026-12-27T00:00:00Z",
+                etag = null,
+                matchingAssets = listOf(bobAsset),
+                allAssets = listOf(bobAsset),
+                canonicalRepo = "bob/app"
+            )
+
+            var xferErr: RepoOwnershipTransferredException? = null
+            try {
+                manager.ensurePinnedBlobReady(uncached)
+            } catch (e: RepoOwnershipTransferredException) {
+                xferErr = e
+            }
+            assertEquals("alice/app", xferErr?.configuredRepo)
+            assertEquals("bob/app", xferErr?.redirectedRepo)
+            assertEquals(true, xferErr?.ownerChanged)
+            assertEquals(false, xferErr?.hasLocalCopy)
+            assertEquals(0, fetcher.downloadCallCount) // CRITICAL: ZERO bytes downloaded from unapproved new owner!
+            assertEquals(UpstreamSyncStatus.REPO_TRANSFERRED, persisted?.upstreamStatusEnum())
+            assertEquals("bob/app", persisted?.redirectedRepo)
+            assertEquals("alice/app", persisted?.uriOrUrl) // Original config not silently overwritten
+
+            // User explicitly reviews and trusts transfer -> migrates uriOrUrl to bob/app, now Send succeeds!
+            val trustedUncached = manager.trustTransferredRepo(persisted!!)
+            assertEquals("bob/app", trustedUncached.uriOrUrl)
+            assertEquals(UpstreamSyncStatus.NORMAL, trustedUncached.upstreamStatusEnum())
+            assertNull(trustedUncached.redirectedRepo)
+            val (downloadedAfterTrust, fileAfterTrust) = manager.ensurePinnedBlobReady(trustedUncached)
+            assertEquals("v2.0", downloadedAfterTrust.pinnedTag)
+            assertArrayEquals(newOwnerBytes, fileAfterTrust.readBytes())
+
+            // --- Case B: CACHED source detects transfer during checkForUpdate -> local copy stays active offline! ---
+            val baseCached = BinarySourceEntity(
+                id = "src-xfer-cached",
+                name = "Cached App",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "alice/app",
+                assetPattern = "*.elf"
+            )
+            val aliceAsset = GithubAssetInfo(
+                name = "app.elf",
+                downloadUrl = "https://github.com/alice/app/releases/download/v1.0/app.elf",
+                size = trustedBytes.size.toLong()
+            )
+            val pinnedAlice = manager.installSpecificRelease(baseCached, "v1.0", aliceAsset)
+            fetcher.releasesList = listOf(releaseSummary("v2.0", bobAsset, repo = "alice/app", canonicalRepo = "bob/app"))
+
+            val outcome = manager.checkForUpdate(pinnedAlice)
+            assertTrue(outcome is UpdateCheckOutcome.RepoTransferred)
+            val xferOutcome = outcome as UpdateCheckOutcome.RepoTransferred
+            assertTrue(xferOutcome.ownerChanged)
+            assertTrue(xferOutcome.hasLocalCopy)
+            assertEquals("bob/app", xferOutcome.redirectedRepo)
+            assertEquals(UpstreamSyncStatus.REPO_TRANSFERRED, xferOutcome.updatedEntity.upstreamStatusEnum())
+            assertEquals("alice/app", xferOutcome.updatedEntity.uriOrUrl)
+
+            // Sending MUST still stream Alice's trusted local copy offline!
+            val (_, localFile) = manager.ensurePinnedBlobReady(xferOutcome.updatedEntity)
+            assertArrayEquals(trustedBytes, localFile.readBytes())
+
+            // Trusting transfer migrates repo URL while keeping Alice's pinned v1.0 file until user updates!
+            val migratedCached = manager.trustTransferredRepo(xferOutcome.updatedEntity)
+            assertEquals("bob/app", migratedCached.uriOrUrl)
+            assertEquals("v1.0", migratedCached.pinnedTag)
+            assertArrayEquals(trustedBytes, File(migratedCached.cachedBlobPath!!).readBytes())
         } finally {
             tmpDir.deleteRecursively()
         }

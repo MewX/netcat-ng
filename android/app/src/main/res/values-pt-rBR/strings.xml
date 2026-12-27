@@ -282,4 +282,21 @@
     <string name="preset_help_open_docs">Abrir documentação (nc.mewx.org)</string>
     <string name="preset_help_open_example">Ver pacote de exemplo</string>
     <string name="preset_help_open_failed">Não foi possível abrir o link: %1$s</string>
+    <string name="version_badge_transferred">Repo movido → %1$s</string>
+    <string name="version_badge_dmca_local">Apenas local (bloqueado / 451)</string>
+    <string name="version_badge_dmca_nocache">Bloqueado na origem (451 — sem cópia local)</string>
+    <string name="version_badge_removed_nocache">Indisponível na origem (sem cópia local)</string>
+    <string name="version_transferred_notice_cached">O repositório %1$s agora redireciona para %2$s. Um novo proprietário pode controlar versões futuras. Sua cópia local confiável continua ativa até você revisar e aprovar.</string>
+    <string name="version_transferred_notice_nocache">O repositório %1$s agora redireciona para %2$s. O download foi pausado para nunca baixar binários automaticamente de um proprietário não aprovado.</string>
+    <string name="version_trust_migrate">Confiar e migrar para %1$s</string>
+    <string name="version_dmca_notice_cached">O acesso remoto de %1$s foi bloqueado (HTTP 451 / DMCA). Sua cópia local está intacta, pronta para envio offline e exportação de backup.</string>
+    <string name="version_dmca_notice_nocache">O repositório %1$s está bloqueado na origem (HTTP 451 / DMCA) e não há cópia local. Altere a URL para um espelho confiável ou remova este item.</string>
+    <string name="version_removed_notice_nocache">O repositório %1$s está indisponível (HTTP 404) e não há cópia local. Altere a URL do repositório ou remova este item.</string>
+    <string name="version_change_repo">Alterar URL do repositório</string>
+    <string name="version_change_repo_hint">owner/repo ou URL Git</string>
+    <string name="toast_repo_transferred">Aviso: %1$s foi movido para %2$s — revise antes de baixar</string>
+    <string name="toast_dmca_cached">%1$s bloqueado na origem (451) — cópia local intacta</string>
+    <string name="toast_dmca_nocache">%1$s bloqueado na origem (451) e sem cópia local</string>
+    <string name="toast_upstream_removed_nocache">%1$s indisponível na origem (404) e sem cópia local</string>
+    <string name="toast_repo_migrated">Repositório atualizado para %1$s</string>
 </resources>

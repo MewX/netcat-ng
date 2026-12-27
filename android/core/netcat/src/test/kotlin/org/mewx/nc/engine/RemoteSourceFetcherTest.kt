@@ -55,6 +55,56 @@ class RemoteSourceFetcherTest {
         assertEquals(null, GithubAssetInfo("a.elf", "https://x/a.elf", digest = "md5:1234").sha256Hex)
         assertEquals(null, GithubAssetInfo("a.elf", "https://x/a.elf", digest = "sha256:tooshort").sha256Hex)
         assertEquals(null, GithubAssetInfo("a.elf", "https://x/a.elf", digest = null).sha256Hex)
+
+        // HTTP error classification (404 vs 451 DMCA vs 403 legal block vs 403/429 rate limit)
+        assertEquals(
+            RemoteSourceErrorKind.NOT_FOUND,
+            DefaultRemoteSourceFetcher.classifyHttpError(404, """{"message":"Not Found"}""", false)
+        )
+        assertEquals(
+            RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK,
+            DefaultRemoteSourceFetcher.classifyHttpError(451, """{"message":"Repository access blocked"}""", false)
+        )
+        assertEquals(
+            RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK,
+            DefaultRemoteSourceFetcher.classifyHttpError(403, """{"message":"Repository access blocked (DMCA)"}""", false)
+        )
+        assertEquals(
+            RemoteSourceErrorKind.RATE_LIMITED,
+            DefaultRemoteSourceFetcher.classifyHttpError(403, """{"message":"API rate limit exceeded"}""", false)
+        )
+        assertEquals(
+            RemoteSourceErrorKind.RATE_LIMITED,
+            DefaultRemoteSourceFetcher.classifyHttpError(429, null, false)
+        )
+        assertEquals(
+            RemoteSourceErrorKind.ACCESS_DENIED,
+            DefaultRemoteSourceFetcher.classifyHttpError(403, """{"message":"Forbidden"}""", false)
+        )
+
+        // Canonical repo extraction & ownership transfer detection (GitHub & Forgejo)
+        assertEquals(
+            "moby/moby",
+            DefaultRemoteSourceFetcher.extractCanonicalRepo(
+                htmlUrl = "https://github.com/moby/moby/releases/tag/v29.0"
+            )
+        )
+        assertEquals(
+            "moby/moby",
+            DefaultRemoteSourceFetcher.extractCanonicalRepo(
+                apiUrl = "https://api.github.com/repos/moby/moby/releases/477365"
+            )
+        )
+        assertEquals(
+            "https://codeberg.org/bob/tool",
+            DefaultRemoteSourceFetcher.extractCanonicalRepo(
+                htmlUrl = "https://codeberg.org/bob/tool/releases/tag/v1.0"
+            )
+        )
+        assertTrue(DefaultRemoteSourceFetcher.isSameRepo("RaspberryPi/DebugProbe", "raspberrypi/debugprobe"))
+        assertFalse(DefaultRemoteSourceFetcher.isSameRepo("alice/tool", "bob/tool"))
+        assertTrue(DefaultRemoteSourceFetcher.isOwnerChanged("alice/tool", "bob/tool"))
+        assertFalse(DefaultRemoteSourceFetcher.isOwnerChanged("alice/old-name", "alice/new-name"))
     }
 
     @Test
@@ -144,6 +194,39 @@ class RemoteSourceFetcherTest {
             ex.responseBody.use { it.write(body) }
         }
 
+        server.createContext("/repos/demo/dmca/releases") { ex ->
+            val body = """{"message":"Repository access blocked","block":{"reason":"dmca"}}""".toByteArray()
+            ex.sendResponseHeaders(451, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+
+        server.createContext("/repos/alice/tool/releases") { ex ->
+            ex.responseHeaders.add("Location", "/repositories/7691631/releases")
+            ex.sendResponseHeaders(301, -1)
+            ex.close()
+        }
+
+        server.createContext("/repositories/7691631/releases") { ex ->
+            val payload = """
+                [
+                  {
+                    "tag_name": "v2.0.0",
+                    "name": "Transferred v2.0.0",
+                    "url": "https://api.github.com/repos/bob/tool/releases/999",
+                    "html_url": "https://github.com/bob/tool/releases/tag/v2.0.0",
+                    "published_at": "2026-12-27T00:00:00Z",
+                    "prerelease": false,
+                    "draft": false,
+                    "assets": [
+                      { "name": "tool.elf", "browser_download_url": "https://github.com/bob/tool/releases/download/v2.0.0/tool.elf", "size": 100 }
+                    ]
+                  }
+                ]
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(200, payload.size.toLong())
+            ex.responseBody.use { it.write(payload) }
+        }
+
         server.createContext("/redirect-blob") { ex ->
             ex.responseHeaders.add("Location", "/raw-blob")
             ex.sendResponseHeaders(302, -1)
@@ -175,7 +258,24 @@ class RemoteSourceFetcherTest {
             }
             assertEquals(403, rateLimitedErr?.httpCode)
             assertEquals(120L, rateLimitedErr?.retryAfterSec)
+            assertTrue(rateLimitedErr?.isRateLimited == true)
             assertTrue(rateLimitedErr?.message?.contains("rate limit", ignoreCase = true) == true)
+
+            // DMCA / HTTP 451 surfaces structured DMCA_OR_LEGAL_BLOCK error
+            var dmcaErr: RemoteSourceHttpException? = null
+            try {
+                fetcher.listGithubReleases("demo/dmca")
+            } catch (e: RemoteSourceHttpException) {
+                dmcaErr = e
+            }
+            assertEquals(451, dmcaErr?.httpCode)
+            assertTrue(dmcaErr?.isDmcaOrLegalBlock == true)
+
+            // Transferred repository (HTTP 301 -> /repositories/<id>/releases) exposes canonicalRepo "bob/tool"
+            val transferred = fetcher.listGithubReleases("alice/tool", assetPattern = "*.elf")
+            assertEquals(1, transferred.size)
+            assertEquals("alice/tool", transferred[0].repo)
+            assertEquals("bob/tool", transferred[0].canonicalRepo)
 
             // Latest release + ETag 304
             val first = fetcher.fetchLatestGithubRelease("demo/sample", assetPattern = "*.elf")

@@ -172,6 +172,30 @@ class TransferCoordinator(
     }
 
     /**
+     * Explicitly trusts and migrates a transferred/renamed repository (`alice/app` -> `bob/app`).
+     */
+    fun trustTransferredRepo(source: BinarySourceEntity, onResult: (Result<BinarySourceEntity>) -> Unit = {}) {
+        scope.launch {
+            val result = runCatching { versionManager.trustTransferredRepo(source) }
+            onResult(result)
+        }
+    }
+
+    /**
+     * Repoints a GitHub/Forgejo source to a user-entered mirror/fork URL while keeping any local copy intact.
+     */
+    fun repointRepository(
+        source: BinarySourceEntity,
+        newRepoInput: String,
+        onResult: (Result<BinarySourceEntity>) -> Unit = {}
+    ) {
+        scope.launch {
+            val result = runCatching { versionManager.repointRepository(source, newRepoInput) }
+            onResult(result)
+        }
+    }
+
+    /**
      * Exports the local pinned copy to a user-chosen SAF [Uri] for safe offline backup.
      */
     suspend fun exportLocalCopy(source: BinarySourceEntity, destinationUri: Uri): Result<Long> = runCatching {

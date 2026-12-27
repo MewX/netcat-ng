@@ -44,6 +44,7 @@ data class GithubAssetInfo(
 internal data class GithubReleaseApiDto(
     @SerialName("tag_name") val tagName: String = "",
     val name: String = "",
+    val url: String = "",
     @SerialName("html_url") val htmlUrl: String = "",
     @SerialName("published_at") val publishedAt: String = "",
     val prerelease: Boolean = false,
@@ -74,7 +75,8 @@ data class GithubReleaseSummary(
     val publishedAt: String,
     val prerelease: Boolean,
     val matchingAssets: List<GithubAssetInfo>,
-    val allAssets: List<GithubAssetInfo>
+    val allAssets: List<GithubAssetInfo>,
+    val canonicalRepo: String = repo
 )
 
 sealed interface GithubReleaseResult {
@@ -86,17 +88,31 @@ sealed interface GithubReleaseResult {
         val publishedAt: String,
         val etag: String?,
         val matchingAssets: List<GithubAssetInfo>,
-        val allAssets: List<GithubAssetInfo>
+        val allAssets: List<GithubAssetInfo>,
+        val canonicalRepo: String = repo
     ) : GithubReleaseResult
 
     data class NotModified(val etag: String?) : GithubReleaseResult
 }
 
+enum class RemoteSourceErrorKind {
+    NOT_FOUND,
+    DMCA_OR_LEGAL_BLOCK,
+    RATE_LIMITED,
+    ACCESS_DENIED,
+    OTHER
+}
+
 class RemoteSourceHttpException(
     val httpCode: Int,
     val retryAfterSec: Long? = null,
-    message: String
-) : IOException(message)
+    message: String,
+    val errorKind: RemoteSourceErrorKind = DefaultRemoteSourceFetcher.classifyHttpError(httpCode, message, false)
+) : IOException(message) {
+    val isNotFound: Boolean get() = errorKind == RemoteSourceErrorKind.NOT_FOUND
+    val isDmcaOrLegalBlock: Boolean get() = errorKind == RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK
+    val isRateLimited: Boolean get() = errorKind == RemoteSourceErrorKind.RATE_LIMITED
+}
 
 data class DownloadedBlob(
     val file: File,
@@ -142,7 +158,8 @@ interface RemoteSourceFetcher {
                 publishedAt = latest.publishedAt,
                 prerelease = false,
                 matchingAssets = latest.matchingAssets,
-                allAssets = latest.allAssets
+                allAssets = latest.allAssets,
+                canonicalRepo = latest.canonicalRepo
             )
         )
         is GithubReleaseResult.NotModified -> emptyList()
@@ -189,7 +206,8 @@ class DefaultRemoteSourceFetcher(
                 publishedAt = chosen.publishedAt,
                 etag = null,
                 matchingAssets = chosen.matchingAssets,
-                allAssets = chosen.allAssets
+                allAssets = chosen.allAssets,
+                canonicalRepo = chosen.canonicalRepo
             )
         }
 
@@ -221,7 +239,8 @@ class DefaultRemoteSourceFetcher(
                     publishedAt = first.publishedAt,
                     etag = null,
                     matchingAssets = first.matchingAssets,
-                    allAssets = first.allAssets
+                    allAssets = first.allAssets,
+                    canonicalRepo = first.canonicalRepo
                 )
             }
             if (code !in 200..299) {
@@ -230,6 +249,8 @@ class DefaultRemoteSourceFetcher(
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val dto = json.decodeFromString(GithubReleaseApiDto.serializer(), body)
             val matched = dto.assets.filter { matchesAssetPattern(it.name, assetPattern) }
+            val canonical = extractCanonicalRepo(dto.htmlUrl, dto.url, dto.assets.firstOrNull()?.downloadUrl)
+                ?: spec.canonicalId
             GithubReleaseResult.Release(
                 repo = spec.canonicalId,
                 tagName = dto.tagName,
@@ -238,7 +259,8 @@ class DefaultRemoteSourceFetcher(
                 publishedAt = dto.publishedAt,
                 etag = conn.getHeaderField("ETag"),
                 matchingAssets = matched,
-                allAssets = dto.assets
+                allAssets = dto.assets,
+                canonicalRepo = canonical
             )
         } finally {
             conn.disconnect()
@@ -269,6 +291,8 @@ class DefaultRemoteSourceFetcher(
             val dtos = json.decodeFromString(ListSerializer(GithubReleaseApiDto.serializer()), body)
             dtos.filterNot { it.draft }.map { dto ->
                 val matched = dto.assets.filter { matchesAssetPattern(it.name, assetPattern) }
+                val canonical = extractCanonicalRepo(dto.htmlUrl, dto.url, dto.assets.firstOrNull()?.downloadUrl)
+                    ?: spec.canonicalId
                 GithubReleaseSummary(
                     repo = spec.canonicalId,
                     tagName = dto.tagName,
@@ -277,7 +301,8 @@ class DefaultRemoteSourceFetcher(
                     publishedAt = dto.publishedAt,
                     prerelease = dto.prerelease,
                     matchingAssets = matched,
-                    allAssets = dto.assets
+                    allAssets = dto.assets,
+                    canonicalRepo = canonical
                 )
             }
         } finally {
@@ -387,19 +412,21 @@ class DefaultRemoteSourceFetcher(
         val waitSec = retryAfter ?: if (rateRemaining == 0L && rateReset != null) {
             (rateReset - System.currentTimeMillis() / 1000L).coerceAtLeast(1L)
         } else null
-        val detail = when {
-            code == 404 -> "Repository or release not found ($target)"
-            code == 429 || (code == 403 && rateRemaining == 0L) -> {
+        val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+        val kind = classifyHttpError(code, errBody, rateRemaining == 0L)
+        val detail = when (kind) {
+            RemoteSourceErrorKind.NOT_FOUND -> "Repository or release not found (HTTP 404: $target)"
+            RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK ->
+                "Repository access blocked or taken down upstream (HTTP $code: $target)"
+            RemoteSourceErrorKind.RATE_LIMITED -> {
                 val waitMsg = waitSec?.let { " Try again in ~${(it / 60L).coerceAtLeast(1L)} min." } ?: ""
                 "API rate limit exceeded (HTTP $code).$waitMsg"
             }
-            code == 403 -> "Access denied (HTTP 403) for $target"
-            else -> {
-                val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+            RemoteSourceErrorKind.ACCESS_DENIED -> "Access denied (HTTP 403) for $target"
+            RemoteSourceErrorKind.OTHER ->
                 "HTTP $code for $target${if (errBody.isNotBlank()) ": ${errBody.take(160)}" else ""}"
-            }
         }
-        return RemoteSourceHttpException(code, waitSec, detail)
+        return RemoteSourceHttpException(code, waitSec, detail, kind)
     }
 
     private fun openConnection(url: String): HttpURLConnection {
@@ -462,9 +489,105 @@ class DefaultRemoteSourceFetcher(
 
         fun normalizeOwnerRepo(input: String): String = parseRepoSpec(input).canonicalId
 
+        fun classifyHttpError(
+            code: Int,
+            errorBody: String?,
+            rateLimitRemainingZero: Boolean
+        ): RemoteSourceErrorKind {
+            val lower = errorBody.orEmpty().lowercase()
+            return when {
+                code == 451 -> RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK
+                code == 404 -> RemoteSourceErrorKind.NOT_FOUND
+                code == 429 || (code == 403 && (rateLimitRemainingZero || lower.contains("rate limit"))) ->
+                    RemoteSourceErrorKind.RATE_LIMITED
+                code == 403 && (
+                    lower.contains("repository access blocked") ||
+                        lower.contains("dmca") ||
+                        lower.contains("unavailable for legal") ||
+                        lower.contains("tos violation") ||
+                        lower.contains("access to this repository has been disabled")
+                    ) -> RemoteSourceErrorKind.DMCA_OR_LEGAL_BLOCK
+                code == 403 -> RemoteSourceErrorKind.ACCESS_DENIED
+                else -> RemoteSourceErrorKind.OTHER
+            }
+        }
+
+        /**
+         * Extracts the canonical repository identifier from a GitHub or Forgejo/Gitea release
+         * `html_url`, API `url`, or asset download URL so silent HTTP 301 ownership transfers or
+         * renames (e.g. `alice/tool` -> `bob/tool`) are caught before downloading any binary.
+         */
+        fun extractCanonicalRepo(
+            htmlUrl: String? = null,
+            apiUrl: String? = null,
+            assetUrl: String? = null
+        ): String? {
+            for (candidate in listOfNotNull(htmlUrl, assetUrl)) {
+                val parsed = extractCanonicalFromHtmlOrAssetUrl(candidate)
+                if (parsed != null) return parsed
+            }
+            if (!apiUrl.isNullOrBlank()) {
+                return extractCanonicalFromApiUrl(apiUrl)
+            }
+            return null
+        }
+
+        private fun extractCanonicalFromHtmlOrAssetUrl(rawUrl: String): String? = runCatching {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty()) return null
+            val uri = URI(trimmed)
+            val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+            // Skip CDN / object-storage hosts that do not encode owner/repo
+            if (host.endsWith("githubusercontent.com") || host == "api.github.com") return null
+            val segments = uri.path.split("/").filter { it.isNotBlank() }
+            if (segments.size < 3 || !segments[2].equals("releases", ignoreCase = true)) return null
+            val owner = segments[0]
+            val repo = segments[1].removeSuffix(".git")
+            if (!SEGMENT_REGEX.matches(owner) || !SEGMENT_REGEX.matches(repo)) return null
+            val isGh = host == "github.com" || host == "www.github.com"
+            val hostWithPort = if (uri.port > 0) "$host:${uri.port}" else host
+            if (isGh) "$owner/$repo" else "https://$hostWithPort/$owner/$repo"
+        }.getOrNull()
+
+        private fun extractCanonicalFromApiUrl(rawUrl: String): String? = runCatching {
+            val uri = URI(rawUrl.trim())
+            val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+            val segments = uri.path.split("/").filter { it.isNotBlank() }
+            // GitHub: /repos/{owner}/{repo}/releases/...
+            if (host == "api.github.com" && segments.size >= 3 && segments[0] == "repos") {
+                val owner = segments[1]
+                val repo = segments[2]
+                if (SEGMENT_REGEX.matches(owner) && SEGMENT_REGEX.matches(repo)) return "$owner/$repo"
+            }
+            // Forgejo/Gitea: /api/v1/repos/{owner}/{repo}/releases/...
+            if (segments.size >= 5 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "repos") {
+                val owner = segments[3]
+                val repo = segments[4]
+                if (SEGMENT_REGEX.matches(owner) && SEGMENT_REGEX.matches(repo)) {
+                    val hostWithPort = if (uri.port > 0) "$host:${uri.port}" else host
+                    return "https://$hostWithPort/$owner/$repo"
+                }
+            }
+            null
+        }.getOrNull()
+
+        fun isSameRepo(expectedRepo: String, actualRepo: String): Boolean {
+            val a = runCatching { parseRepoSpec(expectedRepo) }.getOrNull() ?: return expectedRepo.equals(actualRepo, true)
+            val b = runCatching { parseRepoSpec(actualRepo) }.getOrNull() ?: return expectedRepo.equals(actualRepo, true)
+            return a.host.equals(b.host, ignoreCase = true) &&
+                a.owner.equals(b.owner, ignoreCase = true) &&
+                a.repo.equals(b.repo, ignoreCase = true)
+        }
+
+        fun isOwnerChanged(expectedRepo: String, actualRepo: String): Boolean {
+            val a = runCatching { parseRepoSpec(expectedRepo) }.getOrNull() ?: return !expectedRepo.equals(actualRepo, true)
+            val b = runCatching { parseRepoSpec(actualRepo) }.getOrNull() ?: return !expectedRepo.equals(actualRepo, true)
+            return !a.host.equals(b.host, ignoreCase = true) || !a.owner.equals(b.owner, ignoreCase = true)
+        }
+
         /**
          * Turns a picked asset filename into a stable update-matching glob pattern:
-         * - `"ps5upload-14.0.10.elf"` -> `"ps5upload-*.elf"`
+         * - `"firmware-14.0.10.elf"` -> `"firmware-*.elf"`
          * - `"blackmagic-native-riscv-v2_0_0.elf"` -> `"blackmagic-native-riscv-*.elf"`
          * - `"debugprobe.elf"` -> `"debugprobe.elf"` (exact match preserved)
          */

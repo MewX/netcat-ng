@@ -25,6 +25,34 @@ class PinnedHashMismatchException(
     "Integrity check failed for $tag: expected SHA-256 ${expectedSha256.take(12)}…, got ${actualSha256.take(12)}…"
 )
 
+/**
+ * Thrown when a repository silently redirects (HTTP 301) to a different owner or renamed repo and
+ * no local copy exists yet. Aborts download before fetching any bytes from an unapproved owner.
+ */
+class RepoOwnershipTransferredException(
+    val configuredRepo: String,
+    val redirectedRepo: String,
+    val ownerChanged: Boolean,
+    val hasLocalCopy: Boolean
+) : IOException(
+    if (ownerChanged) {
+        "Repository '$configuredRepo' transferred to a different owner '$redirectedRepo'. Review and explicitly trust before downloading."
+    } else {
+        "Repository '$configuredRepo' was renamed to '$redirectedRepo'. Confirm migration before downloading."
+    }
+)
+
+/**
+ * Thrown when an uncached remote source is deleted (HTTP 404) or blocked/taken down (HTTP 451 / DMCA).
+ */
+class UpstreamUnavailableException(
+    val repo: String,
+    val isDmcaBlocked: Boolean,
+    val httpCode: Int?,
+    val hasLocalCopy: Boolean,
+    message: String
+) : IOException(message)
+
 sealed interface UpdateCheckOutcome {
     data class UpdateAvailable(
         val updatedEntity: BinarySourceEntity,
@@ -45,9 +73,20 @@ sealed interface UpdateCheckOutcome {
 
     data class UpstreamRemoved(
         val updatedEntity: BinarySourceEntity,
-        val pinnedTag: String,
+        val pinnedTag: String?,
         val alternativeLatestTag: String?,
-        val reason: String
+        val reason: String,
+        val hasLocalCopy: Boolean = true,
+        val isDmcaBlocked: Boolean = false,
+        val httpCode: Int? = null
+    ) : UpdateCheckOutcome
+
+    data class RepoTransferred(
+        val updatedEntity: BinarySourceEntity,
+        val configuredRepo: String,
+        val redirectedRepo: String,
+        val ownerChanged: Boolean,
+        val hasLocalCopy: Boolean
     ) : UpdateCheckOutcome
 
     data class UpToDate(
@@ -68,13 +107,16 @@ sealed interface UpdateCheckOutcome {
  * Security & Reliability Invariants:
  * 1. **Persistent non-cache storage**: Pinned binaries are stored under `<storageRoot>/<id>/<tag>-<sha8>/<file>`
  *    (callers pass `context.filesDir/pinned_blobs` so Android low-storage cache eviction NEVER deletes
- *    a pinned binary whose upstream release was later yanked).
+ *    a pinned binary whose upstream release or repo was later deleted/blocked).
  * 2. **Non-destructive update checks**: [checkForUpdate] NEVER overwrites the user's pinned file or hash.
  *    - Detects newer tags (`v1.8` -> `v1.9` -> [UpdateCheckOutcome.UpdateAvailable]).
  *    - Detects silent binary mutations under the SAME tag via GitHub `asset.digest` (SHA-256), falling
  *      back to `size` / `updated_at` ([UpdateCheckOutcome.SameTagBinaryChanged]).
- *    - Detects deleted/yanked releases or 404 repos while keeping local copies 100% intact and sendable
+ *    - Detects deleted/private repos (HTTP 404), yanked releases, AND DMCA / legal blocks (HTTP 451 /
+ *      blocked 403), cleanly handling BOTH cached (offline-ready) and uncached sources
  *      ([UpdateCheckOutcome.UpstreamRemoved]).
+ *    - Detects silent repository ownership transfers or renames (`alice/app` -> `bob/app`) via canonical
+ *      release URLs, pausing downloads/updates until explicit user approval ([UpdateCheckOutcome.RepoTransferred]).
  * 3. **Hash-keyed atomic upgrades & same-tag rollback**: Accepting a newer version OR a same-tag re-upload
  *    writes to `<tag>-<newSha8>/` and retains the previous copy in `previous*` for 1-tap offline rollback,
  *    even when both copies share the exact same tag name!
@@ -102,29 +144,61 @@ class RemoteSourceVersionManager(
         val releases = try {
             fetcher.listGithubReleases(source.uriOrUrl, source.assetPattern, perPage = RELEASE_PAGE_SIZE)
         } catch (httpErr: RemoteSourceHttpException) {
-            if (httpErr.httpCode == 404 && currentTag != null && hasLocalFile) {
-                return markUpstreamRemoved(
+            if (httpErr.isNotFound || httpErr.isDmcaOrLegalBlock) {
+                return markUpstreamUnavailable(
                     source = source,
                     pinnedTag = currentTag,
                     altLatest = null,
                     altAsset = null,
                     checkedAt = checkedAt,
-                    reason = httpErr.message ?: "Repository or releases removed (HTTP 404)"
+                    reason = httpErr.message ?: "Repository unavailable (HTTP ${httpErr.httpCode})",
+                    hasLocalCopy = hasLocalFile,
+                    isDmcaBlocked = httpErr.isDmcaOrLegalBlock,
+                    httpCode = httpErr.httpCode
                 )
             }
+            // Transient errors (rate limit 429/403, 5xx) must NOT overwrite existing status
             throw httpErr
+        }
+
+        // 0. Ownership transfer / rename guard BEFORE touching tags or suggesting downloads!
+        val transferredTo = detectTransferredRepo(source.uriOrUrl, releases)
+        if (transferredTo != null) {
+            return markRepoTransferred(
+                source = source,
+                redirectedRepo = transferredTo,
+                checkedAt = checkedAt,
+                hasLocalCopy = hasLocalFile
+            )
         }
 
         val latestRel = pickNewestUsableRelease(releases, source.assetPattern)
         val latestAsset = latestRel?.let { selectPreferredAsset(it.matchingAssets, it.allAssets, source.assetPattern) }
 
-        // 1. Source has never been downloaded/pinned yet
+        // 1. Repository exists, but has zero public releases
+        if (releases.isEmpty()) {
+            return markUpstreamUnavailable(
+                source = source,
+                pinnedTag = currentTag,
+                altLatest = null,
+                altAsset = null,
+                checkedAt = checkedAt,
+                reason = "No public releases available in ${source.uriOrUrl}",
+                hasLocalCopy = hasLocalFile,
+                isDmcaBlocked = false,
+                httpCode = null
+            )
+        }
+
+        // 2. Source has never been downloaded/pinned yet
         if (currentTag == null) {
             if (latestRel == null || latestAsset == null) {
                 throw IOException("No release asset matched '${source.assetPattern}' in ${source.uriOrUrl}")
             }
             val updated = source.copy(
                 upstreamStatus = UpstreamSyncStatus.NORMAL.name,
+                upstreamStatusDetail = null,
+                redirectedRepo = null,
                 latestAvailableTag = latestRel.tagName,
                 latestAvailableFileName = latestAsset.name,
                 latestAvailableDownloadUrl = latestAsset.downloadUrl,
@@ -137,39 +211,29 @@ class RemoteSourceVersionManager(
             return UpdateCheckOutcome.InitialMetadataDiscovered(updated, latestRel.tagName, latestAsset.name)
         }
 
-        // 2. Repository exists, but has zero releases left while we still have a valid local copy
-        if (releases.isEmpty()) {
-            if (hasLocalFile) {
-                return markUpstreamRemoved(
-                    source = source,
-                    pinnedTag = currentTag,
-                    altLatest = null,
-                    altAsset = null,
-                    checkedAt = checkedAt,
-                    reason = "All public releases were removed from ${source.uriOrUrl}"
-                )
-            }
-            throw IOException("No public releases found for ${source.uriOrUrl}")
-        }
-
         // 3. Inspect our exact pinned tag inside the fetched release window
         val pinnedRel = releases.firstOrNull { it.tagName == currentTag }
         if (pinnedRel != null) {
             val pinnedAsset = selectPreferredAsset(pinnedRel.matchingAssets, pinnedRel.allAssets, source.assetPattern)
-            if (pinnedAsset == null && hasLocalFile) {
+            if (pinnedAsset == null) {
                 // Release tag still exists, but the matching binary asset was deleted from it!
-                return markUpstreamRemoved(
+                return markUpstreamUnavailable(
                     source = source,
                     pinnedTag = currentTag,
                     altLatest = latestRel?.takeIf { it.tagName != currentTag },
                     altAsset = if (latestRel?.tagName != currentTag) latestAsset else null,
                     checkedAt = checkedAt,
-                    reason = "Asset matching '${source.assetPattern}' was removed from release $currentTag"
+                    reason = "Asset matching '${source.assetPattern}' was removed from release $currentTag",
+                    hasLocalCopy = hasLocalFile,
+                    isDmcaBlocked = false,
+                    httpCode = null
                 )
             }
-            if (pinnedAsset != null && isSameTagAssetMutated(source, pinnedAsset)) {
+            if (isSameTagAssetMutated(source, pinnedAsset)) {
                 val updated = source.copy(
                     upstreamStatus = UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED.name,
+                    upstreamStatusDetail = null,
+                    redirectedRepo = null,
                     latestAvailableTag = pinnedRel.tagName,
                     latestAvailableFileName = pinnedAsset.name,
                     latestAvailableDownloadUrl = pinnedAsset.downloadUrl,
@@ -189,15 +253,18 @@ class RemoteSourceVersionManager(
                     remoteUpdatedAt = pinnedAsset.updatedAt
                 )
             }
-        } else if (releases.size < RELEASE_PAGE_SIZE && hasLocalFile) {
+        } else if (releases.size < RELEASE_PAGE_SIZE) {
             // We received EVERY release in the repo (< page size) and our pinned tag is genuinely gone!
-            return markUpstreamRemoved(
+            return markUpstreamUnavailable(
                 source = source,
                 pinnedTag = currentTag,
                 altLatest = latestRel,
                 altAsset = latestAsset,
                 checkedAt = checkedAt,
-                reason = "Release '$currentTag' was deleted or yanked upstream"
+                reason = "Release '$currentTag' was deleted or yanked upstream",
+                hasLocalCopy = hasLocalFile,
+                isDmcaBlocked = false,
+                httpCode = null
             )
         }
 
@@ -205,6 +272,8 @@ class RemoteSourceVersionManager(
         if (latestRel != null && latestAsset != null && latestRel.tagName != currentTag) {
             val updated = source.copy(
                 upstreamStatus = UpstreamSyncStatus.UPDATE_AVAILABLE.name,
+                upstreamStatusDetail = null,
+                redirectedRepo = null,
                 latestAvailableTag = latestRel.tagName,
                 latestAvailableFileName = latestAsset.name,
                 latestAvailableDownloadUrl = latestAsset.downloadUrl,
@@ -220,6 +289,8 @@ class RemoteSourceVersionManager(
         // 5. Same tag and exact same binary -> genuinely up to date!
         val updated = source.copy(
             upstreamStatus = UpstreamSyncStatus.NORMAL.name,
+            upstreamStatusDetail = null,
+            redirectedRepo = null,
             latestAvailableTag = null,
             latestAvailableFileName = null,
             latestAvailableDownloadUrl = null,
@@ -232,16 +303,26 @@ class RemoteSourceVersionManager(
         return UpdateCheckOutcome.UpToDate(updated, currentTag)
     }
 
-    private suspend fun markUpstreamRemoved(
+    private suspend fun markUpstreamUnavailable(
         source: BinarySourceEntity,
-        pinnedTag: String,
+        pinnedTag: String?,
         altLatest: GithubReleaseSummary?,
         altAsset: GithubAssetInfo?,
         checkedAt: Long,
-        reason: String
+        reason: String,
+        hasLocalCopy: Boolean,
+        isDmcaBlocked: Boolean,
+        httpCode: Int?
     ): UpdateCheckOutcome.UpstreamRemoved {
+        val status = if (isDmcaBlocked) {
+            UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED
+        } else {
+            UpstreamSyncStatus.UPSTREAM_REMOVED
+        }
         val updated = source.copy(
-            upstreamStatus = UpstreamSyncStatus.UPSTREAM_REMOVED.name,
+            upstreamStatus = status.name,
+            upstreamStatusDetail = reason,
+            redirectedRepo = null,
             latestAvailableTag = altLatest?.tagName,
             latestAvailableFileName = altAsset?.name,
             latestAvailableDownloadUrl = altAsset?.downloadUrl,
@@ -255,15 +336,54 @@ class RemoteSourceVersionManager(
             updatedEntity = updated,
             pinnedTag = pinnedTag,
             alternativeLatestTag = altLatest?.tagName,
-            reason = reason
+            reason = reason,
+            hasLocalCopy = hasLocalCopy,
+            isDmcaBlocked = isDmcaBlocked,
+            httpCode = httpCode
+        )
+    }
+
+    private suspend fun markRepoTransferred(
+        source: BinarySourceEntity,
+        redirectedRepo: String,
+        checkedAt: Long,
+        hasLocalCopy: Boolean
+    ): UpdateCheckOutcome.RepoTransferred {
+        val ownerChanged = DefaultRemoteSourceFetcher.isOwnerChanged(source.uriOrUrl, redirectedRepo)
+        val detail = if (ownerChanged) {
+            "Owner changed: ${source.uriOrUrl} -> $redirectedRepo"
+        } else {
+            "Repository renamed: ${source.uriOrUrl} -> $redirectedRepo"
+        }
+        val updated = source.copy(
+            upstreamStatus = UpstreamSyncStatus.REPO_TRANSFERRED.name,
+            upstreamStatusDetail = detail,
+            redirectedRepo = redirectedRepo,
+            latestAvailableTag = null,
+            latestAvailableFileName = null,
+            latestAvailableDownloadUrl = null,
+            latestAvailableSizeBytes = -1L,
+            latestAvailableSha256Hex = null,
+            latestAvailableUpdatedAt = null,
+            lastCheckedAtMs = checkedAt
+        )
+        persistSource(updated)
+        return UpdateCheckOutcome.RepoTransferred(
+            updatedEntity = updated,
+            configuredRepo = source.uriOrUrl,
+            redirectedRepo = redirectedRepo,
+            ownerChanged = ownerChanged,
+            hasLocalCopy = hasLocalCopy
         )
     }
 
     /**
      * Ensures a ready-to-stream local blob exists on disk, strictly honoring the user's pinned version.
-     * - If local file exists -> ALWAYS returns it offline (even if upstream was deleted or changed!).
-     * - If local file is missing AND a previous trusted `sha256Hex` existed for a pinned tag -> enforces
-     *   TOFU integrity check on re-download, throwing [PinnedHashMismatchException] if the binary mutated!
+     * - If local file exists -> ALWAYS returns it offline (even if upstream was deleted, DMCA-blocked,
+     *   mutated, or transferred to another owner!).
+     * - If local file is missing -> guards against HTTP 404/451 (persisting status), guards against
+     *   unapproved repository ownership transfers BEFORE downloading any bytes, and enforces TOFU
+     *   SHA-256 verification when a prior trusted hash exists.
      */
     suspend fun ensurePinnedBlobReady(
         source: BinarySourceEntity,
@@ -274,8 +394,20 @@ class RemoteSourceVersionManager(
             return source to existingFile
         }
 
+        // If previously flagged as transferred and uncached, block download until user explicitly trusts or repoints
+        if (source.isRepoTransferred && !source.redirectedRepo.isNullOrBlank()) {
+            val target = source.redirectedRepo
+            val ownerChanged = DefaultRemoteSourceFetcher.isOwnerChanged(source.uriOrUrl, target)
+            throw RepoOwnershipTransferredException(
+                configuredRepo = source.uriOrUrl,
+                redirectedRepo = target,
+                ownerChanged = ownerChanged,
+                hasLocalCopy = false
+            )
+        }
+
         return when (source.kindEnum()) {
-            BinarySourceKind.HTTPS_URL -> {
+            BinarySourceKind.HTTPS_URL -> runGuardingUpstreamHttp(source) {
                 val dest = downloadIntoHashKeyedPath(
                     sourceId = source.id,
                     tagName = "direct",
@@ -291,12 +423,14 @@ class RemoteSourceVersionManager(
                     sizeBytes = dest.bytesDownloaded,
                     sha256Hex = dest.sha256Hex,
                     upstreamStatus = UpstreamSyncStatus.NORMAL.name,
+                    upstreamStatusDetail = null,
+                    redirectedRepo = null,
                     updatedAtMs = nowMs()
                 )
                 persistSource(updated)
                 updated to dest.file
             }
-            BinarySourceKind.GITHUB_RELEASE -> {
+            BinarySourceKind.GITHUB_RELEASE -> runGuardingUpstreamHttp(source) {
                 val pinned = source.activeVersionTag
                 val expectedSha = source.sha256Hex?.takeIf { it.isNotBlank() }
 
@@ -313,6 +447,8 @@ class RemoteSourceVersionManager(
                             persistSource(
                                 source.copy(
                                     upstreamStatus = UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED.name,
+                                    upstreamStatusDetail = null,
+                                    redirectedRepo = null,
                                     latestAvailableTag = pinned,
                                     latestAvailableFileName = fileName,
                                     latestAvailableDownloadUrl = source.resolvedDownloadUrl,
@@ -331,23 +467,58 @@ class RemoteSourceVersionManager(
                         sizeBytes = dest.bytesDownloaded,
                         sha256Hex = dest.sha256Hex,
                         upstreamStatus = UpstreamSyncStatus.NORMAL.name,
+                        upstreamStatusDetail = null,
+                        redirectedRepo = null,
                         updatedAtMs = nowMs()
                     )
                     persistSource(updated)
-                    return updated to dest.file
+                    return@runGuardingUpstreamHttp updated to dest.file
                 }
 
-                // 2) Pinned tag without URL -> locate exact tag in release list
+                // 2) Pinned tag without URL -> locate exact tag in release list (with transfer guard!)
                 if (!pinned.isNullOrBlank()) {
                     val releases = fetcher.listGithubReleases(source.uriOrUrl, source.assetPattern, perPage = 25)
+                    detectTransferredRepo(source.uriOrUrl, releases)?.let { transferredTo ->
+                        val outcome = markRepoTransferred(source, transferredTo, nowMs(), hasLocalCopy = false)
+                        throw RepoOwnershipTransferredException(
+                            configuredRepo = outcome.configuredRepo,
+                            redirectedRepo = outcome.redirectedRepo,
+                            ownerChanged = outcome.ownerChanged,
+                            hasLocalCopy = false
+                        )
+                    }
                     val targetRel = releases.firstOrNull { it.tagName == pinned }
-                        ?: throw IOException("Pinned release '$pinned' was not found in ${source.uriOrUrl}")
+                    if (targetRel == null) {
+                        val reason = "Pinned release '$pinned' was not found in ${source.uriOrUrl}"
+                        markUpstreamUnavailable(
+                            source = source,
+                            pinnedTag = pinned,
+                            altLatest = pickNewestUsableRelease(releases, source.assetPattern),
+                            altAsset = pickNewestUsableRelease(releases, source.assetPattern)?.let {
+                                selectPreferredAsset(it.matchingAssets, it.allAssets, source.assetPattern)
+                            },
+                            checkedAt = nowMs(),
+                            reason = reason,
+                            hasLocalCopy = false,
+                            isDmcaBlocked = false,
+                            httpCode = 404
+                        )
+                        throw UpstreamUnavailableException(
+                            repo = source.uriOrUrl,
+                            isDmcaBlocked = false,
+                            httpCode = 404,
+                            hasLocalCopy = false,
+                            message = reason
+                        )
+                    }
                     val asset = selectPreferredAsset(targetRel.matchingAssets, targetRel.allAssets, source.assetPattern)
                         ?: throw IOException("No asset matching '${source.assetPattern}' in release $pinned")
                     if (expectedSha != null && asset.sha256Hex != null && !asset.sha256Hex.equals(expectedSha, true)) {
                         persistSource(
                             source.copy(
                                 upstreamStatus = UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED.name,
+                                upstreamStatusDetail = null,
+                                redirectedRepo = null,
                                 latestAvailableTag = pinned,
                                 latestAvailableFileName = asset.name,
                                 latestAvailableDownloadUrl = asset.downloadUrl,
@@ -360,13 +531,27 @@ class RemoteSourceVersionManager(
                         throw PinnedHashMismatchException(pinned, expectedSha, asset.sha256Hex!!)
                     }
                     val installed = installSpecificRelease(source, targetRel.tagName, asset, onProgress = onProgress)
-                    return installed to File(installed.cachedBlobPath!!)
+                    return@runGuardingUpstreamHttp installed to File(installed.cachedBlobPath!!)
                 }
 
-                // 3) First-time download (unpinned preset): fetch latest ONCE and pin that version!
+                // 3) First-time download (unpinned preset): fetch latest ONCE, guard ownership transfer, then pin!
                 val relResult = fetcher.fetchLatestGithubRelease(source.uriOrUrl, source.assetPattern, etag = null)
                 val rel = relResult as? GithubReleaseResult.Release
                     ?: throw IOException("Unable to resolve initial release for ${source.uriOrUrl}")
+                val canonical = rel.canonicalRepo.takeIf { it.isNotBlank() }
+                    ?: DefaultRemoteSourceFetcher.extractCanonicalRepo(
+                        htmlUrl = rel.htmlUrl,
+                        assetUrl = rel.allAssets.firstOrNull()?.downloadUrl
+                    )
+                if (canonical != null && !DefaultRemoteSourceFetcher.isSameRepo(source.uriOrUrl, canonical)) {
+                    val outcome = markRepoTransferred(source, canonical, nowMs(), hasLocalCopy = false)
+                    throw RepoOwnershipTransferredException(
+                        configuredRepo = outcome.configuredRepo,
+                        redirectedRepo = outcome.redirectedRepo,
+                        ownerChanged = outcome.ownerChanged,
+                        hasLocalCopy = false
+                    )
+                }
                 val asset = selectPreferredAsset(rel.matchingAssets, rel.allAssets, source.assetPattern)
                     ?: throw IOException(
                         "No release asset matched '${source.assetPattern}' in ${rel.repo} (${rel.tagName})"
@@ -382,6 +567,94 @@ class RemoteSourceVersionManager(
             }
             BinarySourceKind.LOCAL_SAF -> throw IllegalArgumentException("LOCAL_SAF sources are read directly via ContentResolver")
         }
+    }
+
+    private suspend inline fun <T> runGuardingUpstreamHttp(
+        source: BinarySourceEntity,
+        block: () -> T
+    ): T {
+        return try {
+            block()
+        } catch (httpErr: RemoteSourceHttpException) {
+            if (httpErr.isNotFound || httpErr.isDmcaOrLegalBlock) {
+                val reason = httpErr.message ?: "Repository unavailable (HTTP ${httpErr.httpCode})"
+                markUpstreamUnavailable(
+                    source = source,
+                    pinnedTag = source.activeVersionTag,
+                    altLatest = null,
+                    altAsset = null,
+                    checkedAt = nowMs(),
+                    reason = reason,
+                    hasLocalCopy = hasUsableLocalCopy(source),
+                    isDmcaBlocked = httpErr.isDmcaOrLegalBlock,
+                    httpCode = httpErr.httpCode
+                )
+                throw UpstreamUnavailableException(
+                    repo = source.uriOrUrl,
+                    isDmcaBlocked = httpErr.isDmcaOrLegalBlock,
+                    httpCode = httpErr.httpCode,
+                    hasLocalCopy = hasUsableLocalCopy(source),
+                    message = reason
+                )
+            }
+            throw httpErr
+        }
+    }
+
+    /**
+     * Explicitly trusts a detected repository transfer/rename (`alice/app` -> `bob/app`), migrating
+     * `uriOrUrl` while preserving any existing local pinned binary untouched.
+     */
+    suspend fun trustTransferredRepo(source: BinarySourceEntity): BinarySourceEntity {
+        val targetRepo = source.redirectedRepo?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("No transferred repository recorded for ${source.name}")
+        val normalized = DefaultRemoteSourceFetcher.normalizeOwnerRepo(targetRepo)
+        val hasLocal = hasUsableLocalCopy(source)
+        val updated = source.copy(
+            uriOrUrl = normalized,
+            upstreamStatus = UpstreamSyncStatus.NORMAL.name,
+            upstreamStatusDetail = null,
+            redirectedRepo = null,
+            cachedEtag = null,
+            resolvedDownloadUrl = if (hasLocal) source.resolvedDownloadUrl else "",
+            updatedAtMs = nowMs()
+        )
+        persistSource(updated)
+        return updated
+    }
+
+    /**
+     * Manually repoints a GitHub/Forgejo source to a new repository (e.g. a trusted fork or mirror
+     * after 404/DMCA takedown). Preserves any local pinned copy intact until user chooses a new release.
+     */
+    suspend fun repointRepository(source: BinarySourceEntity, newRepoInput: String): BinarySourceEntity {
+        require(source.kindEnum() == BinarySourceKind.GITHUB_RELEASE) {
+            "Repository repointing only applies to GitHub / Forgejo sources"
+        }
+        val normalized = DefaultRemoteSourceFetcher.normalizeOwnerRepo(newRepoInput)
+        val hasLocal = hasUsableLocalCopy(source)
+        val updated = source.copy(
+            uriOrUrl = normalized,
+            upstreamStatus = UpstreamSyncStatus.NORMAL.name,
+            upstreamStatusDetail = null,
+            redirectedRepo = null,
+            cachedEtag = null,
+            latestAvailableTag = null,
+            latestAvailableFileName = null,
+            latestAvailableDownloadUrl = null,
+            latestAvailableSizeBytes = -1L,
+            latestAvailableSha256Hex = null,
+            latestAvailableUpdatedAt = null,
+            resolvedDownloadUrl = if (hasLocal) source.resolvedDownloadUrl else "",
+            resolvedFileName = if (hasLocal) source.resolvedFileName else "",
+            pinnedTag = if (hasLocal) source.pinnedTag else null,
+            cachedTag = if (hasLocal) source.cachedTag else null,
+            sha256Hex = if (hasLocal) source.sha256Hex else null,
+            sizeBytes = if (hasLocal) source.sizeBytes else -1L,
+            updatedAtMs = nowMs()
+        )
+        persistSource(updated)
+        return updated
     }
 
     /**
@@ -442,7 +715,9 @@ class RemoteSourceVersionManager(
             source.assetPattern
         }
 
-        val clearsPending = source.latestAvailableTag == tagName || source.isSameTagBinaryChanged
+        val clearsPending = source.latestAvailableTag == tagName ||
+            source.isSameTagBinaryChanged ||
+            source.isUpstreamUnavailable
         val updated = source.copy(
             assetPattern = nextPattern,
             pinnedTag = tagName,
@@ -455,6 +730,8 @@ class RemoteSourceVersionManager(
             sizeBytes = placed.bytesDownloaded,
             sha256Hex = placed.sha256Hex,
             upstreamStatus = if (clearsPending) UpstreamSyncStatus.NORMAL.name else source.upstreamStatus,
+            upstreamStatusDetail = if (clearsPending) null else source.upstreamStatusDetail,
+            redirectedRepo = if (clearsPending) null else source.redirectedRepo,
             latestAvailableTag = if (clearsPending) null else source.latestAvailableTag,
             latestAvailableFileName = if (clearsPending) null else source.latestAvailableFileName,
             latestAvailableDownloadUrl = if (clearsPending) null else source.latestAvailableDownloadUrl,
@@ -521,7 +798,7 @@ class RemoteSourceVersionManager(
 
     /**
      * Exports the local pinned copy to an external [OutputStream] (e.g. Android SAF `CreateDocument`)
-     * so users can back up a rare or yanked ELF binary safely.
+     * so users can back up a rare, deleted, or DMCA-blocked ELF binary safely.
      */
     fun exportLocalCopyTo(source: BinarySourceEntity, output: OutputStream): Long {
         val localFile = source.cachedBlobPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
@@ -589,6 +866,25 @@ class RemoteSourceVersionManager(
             val path = source.cachedBlobPath ?: return false
             val f = File(path)
             return f.isFile && f.length() > 0L
+        }
+
+        /**
+         * Returns the canonical redirected repo string if any fetched release points to a different
+         * owner or renamed repository than [configuredRepo]; otherwise returns null.
+         */
+        fun detectTransferredRepo(configuredRepo: String, releases: List<GithubReleaseSummary>): String? {
+            for (rel in releases) {
+                val canonical = rel.canonicalRepo.takeIf { it.isNotBlank() }
+                    ?: DefaultRemoteSourceFetcher.extractCanonicalRepo(
+                        htmlUrl = rel.htmlUrl,
+                        assetUrl = rel.allAssets.firstOrNull()?.downloadUrl
+                    )
+                    ?: continue
+                if (!DefaultRemoteSourceFetcher.isSameRepo(configuredRepo, canonical)) {
+                    return canonical
+                }
+            }
+            return null
         }
 
         fun isSameTagAssetMutated(source: BinarySourceEntity, remoteAsset: GithubAssetInfo): Boolean {

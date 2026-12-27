@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
+import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
 import org.mewx.nc.data.db.TerminalMacroEntity
 import org.mewx.nc.data.prefs.AppSettingsState
@@ -100,7 +101,7 @@ fun TerminalScreen(
     var sendAsHex by remember { mutableStateOf(false) }
     var lineEnding by remember { mutableStateOf(LineEnding.CRLF) }
     var hostText by remember(endpoints) { mutableStateOf(endpoints.firstOrNull()?.host ?: "192.168.1.50") }
-    var portText by remember(endpoints) { mutableStateOf((endpoints.firstOrNull()?.port ?: 8080).toString()) }
+    var portText by remember(endpoints) { mutableStateOf((endpoints.firstOrNull()?.port ?: DEFAULT_TCP_PORT).toString()) }
     var inputText by remember { mutableStateOf("") }
     var showAddMacroDialog by remember { mutableStateOf(false) }
 

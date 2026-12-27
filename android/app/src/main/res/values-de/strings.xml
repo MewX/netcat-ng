@@ -282,4 +282,21 @@
     <string name="preset_help_open_docs">Dokumentation öffnen (nc.mewx.org)</string>
     <string name="preset_help_open_example">Beispiel-Paket ansehen</string>
     <string name="preset_help_open_failed">Link konnte nicht geöffnet werden: %1$s</string>
+    <string name="version_badge_transferred">Repo verschoben → %1$s</string>
+    <string name="version_badge_dmca_local">Nur lokal (gesperrt / 451)</string>
+    <string name="version_badge_dmca_nocache">Extern gesperrt (451 — keine lokale Kopie)</string>
+    <string name="version_badge_removed_nocache">Extern nicht verfügbar (keine lokale Kopie)</string>
+    <string name="version_transferred_notice_cached">Das Repository %1$s leitet jetzt auf %2$s weiter. Ein neuer Besitzer könnte künftige Releases steuern. Deine vertrauenswürdige lokale Kopie bleibt aktiv, bis du zustimmst.</string>
+    <string name="version_transferred_notice_nocache">Das Repository %1$s leitet jetzt auf %2$s weiter. Der Download wurde pausiert, damit keine Dateien ungeprüft von einem neuen Besitzer geladen werden.</string>
+    <string name="version_trust_migrate">Vertrauen &amp; wechseln zu %1$s</string>
+    <string name="version_dmca_notice_cached">Der Zugriff auf %1$s ist extern gesperrt (HTTP 451 / DMCA). Deine lokale Kopie ist intakt, offline sendebereit und kann als Backup exportiert werden.</string>
+    <string name="version_dmca_notice_nocache">Repository %1$s ist extern gesperrt (HTTP 451 / DMCA) und es existiert keine lokale Kopie. Ändere die Repository-URL auf einen vertrauenswürdigen Mirror oder lösche den Eintrag.</string>
+    <string name="version_removed_notice_nocache">Repository %1$s ist nicht verfügbar (HTTP 404) und es existiert keine lokale Kopie. Ändere die Repository-URL oder lösche den Eintrag.</string>
+    <string name="version_change_repo">Repository-URL ändern</string>
+    <string name="version_change_repo_hint">owner/repo oder Git-URL</string>
+    <string name="toast_repo_transferred">Warnung: %1$s wurde zu %2$s verschoben — bitte vor Download prüfen</string>
+    <string name="toast_dmca_cached">%1$s extern gesperrt (451) — lokale Kopie ist intakt</string>
+    <string name="toast_dmca_nocache">%1$s extern gesperrt (451) und keine lokale Kopie vorhanden</string>
+    <string name="toast_upstream_removed_nocache">%1$s nicht gefunden (404) und keine lokale Kopie vorhanden</string>
+    <string name="toast_repo_migrated">Repository aktualisiert auf %1$s</string>
 </resources>

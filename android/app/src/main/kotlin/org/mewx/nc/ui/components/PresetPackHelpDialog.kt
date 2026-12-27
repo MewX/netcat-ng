@@ -49,7 +49,7 @@ private val PRESET_SNIPPET_PREVIEW = """
   "schemaVersion": 1,
   "packName": "My Lab Setup",
   "endpoints": [
-    { "name": "Receiver", "host": "192.168.1.50", "port": 9000 }
+    { "name": "Receiver", "host": "192.168.1.50", "port": 9021 }
   ],
   "remoteSources": [
     {
