@@ -16,6 +16,7 @@ import org.mewx.nc.data.NetcatRepository
 import org.mewx.nc.data.db.BinarySourceEntity
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.db.FlowWithSteps
+import org.mewx.nc.data.db.SavedPresetPackEntity
 import org.mewx.nc.data.db.TerminalMacroEntity
 import org.mewx.nc.data.db.TransferDirection
 import org.mewx.nc.data.db.TransferHistoryEntity
@@ -58,6 +59,8 @@ class AppContainer(application: Application) {
     val macrosState: StateFlow<List<TerminalMacroEntity>> = repository.macros
         .stateIn(appScope, SharingStarted.Eagerly, emptyList())
     val historyState: StateFlow<List<TransferHistoryEntity>> = repository.history
+        .stateIn(appScope, SharingStarted.Eagerly, emptyList())
+    val savedPresetPacksState: StateFlow<List<SavedPresetPackEntity>> = repository.savedPresetPacks
         .stateIn(appScope, SharingStarted.Eagerly, emptyList())
 
     // Cached reachability per endpoint key so switching back to Stream displays the last known

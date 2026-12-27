@@ -211,3 +211,40 @@ data class TransferHistoryEntity(
     val timestampMs: Long = System.currentTimeMillis(),
     val versionTag: String? = null
 )
+
+/**
+ * Stored `.ncng.json` Preset Pack (imported from file / paste / HTTPS URL or saved from current setup).
+ * Tracks the full JSON blueprint alongside the exact entity IDs imported from this pack so users can
+ * re-open the cherry-picker anytime, refresh URL-subscribed packs, export/copy JSON, or cleanly remove
+ * either the preset record alone or its imported library items.
+ */
+@Entity(tableName = "preset_packs")
+data class SavedPresetPackEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String = "",
+    val sourceUrl: String? = null,
+    val rawJson: String,
+    val endpointIdsCsv: String = "",
+    val sourceIdsCsv: String = "",
+    val flowIdsCsv: String = "",
+    val macroIdsCsv: String = "",
+    val importedAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis()
+) {
+    val hasSourceUrl: Boolean
+        get() = !sourceUrl.isNullOrBlank()
+
+    fun endpointIdList(): List<String> = splitIds(endpointIdsCsv)
+    fun sourceIdList(): List<String> = splitIds(sourceIdsCsv)
+    fun flowIdList(): List<String> = splitIds(flowIdsCsv)
+    fun macroIdList(): List<String> = splitIds(macroIdsCsv)
+
+    companion object {
+        fun joinIds(ids: Collection<String>): String =
+            ids.map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(",")
+
+        fun splitIds(csv: String): List<String> =
+            csv.split(',').map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    }
+}

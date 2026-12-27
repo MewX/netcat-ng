@@ -9,6 +9,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
@@ -172,6 +173,13 @@ interface RemoteSourceFetcher {
     ): DownloadedBlob
 
     suspend fun openRemoteStream(url: String): RemoteStreamHandle
+
+    /**
+     * Downloads a bounded UTF-8 text document (e.g. a `.ncng.json` Preset Pack) over HTTPS.
+     */
+    suspend fun fetchTextDocument(url: String, maxBytes: Long = 2L * 1024L * 1024L): String {
+        throw UnsupportedOperationException("fetchTextDocument not implemented")
+    }
 }
 
 open class DefaultRemoteSourceFetcher(
@@ -391,8 +399,55 @@ open class DefaultRemoteSourceFetcher(
         )
     }
 
+    override suspend fun fetchTextDocument(url: String, maxBytes: Long): String = withContext(Dispatchers.IO) {
+        validateHttpsOrLoopbackUrl(url)
+        require(maxBytes > 0L) { "maxBytes must be positive" }
+        val conn = openConnectionWithRedirects(url, requireHttps = true) { c ->
+            c.setRequestProperty("Accept", "application/json, text/plain, */*")
+            c.setRequestProperty("Accept-Encoding", "identity")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw buildHttpError(conn, code, url)
+            }
+            val expectedContentLength = conn.contentLengthLong
+            if (expectedContentLength > maxBytes) {
+                throw IOException("Document exceeds maximum allowed size ($expectedContentLength > $maxBytes bytes) from $url")
+            }
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var totalRead = 0L
+            conn.inputStream.use { input ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val n = input.read(buf)
+                    if (n == -1) break
+                    if (n == 0) continue
+                    totalRead += n
+                    if (totalRead > maxBytes) {
+                        throw IOException("Document exceeds maximum allowed size ($maxBytes bytes) from $url")
+                    }
+                    out.write(buf, 0, n)
+                }
+            }
+            if (totalRead <= 0L) {
+                throw IOException("Downloaded document is empty (0 bytes) from $url")
+            }
+            if (expectedContentLength > 0L && totalRead != expectedContentLength) {
+                throw IOException(
+                    "Incomplete document from $url: expected $expectedContentLength bytes (Content-Length) but received $totalRead bytes"
+                )
+            }
+            out.toByteArray().toString(Charsets.UTF_8)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun openConnectionWithRedirects(
         url: String,
+        requireHttps: Boolean = false,
         configure: (HttpURLConnection) -> Unit = {}
     ): HttpURLConnection {
         var currentUrl = url
@@ -406,7 +461,7 @@ open class DefaultRemoteSourceFetcher(
                 conn.disconnect()
                 if (loc.isNullOrBlank()) throw IOException("Redirect without Location header from $currentUrl")
                 currentUrl = URI(currentUrl).resolve(loc).toString()
-                validateDownloadUrl(currentUrl)
+                if (requireHttps) validateHttpsOrLoopbackUrl(currentUrl) else validateDownloadUrl(currentUrl)
                 redirects++
                 continue
             }
@@ -636,6 +691,17 @@ open class DefaultRemoteSourceFetcher(
                 "Unsupported URL scheme '$scheme': only https/http allowed"
             }
             require(!uri.host.isNullOrBlank()) { "URL host must not be blank" }
+        }
+
+        fun validateHttpsOrLoopbackUrl(url: String) {
+            val uri = URI(url.trim())
+            val scheme = uri.scheme?.lowercase()
+            val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("URL host must not be blank")
+            val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+            require(scheme == "https" || (scheme == "http" && isLoopback)) {
+                "Only https:// URLs are allowed for remote preset packs (got '$scheme://$host')"
+            }
         }
     }
 }

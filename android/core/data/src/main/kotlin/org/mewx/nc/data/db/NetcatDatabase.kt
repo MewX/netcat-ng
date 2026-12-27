@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FlowEntity::class,
         FlowStepEntity::class,
         TerminalMacroEntity::class,
-        TransferHistoryEntity::class
+        TransferHistoryEntity::class,
+        SavedPresetPackEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class NetcatDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class NetcatDatabase : RoomDatabase() {
     abstract fun flowDao(): FlowDao
     abstract fun terminalMacroDao(): TerminalMacroDao
     abstract fun transferHistoryDao(): TransferHistoryDao
+    abstract fun presetPackDao(): PresetPackDao
 
     companion object {
         @Volatile
@@ -64,6 +66,29 @@ abstract class NetcatDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `preset_packs` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `sourceUrl` TEXT,
+                        `rawJson` TEXT NOT NULL,
+                        `endpointIdsCsv` TEXT NOT NULL,
+                        `sourceIdsCsv` TEXT NOT NULL,
+                        `flowIdsCsv` TEXT NOT NULL,
+                        `macroIdsCsv` TEXT NOT NULL,
+                        `importedAtMs` INTEGER NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): NetcatDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -71,7 +96,7 @@ abstract class NetcatDatabase : RoomDatabase() {
                     NetcatDatabase::class.java,
                     "netcat_ng.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

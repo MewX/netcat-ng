@@ -387,4 +387,60 @@ class RemoteSourceFetcherTest {
             tmpDir2.deleteRecursively()
         }
     }
+
+    @Test
+    fun fetchTextDocumentReadsValidJsonAndRejectsOversizedOrHttpErrors() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val baseUrl = "http://127.0.0.1:${server.address.port}"
+        val sampleJson = """{"schemaVersion":1,"packName":"Demo"}"""
+        val sampleBytes = sampleJson.toByteArray(Charsets.UTF_8)
+        val hugeBytes = "x".repeat(256).toByteArray(Charsets.UTF_8)
+
+        server.createContext("/preset.ncng.json") { ex ->
+            ex.sendResponseHeaders(200, sampleBytes.size.toLong())
+            ex.responseBody.use { it.write(sampleBytes) }
+        }
+        server.createContext("/huge.json") { ex ->
+            ex.sendResponseHeaders(200, hugeBytes.size.toLong())
+            ex.responseBody.use { it.write(hugeBytes) }
+        }
+        server.createContext("/missing.json") { ex ->
+            val err = "Not Found".toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(404, err.size.toLong())
+            ex.responseBody.use { it.write(err) }
+        }
+
+        server.start()
+        try {
+            val fetcher = DefaultRemoteSourceFetcher()
+            assertEquals(sampleJson, fetcher.fetchTextDocument("$baseUrl/preset.ncng.json"))
+
+            var sizeErr: IOException? = null
+            try {
+                fetcher.fetchTextDocument("$baseUrl/huge.json", maxBytes = 64L)
+            } catch (e: IOException) {
+                sizeErr = e
+            }
+            assertTrue("Expected IOException for oversized document", sizeErr != null)
+
+            var httpErr: RemoteSourceHttpException? = null
+            try {
+                fetcher.fetchTextDocument("$baseUrl/missing.json")
+            } catch (e: RemoteSourceHttpException) {
+                httpErr = e
+            }
+            assertEquals(404, httpErr?.httpCode)
+            assertTrue(httpErr?.isNotFound == true)
+
+            var schemeErr: IllegalArgumentException? = null
+            try {
+                fetcher.fetchTextDocument("http://example.com/preset.ncng.json")
+            } catch (e: IllegalArgumentException) {
+                schemeErr = e
+            }
+            assertTrue("Plain http:// remote URL must be rejected", schemeErr != null)
+        } finally {
+            server.stop(0)
+        }
+    }
 }

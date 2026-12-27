@@ -21,12 +21,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.mewx.nc.data.prefs.AppSettingsState
+import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.NetcatAppShell
 import org.mewx.nc.ui.hosts.HostsScreen
+import org.mewx.nc.ui.hosts.ImportPresetDialog
+import org.mewx.nc.ui.hosts.PendingPresetImport
+import org.mewx.nc.ui.hosts.PresetPackCherryPickSheet
 import org.mewx.nc.ui.listen.ListenScreen
 import org.mewx.nc.ui.navigation.NetcatTab
 import org.mewx.nc.ui.onboarding.OnboardingScreen
@@ -84,14 +90,25 @@ private fun NetcatRootApp(
 ) {
     val settings by container.settingsState.collectAsState()
     val endpoints by container.endpointsState.collectAsState()
+    val sources by container.binarySourcesState.collectAsState()
+    val flows by container.flowsState.collectAsState()
+    val macros by container.macrosState.collectAsState()
     val sharedUri by incomingShareFlow.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    suspend fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
+        withContext(Dispatchers.Main.immediate) {
+            Toast.makeText(context, message, duration).show()
+        }
+    }
 
     var selectedTab by remember { mutableStateOf(NetcatTab.STREAM) }
     var showSettings by remember { mutableStateOf(false) }
     val streamListState = rememberLazyListState()
     var hostsSubTab by remember { mutableIntStateOf(0) }
+    var showGlobalImportDialog by remember { mutableStateOf(false) }
+    var pendingGlobalImport by remember { mutableStateOf<PendingPresetImport?>(null) }
 
     val visibleTabs = remember(settings.enabledModules) {
         NetcatTab.visibleTabs(settings.enabledModules)
@@ -116,19 +133,9 @@ private fun NetcatRootApp(
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
                 if (!raw.isNullOrBlank()) {
-                    container.repository.importPresetPackJson(raw, applyEnabledModules = true).fold(
-                        onSuccess = {
-                            Toast.makeText(
-                                context,
-                                context.getString(
-                                    R.string.toast_preset_imported,
-                                    it.packName,
-                                    it.endpointsCount,
-                                    it.sourcesCount,
-                                    it.flowsCount
-                                ),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                    PresetPackCodec.decode(raw).fold(
+                        onSuccess = { decoded ->
+                            pendingGlobalImport = PendingPresetImport(pack = decoded, rawJson = raw)
                         },
                         onFailure = {
                             Toast.makeText(
@@ -152,7 +159,7 @@ private fun NetcatRootApp(
                 OnboardingScreen(
                     initialWorkspaceMode = settings.workspaceMode,
                     onImportPresetJsonClick = {
-                        importPresetLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        showGlobalImportDialog = true
                     },
                     onLoadStarterCommunityPack = FlavorPresetCatalog.builtInPresetPackJsonList().firstOrNull()?.let { packJson ->
                         {
@@ -220,7 +227,7 @@ private fun NetcatRootApp(
                             listState = streamListState,
                             onOpenSettings = { showSettings = true },
                             onImportPresetPack = {
-                                importPresetLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                showGlobalImportDialog = true
                             }
                         )
                         NetcatTab.LISTEN -> ListenScreen(
@@ -242,6 +249,111 @@ private fun NetcatRootApp(
                     }
                 }
             }
+        }
+
+        if (showGlobalImportDialog) {
+            ImportPresetDialog(
+                fetcher = container.remoteSourceFetcher,
+                onPickFile = {
+                    importPresetLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                onPresetLoaded = { loaded ->
+                    showGlobalImportDialog = false
+                    pendingGlobalImport = loaded
+                },
+                onDismiss = { showGlobalImportDialog = false }
+            )
+        }
+
+        val activeGlobalImport = pendingGlobalImport
+        if (activeGlobalImport != null) {
+            PresetPackCherryPickSheet(
+                pending = activeGlobalImport,
+                existingEndpointIds = remember(endpoints) { endpoints.map { it.id }.toSet() },
+                existingSourceIds = remember(sources) { sources.map { it.id }.toSet() },
+                existingFlowIds = remember(flows) { flows.map { it.flow.id }.toSet() },
+                existingMacroIds = remember(macros) { macros.map { it.id }.toSet() },
+                hasAnyEndpoints = endpoints.isNotEmpty(),
+                onImportSelected = { epIdxs, srcIdxs, flowIdxs, macroIdxs ->
+                    pendingGlobalImport = null
+                    scope.launch {
+                        val hadNoEndpoints = endpoints.isEmpty()
+                        container.repository.importSelectedFromPresetPack(
+                            fullPack = activeGlobalImport.pack,
+                            fullRawJson = activeGlobalImport.rawJson,
+                            selectedEndpointIndices = epIdxs,
+                            selectedSourceIndices = srcIdxs,
+                            selectedFlowIndices = flowIdxs,
+                            selectedMacroIndices = macroIdxs,
+                            sourceUrl = activeGlobalImport.sourceUrl,
+                            applyEnabledModules = !settings.onboardingCompleted
+                        ).fold(
+                            onSuccess = { s ->
+                                if (hadNoEndpoints) {
+                                    epIdxs.minOrNull()?.let { firstIdx ->
+                                        activeGlobalImport.pack.endpoints.getOrNull(firstIdx)?.id
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let { container.repository.setSelectedEndpointId(it) }
+                                    }
+                                }
+                                showToast(
+                                    context.getString(
+                                        R.string.toast_preset_imported,
+                                        s.packName,
+                                        s.endpointsCount,
+                                        s.sourcesCount,
+                                        s.flowsCount
+                                    ),
+                                    Toast.LENGTH_LONG
+                                )
+                            },
+                            onFailure = { err ->
+                                showToast(
+                                    context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                    Toast.LENGTH_LONG
+                                )
+                            }
+                        )
+                    }
+                },
+                onImportAll = {
+                    pendingGlobalImport = null
+                    scope.launch {
+                        val hadNoEndpoints = endpoints.isEmpty()
+                        container.repository.importPresetPack(
+                            pack = activeGlobalImport.pack,
+                            rawJson = activeGlobalImport.rawJson,
+                            sourceUrl = activeGlobalImport.sourceUrl,
+                            applyEnabledModules = !settings.onboardingCompleted
+                        ).fold(
+                            onSuccess = { s ->
+                                if (hadNoEndpoints) {
+                                    activeGlobalImport.pack.endpoints.firstOrNull()?.id
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { container.repository.setSelectedEndpointId(it) }
+                                }
+                                showToast(
+                                    context.getString(
+                                        R.string.toast_preset_imported,
+                                        s.packName,
+                                        s.endpointsCount,
+                                        s.sourcesCount,
+                                        s.flowsCount
+                                    ),
+                                    Toast.LENGTH_LONG
+                                )
+                            },
+                            onFailure = { err ->
+                                showToast(
+                                    context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                    Toast.LENGTH_LONG
+                                )
+                            }
+                        )
+                    }
+                },
+                onDismiss = { pendingGlobalImport = null }
+            )
         }
 
         val activeShareUri = sharedUri

@@ -24,12 +24,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UploadFile
@@ -38,6 +40,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -46,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,11 +69,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.mewx.nc.AppContainer
 import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
+import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
+import org.mewx.nc.data.db.SavedPresetPackEntity
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.HexCodec
@@ -103,9 +111,18 @@ fun HostsScreen(
     val scope = rememberCoroutineScope()
     val extended = LocalNetcatExtendedColors.current
 
+    suspend fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
+        withContext(Dispatchers.Main.immediate) {
+            Toast.makeText(context, message, duration).show()
+        }
+    }
+
     val endpoints by container.endpointsState.collectAsState()
     val sources by container.binarySourcesState.collectAsState()
+    val flows by container.flowsState.collectAsState()
+    val macros by container.macrosState.collectAsState()
     val history by container.historyState.collectAsState()
+    val savedPresetPacks by container.savedPresetPacksState.collectAsState()
     val lanStatus by container.networkBinder.status.collectAsState()
 
     var localSubTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=Presets, 2=History
@@ -117,6 +134,18 @@ fun HostsScreen(
     var showHostEditorDialog by remember { mutableStateOf(false) }
     var editingEndpoint by remember { mutableStateOf<EndpointEntity?>(null) }
     var pickerPackIndex by remember { mutableStateOf<Int?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<PendingPresetImport?>(null) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var deletingPreset by remember { mutableStateOf<SavedPresetPackEntity?>(null) }
+    var refreshingPackId by remember { mutableStateOf<String?>(null) }
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+
+    val builtInPacks = remember {
+        FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
+            PresetPackCodec.decode(raw).getOrNull()?.let { raw to it }
+        }
+    }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -125,28 +154,17 @@ fun HostsScreen(
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
                 if (raw.isNullOrBlank()) {
-                    Toast.makeText(context, context.getString(R.string.toast_preset_empty), Toast.LENGTH_SHORT).show()
+                    showToast(context.getString(R.string.toast_preset_empty))
                 } else {
-                    container.repository.importPresetPackJson(raw).fold(
-                        onSuccess = { s ->
-                            Toast.makeText(
-                                context,
-                                context.getString(
-                                    R.string.toast_preset_imported,
-                                    s.packName,
-                                    s.endpointsCount,
-                                    s.sourcesCount,
-                                    s.flowsCount
-                                ),
-                                Toast.LENGTH_LONG
-                            ).show()
+                    PresetPackCodec.decode(raw).fold(
+                        onSuccess = { decoded ->
+                            pendingImport = PendingPresetImport(pack = decoded, rawJson = raw)
                         },
                         onFailure = {
-                            Toast.makeText(
-                                context,
+                            showToast(
                                 context.getString(R.string.toast_preset_invalid, it.message.orEmpty()),
                                 Toast.LENGTH_LONG
-                            ).show()
+                            )
                         }
                     )
                 }
@@ -155,9 +173,11 @@ fun HostsScreen(
     }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val customJson = pendingExportJson
+        pendingExportJson = null
         if (uri != null) {
             scope.launch {
-                val payload = container.repository.exportPresetPackJson("My Netcat NG Pack")
+                val payload = customJson ?: container.repository.exportPresetPackJson("My Netcat NG Pack")
                 runCatching {
                     context.contentResolver.openOutputStream(uri, "w")?.use { it.write(payload.toByteArray()) }
                 }.onSuccess {
@@ -351,7 +371,7 @@ fun HostsScreen(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
-                                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                        onClick = { showImportDialog = true },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -360,26 +380,273 @@ fun HostsScreen(
                                     ) {
                                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.action_import))
+                                        Text(
+                                            text = stringResource(R.string.action_import),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                    OutlinedButton(
-                                        onClick = { exportLauncher.launch("netcat-ng-pack.ncng.json") },
-                                        modifier = Modifier.weight(1f)
+                                    FilledTonalButton(
+                                        onClick = { showSavePresetDialog = true },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
                                     ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(R.string.action_export))
+                                        Text(
+                                            text = stringResource(R.string.preset_save_current),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingExportJson = null
+                                        exportLauncher.launch("netcat-ng-pack.ncng.json")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.action_export))
+                                }
+                            }
+                        }
+
+                        // Saved & Imported Presets manager (available in BOTH Play and FOSS flavors)
+                        Text(
+                            text = stringResource(R.string.preset_saved_section),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (savedPresetPacks.isEmpty()) {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.preset_saved_empty),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
+                        } else {
+                            val epIdSet = remember(endpoints) { endpoints.map { it.id }.toSet() }
+                            val srcIdSet = remember(sources) { sources.map { it.id }.toSet() }
+                            val flowIdSet = remember(flows) { flows.map { it.flow.id }.toSet() }
+                            val macroIdSet = remember(macros) { macros.map { it.id }.toSet() }
+                            savedPresetPacks.forEach { savedPack ->
+                                val decodedPack = remember(savedPack.rawJson) {
+                                    PresetPackCodec.decode(savedPack.rawJson).getOrNull()
+                                }
+                                val linkedInLibrary = remember(savedPack, epIdSet, srcIdSet, flowIdSet, macroIdSet) {
+                                    savedPack.endpointIdList().count { it in epIdSet } +
+                                        savedPack.sourceIdList().count { it in srcIdSet } +
+                                        savedPack.flowIdList().count { it in flowIdSet } +
+                                        savedPack.macroIdList().count { it in macroIdSet }
+                                }
+                                val isRefreshing = refreshingPackId == savedPack.id
+                                Card(
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = savedPack.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (savedPack.hasSourceUrl) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.preset_card_url_badge),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (linkedInLibrary > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = extended.online.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.preset_card_in_library, linkedInLibrary),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = extended.online,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        savedPack.sourceUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                            Text(
+                                                text = url,
+                                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (savedPack.description.isNotBlank()) {
+                                            Text(
+                                                text = savedPack.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        decodedPack?.let { dp ->
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.preset_picker_summary,
+                                                    dp.endpoints.size,
+                                                    dp.remoteSources.size,
+                                                    dp.flows.size,
+                                                    dp.macros.size
+                                                ),
+                                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    if (decodedPack != null) {
+                                                        pendingImport = PendingPresetImport(
+                                                            pack = decodedPack,
+                                                            rawJson = savedPack.rawJson,
+                                                            sourceUrl = savedPack.sourceUrl,
+                                                            existingPackId = savedPack.id
+                                                        )
+                                                    }
+                                                },
+                                                enabled = decodedPack != null && !isRefreshing,
+                                                modifier = Modifier.weight(1f),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                    contentColor = MaterialTheme.colorScheme.primary
+                                                )
+                                            ) {
+                                                Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = stringResource(R.string.preset_card_pick_apply),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (savedPack.hasSourceUrl) {
+                                                if (isRefreshing) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier
+                                                            .padding(horizontal = 10.dp)
+                                                            .size(18.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    TooltipIconButton(
+                                                        tooltip = stringResource(R.string.preset_card_refresh_tooltip),
+                                                        icon = Icons.Rounded.Refresh,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        onClick = {
+                                                            val url = savedPack.sourceUrl ?: return@TooltipIconButton
+                                                            refreshingPackId = savedPack.id
+                                                            scope.launch {
+                                                                runCatching {
+                                                                    val freshJson = container.remoteSourceFetcher.fetchTextDocument(url)
+                                                                    container.repository.updateSavedPresetPackFromRemote(savedPack.id, freshJson).getOrThrow()
+                                                                }.fold(
+                                                                    onSuccess = { (updatedEntity, freshPack) ->
+                                                                        refreshingPackId = null
+                                                                        showToast(
+                                                                            context.getString(
+                                                                                R.string.toast_preset_refreshed,
+                                                                                freshPack.packName,
+                                                                                freshPack.remoteSources.size
+                                                                            )
+                                                                        )
+                                                                        pendingImport = PendingPresetImport(
+                                                                            pack = freshPack,
+                                                                            rawJson = updatedEntity.rawJson,
+                                                                            sourceUrl = updatedEntity.sourceUrl,
+                                                                            existingPackId = updatedEntity.id
+                                                                        )
+                                                                    },
+                                                                    onFailure = { err ->
+                                                                        refreshingPackId = null
+                                                                        showToast(
+                                                                            context.getString(
+                                                                                R.string.toast_preset_refresh_failed,
+                                                                                err.message ?: err.javaClass.simpleName
+                                                                            ),
+                                                                            Toast.LENGTH_LONG
+                                                                        )
+                                                                    }
+                                                                )
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            TooltipIconButton(
+                                                tooltip = stringResource(R.string.preset_card_copy_json_tooltip),
+                                                icon = Icons.Rounded.ContentCopy,
+                                                onClick = {
+                                                    val cm = context.getSystemService(ClipboardManager::class.java)
+                                                    cm.setPrimaryClip(ClipData.newPlainText(savedPack.name, savedPack.rawJson))
+                                                    Toast.makeText(context, context.getString(R.string.toast_preset_json_copied), Toast.LENGTH_SHORT).show()
+                                                }
+                                            )
+                                            TooltipIconButton(
+                                                tooltip = stringResource(R.string.preset_card_export_tooltip),
+                                                icon = Icons.Rounded.Download,
+                                                onClick = {
+                                                    val safeSlug = savedPack.name.lowercase()
+                                                        .replace(Regex("[^a-z0-9]+"), "-")
+                                                        .trim('-')
+                                                        .ifBlank { "preset" }
+                                                    pendingExportJson = savedPack.rawJson
+                                                    exportLauncher.launch("$safeSlug.ncng.json")
+                                                }
+                                            )
+                                            TooltipIconButton(
+                                                tooltip = stringResource(R.string.action_delete),
+                                                icon = Icons.Rounded.DeleteOutline,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                onClick = { deletingPreset = savedPack }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
                         // Built-in community preset packs (ONLY populated in `foss` flavor; empty in `play` flavor)
-                        val builtInPacks = remember {
-                            FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
-                                PresetPackCodec.decode(raw).getOrNull()?.let { raw to it }
-                            }
-                        }
                         if (builtInPacks.isNotEmpty()) {
                             Text(stringResource(R.string.hosts_builtin_packs), style = MaterialTheme.typography.titleMedium)
                             builtInPacks.forEachIndexed { idx, (raw, pack) ->
@@ -565,42 +832,208 @@ fun HostsScreen(
                 }
             },
             onAddSelectedSources = { pack, pickedSources ->
+                val rawPackJson = builtInPacks.getOrNull(activePickerIdx)?.first ?: PresetPackCodec.encode(pack)
                 pickerPackIndex = null
                 scope.launch {
+                    val pickedKeys = pickedSources.map { "${it.id}|${it.name}|${it.repo}|${it.url}" }.toSet()
+                    val selectedSrcIndices = pack.remoteSources.mapIndexedNotNull { idx, src ->
+                        if ("${src.id}|${src.name}|${src.repo}|${src.url}" in pickedKeys) idx else null
+                    }.toSet()
                     val combinedSourceIds = existingIds + pickedSources.mapNotNull { it.id.takeIf(String::isNotBlank) }
-                    val compatibleFlows = pack.flows.filter { fl ->
+                    val selectedFlowIndices = pack.flows.mapIndexedNotNull { idx, fl ->
                         val requiredIds = fl.steps
                             .filter { it.type.equals("SEND_SOURCE", ignoreCase = true) }
                             .mapNotNull { it.sourceId?.takeIf(String::isNotBlank) }
-                        requiredIds.isNotEmpty() && requiredIds.all { it in combinedSourceIds }
+                        if (requiredIds.isNotEmpty() && requiredIds.all { it in combinedSourceIds }) idx else null
+                    }.toSet()
+                    val selectedEpIndices = if (endpoints.isEmpty() && pack.endpoints.isNotEmpty()) setOf(0) else emptySet()
+                    container.repository.importSelectedFromPresetPack(
+                        fullPack = pack,
+                        fullRawJson = rawPackJson,
+                        selectedEndpointIndices = selectedEpIndices,
+                        selectedSourceIndices = selectedSrcIndices,
+                        selectedFlowIndices = selectedFlowIndices,
+                        selectedMacroIndices = emptySet()
+                    ).onSuccess { summary ->
+                        if (endpoints.isEmpty()) {
+                            pack.endpoints.firstOrNull()?.id?.takeIf { it.isNotBlank() }?.let {
+                                container.repository.setSelectedEndpointId(it)
+                            }
+                        }
+                        showToast(
+                            context.getString(R.string.toast_added_selected_repos, summary.sourcesCount, pack.packName)
+                        )
                     }
-                    val partialPack = PresetPackV1(
-                        schemaVersion = pack.schemaVersion,
-                        packName = pack.packName,
-                        description = pack.description,
-                        endpoints = if (endpoints.isEmpty()) pack.endpoints.take(1) else emptyList(),
-                        remoteSources = pickedSources,
-                        flows = compatibleFlows
-                    )
-                    val mapped = PresetPackCodec.toEntities(partialPack)
-                    mapped.endpoints.forEach { ep ->
-                        container.repository.saveEndpoint(ep)
-                        container.repository.setSelectedEndpointId(ep.id)
-                    }
-                    mapped.remoteSources.forEach { src ->
-                        container.repository.saveBinarySource(src)
-                    }
-                    mapped.flowsWithSteps.forEach { (fl, steps) ->
-                        container.repository.saveFlow(fl, steps)
-                    }
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.toast_added_selected_repos, mapped.remoteSources.size, pack.packName),
-                        Toast.LENGTH_SHORT
-                    ).show()
                 }
             },
             onDismiss = { pickerPackIndex = null }
+        )
+    }
+
+    if (showImportDialog) {
+        ImportPresetDialog(
+            fetcher = container.remoteSourceFetcher,
+            onPickFile = {
+                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            onPresetLoaded = { loaded ->
+                showImportDialog = false
+                pendingImport = loaded
+            },
+            onDismiss = { showImportDialog = false }
+        )
+    }
+
+    val activePending = pendingImport
+    if (activePending != null) {
+        PresetPackCherryPickSheet(
+            pending = activePending,
+            existingEndpointIds = remember(endpoints) { endpoints.map { it.id }.toSet() },
+            existingSourceIds = remember(sources) { sources.map { it.id }.toSet() },
+            existingFlowIds = remember(flows) { flows.map { it.flow.id }.toSet() },
+            existingMacroIds = remember(macros) { macros.map { it.id }.toSet() },
+            hasAnyEndpoints = endpoints.isNotEmpty(),
+            onImportSelected = { epIdxs, srcIdxs, flowIdxs, macroIdxs ->
+                pendingImport = null
+                scope.launch {
+                    val hadNoEndpoints = endpoints.isEmpty()
+                    container.repository.importSelectedFromPresetPack(
+                        fullPack = activePending.pack,
+                        fullRawJson = activePending.rawJson,
+                        selectedEndpointIndices = epIdxs,
+                        selectedSourceIndices = srcIdxs,
+                        selectedFlowIndices = flowIdxs,
+                        selectedMacroIndices = macroIdxs,
+                        sourceUrl = activePending.sourceUrl,
+                        existingPackId = activePending.existingPackId
+                    ).fold(
+                        onSuccess = { s ->
+                            if (hadNoEndpoints) {
+                                epIdxs.minOrNull()?.let { firstIdx ->
+                                    activePending.pack.endpoints.getOrNull(firstIdx)?.id
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { container.repository.setSelectedEndpointId(it) }
+                                }
+                            }
+                            showToast(
+                                context.getString(
+                                    R.string.toast_preset_imported,
+                                    s.packName,
+                                    s.endpointsCount,
+                                    s.sourcesCount,
+                                    s.flowsCount
+                                ),
+                                Toast.LENGTH_LONG
+                            )
+                        },
+                        onFailure = { err ->
+                            showToast(
+                                context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            )
+                        }
+                    )
+                }
+            },
+            onImportAll = {
+                pendingImport = null
+                scope.launch {
+                    val hadNoEndpoints = endpoints.isEmpty()
+                    container.repository.importPresetPack(
+                        pack = activePending.pack,
+                        rawJson = activePending.rawJson,
+                        sourceUrl = activePending.sourceUrl,
+                        existingPackId = activePending.existingPackId
+                    ).fold(
+                        onSuccess = { s ->
+                            if (hadNoEndpoints) {
+                                activePending.pack.endpoints.firstOrNull()?.id
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { container.repository.setSelectedEndpointId(it) }
+                            }
+                            showToast(
+                                context.getString(
+                                    R.string.toast_preset_imported,
+                                    s.packName,
+                                    s.endpointsCount,
+                                    s.sourcesCount,
+                                    s.flowsCount
+                                ),
+                                Toast.LENGTH_LONG
+                            )
+                        },
+                        onFailure = { err ->
+                            showToast(
+                                context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            )
+                        }
+                    )
+                }
+            },
+            onDismiss = { pendingImport = null }
+        )
+    }
+
+    if (showSavePresetDialog) {
+        val portableCount = remember(sources) {
+            sources.count { it.kindEnum() != BinarySourceKind.LOCAL_SAF }
+        }
+        SavePresetDialog(
+            endpointsCount = endpoints.size,
+            portableSourcesCount = portableCount,
+            flowsCount = flows.size,
+            macrosCount = macros.size,
+            onSave = { name, desc ->
+                showSavePresetDialog = false
+                scope.launch {
+                    container.repository.saveCurrentSetupAsPresetPack(name, desc).fold(
+                        onSuccess = { saved ->
+                            showToast(context.getString(R.string.toast_preset_saved, saved.name))
+                        },
+                        onFailure = { err ->
+                            showToast(
+                                context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            )
+                        }
+                    )
+                }
+            },
+            onDismiss = { showSavePresetDialog = false }
+        )
+    }
+
+    val activeDeleting = deletingPreset
+    if (activeDeleting != null) {
+        val linkedCount = remember(activeDeleting, endpoints, sources, flows, macros) {
+            val epIds = endpoints.map { it.id }.toSet()
+            val srcIds = sources.map { it.id }.toSet()
+            val flIds = flows.map { it.flow.id }.toSet()
+            val mcIds = macros.map { it.id }.toSet()
+            activeDeleting.endpointIdList().count { it in epIds } +
+                activeDeleting.sourceIdList().count { it in srcIds } +
+                activeDeleting.flowIdList().count { it in flIds } +
+                activeDeleting.macroIdList().count { it in mcIds }
+        }
+        DeletePresetDialog(
+            pack = activeDeleting,
+            linkedItemsInLibraryCount = linkedCount,
+            onDeleteEntryOnly = {
+                deletingPreset = null
+                scope.launch {
+                    container.repository.deleteSavedPresetPack(activeDeleting.id, alsoDeleteImportedItems = false)
+                    showToast(context.getString(R.string.toast_preset_deleted, activeDeleting.name))
+                }
+            },
+            onDeleteWithItems = {
+                deletingPreset = null
+                scope.launch {
+                    container.repository.deleteSavedPresetPack(activeDeleting.id, alsoDeleteImportedItems = true)
+                    showToast(context.getString(R.string.toast_preset_deleted, activeDeleting.name))
+                }
+            },
+            onDismiss = { deletingPreset = null }
         )
     }
 

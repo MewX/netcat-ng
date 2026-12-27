@@ -29,6 +29,7 @@ import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
+import org.mewx.nc.data.preset.PresetPackCodec
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
@@ -197,5 +198,108 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
         assertTrue(repo.macros.first().isEmpty())
         repo.deleteEndpoint("ep-1")
         assertTrue(repo.endpoints.first().isEmpty())
+    }
+
+    @Test
+    fun savedPresetPackLifecycleImportSelectedSaveRefreshAndCascadeDelete() = runBlocking {
+        val rawPackV1 = """
+            {
+              "schemaVersion": 1,
+              "packName": "Lab Bundle",
+              "description": "Two sources and one flow",
+              "endpoints": [
+                { "id": "ep-lab", "name": "Lab Target", "host": "192.168.1.50", "port": 9021 }
+              ],
+              "remoteSources": [
+                { "id": "src-one", "name": "Tool One", "kind": "GITHUB_RELEASE", "repo": "demo/one", "assetPattern": "*.elf" },
+                { "id": "src-two", "name": "Tool Two", "kind": "GITHUB_RELEASE", "repo": "demo/two", "assetPattern": "*.elf" }
+              ],
+              "flows": [
+                {
+                  "id": "fl-one",
+                  "name": "Connect -> One",
+                  "steps": [
+                    { "type": "WAIT_FOR_PORT", "timeoutSec": 15 },
+                    { "type": "SEND_SOURCE", "sourceId": "src-one" }
+                  ]
+                }
+              ],
+              "macros": [
+                { "id": "mc-ping", "label": "PING", "payload": "PING" }
+              ]
+            }
+        """.trimIndent()
+        val packV1 = PresetPackCodec.decode(rawPackV1).getOrThrow()
+        val packUrl = "https://nc.mewx.org/presets/lab-bundle.ncng.json"
+
+        // 1. Cherry-pick ONLY ep-lab + src-one + fl-one (skip src-two & mc-ping)
+        val firstSummary = repo.importSelectedFromPresetPack(
+            fullPack = packV1,
+            fullRawJson = rawPackV1,
+            selectedEndpointIndices = setOf(0),
+            selectedSourceIndices = setOf(0),
+            selectedFlowIndices = setOf(0),
+            selectedMacroIndices = emptySet(),
+            sourceUrl = packUrl
+        ).getOrThrow()
+        assertEquals(1, firstSummary.endpointsCount)
+        assertEquals(1, firstSummary.sourcesCount)
+        assertEquals(1, firstSummary.flowsCount)
+        assertEquals(0, firstSummary.macrosCount)
+        assertNotNull(firstSummary.savedPackId)
+        assertEquals(listOf("src-one"), repo.binarySources.first().map { it.id })
+
+        val savedPacks1 = repo.savedPresetPacks.first()
+        assertEquals(1, savedPacks1.size)
+        val packId = savedPacks1.first().id
+        assertEquals(packUrl, savedPacks1.first().sourceUrl)
+        assertEquals(rawPackV1, savedPacks1.first().rawJson) // Full blueprint preserved!
+        assertEquals(listOf("src-one"), savedPacks1.first().sourceIdList())
+
+        // 2. Re-open same saved preset and pick src-two + mc-ping -> IDs merge without duplicating pack row
+        repo.importSelectedFromPresetPack(
+            fullPack = packV1,
+            fullRawJson = rawPackV1,
+            selectedEndpointIndices = emptySet(),
+            selectedSourceIndices = setOf(1),
+            selectedFlowIndices = emptySet(),
+            selectedMacroIndices = setOf(0),
+            sourceUrl = packUrl,
+            existingPackId = packId
+        ).getOrThrow()
+        val mergedPack = repo.savedPresetPacks.first().single()
+        assertEquals(setOf("src-one", "src-two"), mergedPack.sourceIdList().toSet())
+        assertEquals(listOf("mc-ping"), mergedPack.macroIdList())
+
+        // 3. Refresh from remote URL updates name/description/rawJson while keeping tracked IDs
+        val rawPackV2 = rawPackV1.replace("Lab Bundle", "Lab Bundle v2")
+        val (refreshedEntity, refreshedDecoded) = repo.updateSavedPresetPackFromRemote(packId, rawPackV2).getOrThrow()
+        assertEquals("Lab Bundle v2", refreshedDecoded.packName)
+        assertEquals("Lab Bundle v2", refreshedEntity.name)
+        assertEquals(packUrl, refreshedEntity.sourceUrl)
+        assertEquals(setOf("src-one", "src-two"), refreshedEntity.sourceIdList().toSet())
+
+        // 4. Save current setup as a local preset snapshot
+        val localSnapshot = repo.saveCurrentSetupAsPresetPack("My Snapshot", "Custom backup").getOrThrow()
+        assertEquals("My Snapshot", localSnapshot.name)
+        assertNull(localSnapshot.sourceUrl)
+        assertEquals(2, repo.savedPresetPacks.first().size)
+
+        // 5. Delete local snapshot entry ONLY -> library items stay intact!
+        repo.deleteSavedPresetPack(localSnapshot.id, alsoDeleteImportedItems = false)
+        assertEquals(1, repo.savedPresetPacks.first().size)
+        assertEquals(2, repo.binarySources.first().size)
+        assertEquals(1, repo.endpoints.first().size)
+
+        // 6. Delete URL pack WITH imported items -> removes pack, sources (+ disk blobs), endpoints, flows, macros!
+        val blobDir = File(File(context.filesDir, "pinned_blobs"), "src-one").apply { mkdirs() }
+        val blobFile = File(blobDir, "one.elf").apply { writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46)) }
+        repo.deleteSavedPresetPack(packId, alsoDeleteImportedItems = true)
+        assertTrue(repo.savedPresetPacks.first().isEmpty())
+        assertTrue(repo.binarySources.first().isEmpty())
+        assertTrue(repo.endpoints.first().isEmpty())
+        assertTrue(repo.flows.first().isEmpty())
+        assertTrue(repo.macros.first().isEmpty())
+        assertFalse(blobFile.exists())
     }
 }

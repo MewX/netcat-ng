@@ -27,11 +27,17 @@ import org.mewx.nc.data.db.FlowEntity
 import org.mewx.nc.data.db.FlowStepEntity
 import org.mewx.nc.data.db.FlowStepType
 import org.mewx.nc.data.db.FlowWithSteps
+import org.mewx.nc.data.db.SavedPresetPackEntity
 import org.mewx.nc.data.db.UpstreamSyncStatus
 import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
+import org.mewx.nc.data.preset.PresetPackCodec
+import org.mewx.nc.engine.DownloadedBlob
 import org.mewx.nc.engine.GithubAssetInfo
+import org.mewx.nc.engine.GithubReleaseResult
 import org.mewx.nc.engine.GithubReleaseSummary
+import org.mewx.nc.engine.RemoteSourceFetcher
+import org.mewx.nc.engine.RemoteStreamHandle
 import org.mewx.nc.network.LanConnectionStatus
 import org.mewx.nc.network.LanDiscoveryEngine
 import org.mewx.nc.ui.components.EndpointEditorDialog
@@ -40,7 +46,12 @@ import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.components.PresetPackHelpDialog
 import org.mewx.nc.ui.components.QrCodeBitmap
 import org.mewx.nc.ui.components.TargetProbeStatus
+import org.mewx.nc.ui.hosts.DeletePresetDialog
+import org.mewx.nc.ui.hosts.ImportPresetDialog
 import org.mewx.nc.ui.hosts.LanDiscoveryBottomSheet
+import org.mewx.nc.ui.hosts.PendingPresetImport
+import org.mewx.nc.ui.hosts.PresetPackCherryPickSheet
+import org.mewx.nc.ui.hosts.SavePresetDialog
 import org.mewx.nc.ui.share.IncomingShareSheet
 import org.mewx.nc.ui.stream.CommunityPresetPickerSheet
 import org.mewx.nc.ui.stream.FlowEditorSheet
@@ -386,5 +397,167 @@ class SheetsAndDialogsComposeRobolectricTest {
         composeRule.onAllNodesWithText("Preset Packs (.ncng.json)").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("LAN Discovery").assertIsDisplayed()
         composeRule.onNodeWithText("mDNS Zero-Conf").performClick()
+    }
+
+    @Test
+    fun importPresetDialogFetchesUrlAndValidatesPastedJson() {
+        val sampleJson = """
+            {
+              "schemaVersion": 1,
+              "packName": "Remote Lab Pack",
+              "endpoints": [
+                { "id": "ep-1", "name": "Receiver", "host": "192.168.1.50", "port": 9021 }
+              ],
+              "remoteSources": [
+                { "id": "s-1", "name": "Debug Probe", "kind": "GITHUB_RELEASE", "repo": "raspberrypi/debugprobe", "assetPattern": "*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val fakeFetcher = object : RemoteSourceFetcher {
+            override suspend fun fetchLatestGithubRelease(ownerRepo: String, assetPattern: String, etag: String?) =
+                GithubReleaseResult.NotModified(null)
+            override suspend fun downloadNonExecutableBlob(url: String, destinationFile: java.io.File, onProgress: (Long, Long) -> Unit): DownloadedBlob =
+                throw UnsupportedOperationException()
+            override suspend fun openRemoteStream(url: String): RemoteStreamHandle =
+                throw UnsupportedOperationException()
+            override suspend fun fetchTextDocument(url: String, maxBytes: Long): String = sampleJson
+        }
+        var loaded: PendingPresetImport? = null
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                ImportPresetDialog(
+                    fetcher = fakeFetcher,
+                    onPickFile = {},
+                    onPresetLoaded = { loaded = it },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Import Preset Pack").assertIsDisplayed()
+        composeRule.onNodeWithText("Paste from Clipboard").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("https://nc.mewx.org/presets/embedded-elf-demo.ncng.json")
+        composeRule.onNodeWithText("Preview & Pick").performClick()
+        composeRule.waitUntil(3_000) { loaded != null }
+        assertEquals("Remote Lab Pack", loaded?.pack?.packName)
+        assertEquals("https://nc.mewx.org/presets/embedded-elf-demo.ncng.json", loaded?.sourceUrl)
+    }
+
+    @Test
+    fun presetPackCherryPickSheetSelectsSubsetAndAutoSelectsCompatibleFlow() {
+        val raw = """
+            {
+              "schemaVersion": 1,
+              "packName": "Multi-Repo Lab Pack",
+              "description": "Contains 5 tools and a flow",
+              "endpoints": [
+                { "id": "ep-lab", "name": "Lab Box", "host": "192.168.1.50", "port": 9021 }
+              ],
+              "remoteSources": [
+                { "id": "s-1", "name": "Alpha Tool", "kind": "GITHUB_RELEASE", "repo": "demo/alpha" },
+                { "id": "s-2", "name": "Beta Tool", "kind": "GITHUB_RELEASE", "repo": "demo/beta" },
+                { "id": "s-3", "name": "Gamma Tool", "kind": "GITHUB_RELEASE", "repo": "demo/gamma" },
+                { "id": "s-4", "name": "Delta Tool", "kind": "GITHUB_RELEASE", "repo": "demo/delta" },
+                { "id": "s-5", "name": "Epsilon Tool", "kind": "GITHUB_RELEASE", "repo": "demo/epsilon" }
+              ],
+              "flows": [
+                {
+                  "id": "fl-ab",
+                  "name": "Alpha -> Beta Flow",
+                  "steps": [
+                    { "type": "WAIT_FOR_PORT", "timeoutSec": 20 },
+                    { "type": "SEND_SOURCE", "sourceId": "s-1" },
+                    { "type": "SEND_SOURCE", "sourceId": "s-2" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val pending = PendingPresetImport(pack = PresetPackCodec.decode(raw).getOrThrow(), rawJson = raw)
+        var pickedEp: Set<Int> = emptySet()
+        var pickedSrc: Set<Int> = emptySet()
+        var pickedFlow: Set<Int> = emptySet()
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.DARK, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                PresetPackCherryPickSheet(
+                    pending = pending,
+                    existingEndpointIds = emptySet(),
+                    existingSourceIds = emptySet(),
+                    existingFlowIds = emptySet(),
+                    existingMacroIds = emptySet(),
+                    hasAnyEndpoints = false,
+                    onImportSelected = { ep, src, fl, _ ->
+                        pickedEp = ep
+                        pickedSrc = src
+                        pickedFlow = fl
+                    },
+                    onImportAll = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        // Large pack (>4 sources): endpoint auto-checked (1), sources unchecked initially; selecting Alpha & Beta auto-selects compatible flow!
+        composeRule.onNodeWithText("Multi-Repo Lab Pack").assertIsDisplayed()
+        composeRule.onNodeWithText("Alpha Tool").performClick()
+        composeRule.onNodeWithText("Beta Tool").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Import Selected (4)").assertIsEnabled().performClick()
+
+        assertEquals(setOf(0), pickedEp)
+        assertEquals(setOf(0, 1), pickedSrc)
+        assertEquals(setOf(0), pickedFlow)
+    }
+
+    @Test
+    fun deletePresetDialogInvokesEntryOnlyAndCascadeCallbacks() {
+        var deletedWithItems: Boolean? = null
+        val entity = SavedPresetPackEntity(
+            id = "p-1",
+            name = "My Saved Lab",
+            rawJson = "{}",
+            sourceIdsCsv = "s-1,s-2"
+        )
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                DeletePresetDialog(
+                    pack = entity,
+                    linkedItemsInLibraryCount = 2,
+                    onDeleteEntryOnly = { deletedWithItems = false },
+                    onDeleteWithItems = { deletedWithItems = true },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Delete Preset & Items (2)").performClick()
+        assertEquals(true, deletedWithItems)
+        composeRule.onNodeWithText("Remove Preset Only").performClick()
+        assertEquals(false, deletedWithItems)
+    }
+
+    @Test
+    fun savePresetDialogValidatesAndInvokesCallback() {
+        var savedName: String? = null
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                SavePresetDialog(
+                    endpointsCount = 1,
+                    portableSourcesCount = 2,
+                    flowsCount = 1,
+                    macrosCount = 0,
+                    onSave = { name, _ -> savedName = name },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Preset Name").performTextReplacement("Home Lab")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals("Home Lab", savedName)
     }
 }

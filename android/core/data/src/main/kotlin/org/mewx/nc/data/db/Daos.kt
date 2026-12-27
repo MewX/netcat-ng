@@ -119,3 +119,27 @@ interface TransferHistoryDao {
     @Query("DELETE FROM transfer_history WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface PresetPackDao {
+    @Query("SELECT * FROM preset_packs ORDER BY updatedAtMs DESC")
+    fun observeAll(): Flow<List<SavedPresetPackEntity>>
+
+    @Query("SELECT * FROM preset_packs ORDER BY updatedAtMs DESC")
+    suspend fun getAll(): List<SavedPresetPackEntity>
+
+    @Query("SELECT * FROM preset_packs WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): SavedPresetPackEntity?
+
+    @Query("SELECT * FROM preset_packs WHERE sourceUrl = :url LIMIT 1")
+    suspend fun findBySourceUrl(url: String): SavedPresetPackEntity?
+
+    @Query("SELECT * FROM preset_packs WHERE sourceUrl IS NULL AND name = :name LIMIT 1")
+    suspend fun findLocalByName(name: String): SavedPresetPackEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(pack: SavedPresetPackEntity)
+
+    @Query("DELETE FROM preset_packs WHERE id = :id")
+    suspend fun deleteById(id: String)
+}

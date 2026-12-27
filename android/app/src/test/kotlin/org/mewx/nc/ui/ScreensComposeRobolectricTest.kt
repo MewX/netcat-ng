@@ -172,6 +172,8 @@ class ScreensComposeRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Preset Packs (.ncng.json)").assertIsDisplayed()
         composeRule.onNodeWithText("Import").assertIsDisplayed()
+        composeRule.onNodeWithText("Save Current").assertIsDisplayed()
+        composeRule.onNodeWithText("Saved & Imported Presets").assertIsDisplayed()
         if (BuildConfig.IS_FOSS_FLAVOR) {
             composeRule.onAllNodesWithText("Pick Repos…").onFirst().performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForIdle()
