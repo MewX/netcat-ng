@@ -37,6 +37,7 @@ class SlideSpec:
     subtitle: str
     bg_css: str
     accent_hex: str
+    is_dark: bool = False
 
 
 SLIDES: list[SlideSpec] = [
@@ -48,11 +49,12 @@ SLIDES: list[SlideSpec] = [
         headline_line2="& GitHub ELFs",
         subtitle="One-tap Quick Flows, live RTT probe & version-pinned releases",
         bg_css=(
-            "radial-gradient(ellipse 85% 48% at 50% 6%, rgba(67, 120, 255, 0.62), transparent 68%),"
-            "radial-gradient(ellipse 75% 46% at 88% 82%, rgba(0, 232, 186, 0.22), transparent 64%),"
-            "linear-gradient(168deg, #001F5C 0%, #003791 34%, #0E34A6 66%, #050D21 100%)"
+            "radial-gradient(ellipse 88% 46% at 50% 0%, rgba(67, 120, 255, 0.18), transparent 68%),"
+            "radial-gradient(ellipse 74% 44% at 88% 86%, rgba(0, 232, 186, 0.20), transparent 64%),"
+            "linear-gradient(170deg, #F9FBFF 0%, #EFF4FF 44%, #E6EEFF 78%, #F5F9FF 100%)"
         ),
-        accent_hex="#00E8BA",
+        accent_hex="#00B894",
+        is_dark=False,
     ),
     SlideSpec(
         output_name="02_play_transfer_wavy.png",
@@ -62,11 +64,12 @@ SLIDES: list[SlideSpec] = [
         headline_line2="& Throughput",
         subtitle="Zero-buffering raw TCP streaming with foreground tracking",
         bg_css=(
-            "radial-gradient(ellipse 80% 45% at 22% 10%, rgba(0, 232, 186, 0.28), transparent 64%),"
-            "radial-gradient(ellipse 82% 52% at 80% 24%, rgba(67, 120, 255, 0.52), transparent 68%),"
-            "linear-gradient(168deg, #002366 0%, #06338A 42%, #0B256B 74%, #040B1D 100%)"
+            "radial-gradient(ellipse 80% 44% at 18% 6%, rgba(0, 232, 186, 0.20), transparent 64%),"
+            "radial-gradient(ellipse 84% 50% at 84% 22%, rgba(67, 120, 255, 0.16), transparent 68%),"
+            "linear-gradient(170deg, #F8FAFF 0%, #EEF4FF 46%, #E7F0FF 80%, #F4F8FF 100%)"
         ),
-        accent_hex="#00E8BA",
+        accent_hex="#00B894",
+        is_dark=False,
     ),
     SlideSpec(
         output_name="03_play_transfer_verified.png",
@@ -76,11 +79,12 @@ SLIDES: list[SlideSpec] = [
         headline_line2="SHA-256 Verified",
         subtitle="TOFU release hash pinning, digest checks & one-tap hash copy",
         bg_css=(
-            "radial-gradient(ellipse 82% 46% at 74% 8%, rgba(0, 232, 186, 0.30), transparent 64%),"
-            "radial-gradient(ellipse 84% 52% at 20% 85%, rgba(40, 96, 240, 0.45), transparent 68%),"
-            "linear-gradient(168deg, #03264F 0%, #003791 38%, #092666 72%, #040B1C 100%)"
+            "radial-gradient(ellipse 82% 46% at 76% 6%, rgba(0, 212, 168, 0.22), transparent 64%),"
+            "radial-gradient(ellipse 84% 50% at 16% 86%, rgba(67, 120, 255, 0.16), transparent 68%),"
+            "linear-gradient(170deg, #F7FCFB 0%, #EEF5FF 44%, #E6EFFC 78%, #F4F9FF 100%)"
         ),
-        accent_hex="#00E8BA",
+        accent_hex="#00A884",
+        is_dark=False,
     ),
     SlideSpec(
         output_name="04_play_terminal_dual.png",
@@ -95,6 +99,7 @@ SLIDES: list[SlideSpec] = [
             "linear-gradient(170deg, #040C24 0%, #091E54 38%, #0B2A78 68%, #030816 100%)"
         ),
         accent_hex="#7CC2FF",
+        is_dark=True,
     ),
     SlideSpec(
         output_name="05_play_listen_ipv6.png",
@@ -109,6 +114,7 @@ SLIDES: list[SlideSpec] = [
             "linear-gradient(170deg, #030B20 0%, #082362 40%, #0E3494 70%, #030918 100%)"
         ),
         accent_hex="#00E8BA",
+        is_dark=True,
     ),
     SlideSpec(
         output_name="06_play_presets_manager.png",
@@ -118,11 +124,12 @@ SLIDES: list[SlideSpec] = [
         headline_line2="& Share Presets",
         subtitle="Clipboard, HTTPS URL or file import with one-tap URL refresh",
         bg_css=(
-            "radial-gradient(ellipse 86% 48% at 32% 8%, rgba(67, 120, 255, 0.60), transparent 66%),"
-            "radial-gradient(ellipse 74% 46% at 82% 88%, rgba(0, 232, 186, 0.24), transparent 64%),"
-            "linear-gradient(168deg, #002163 0%, #003791 36%, #1240BF 66%, #050D21 100%)"
+            "radial-gradient(ellipse 86% 46% at 30% 4%, rgba(67, 120, 255, 0.18), transparent 66%),"
+            "radial-gradient(ellipse 74% 46% at 84% 88%, rgba(0, 232, 186, 0.19), transparent 64%),"
+            "linear-gradient(170deg, #F9FBFF 0%, #EEF3FF 44%, #E6EEFF 78%, #F6F9FF 100%)"
         ),
-        accent_hex="#00E8BA",
+        accent_hex="#00B894",
+        is_dark=False,
     ),
     SlideSpec(
         output_name="07_play_hosts_scanner.png",
@@ -132,11 +139,12 @@ SLIDES: list[SlideSpec] = [
         headline_line2="& Live RTT Ping",
         subtitle="Forced Wi-Fi LAN routing — zero GPS or background tracking",
         bg_css=(
-            "radial-gradient(ellipse 82% 46% at 72% 8%, rgba(67, 120, 255, 0.56), transparent 66%),"
-            "radial-gradient(ellipse 76% 46% at 18% 84%, rgba(0, 232, 186, 0.26), transparent 64%),"
-            "linear-gradient(168deg, #001F5C 0%, #003791 40%, #0C2F8F 72%, #050D21 100%)"
+            "radial-gradient(ellipse 82% 46% at 72% 6%, rgba(67, 120, 255, 0.17), transparent 66%),"
+            "radial-gradient(ellipse 76% 46% at 18% 86%, rgba(0, 232, 186, 0.20), transparent 64%),"
+            "linear-gradient(170deg, #F8FAFF 0%, #EFF4FF 44%, #E7F0FF 80%, #F5F9FF 100%)"
         ),
-        accent_hex="#00E8BA",
+        accent_hex="#00B894",
+        is_dark=False,
     ),
     SlideSpec(
         output_name="08_play_onboarding_modes.png",
@@ -146,11 +154,12 @@ SLIDES: list[SlideSpec] = [
         headline_line2="Pro Netcat Toolkit",
         subtitle="Apache-2.0, zero analytics — customize modules anytime",
         bg_css=(
-            "radial-gradient(ellipse 86% 48% at 50% 6%, rgba(67, 120, 255, 0.60), transparent 68%),"
-            "radial-gradient(ellipse 76% 44% at 84% 86%, rgba(0, 232, 186, 0.24), transparent 64%),"
-            "linear-gradient(168deg, #001D57 0%, #003791 36%, #1039B2 68%, #050D21 100%)"
+            "radial-gradient(ellipse 86% 46% at 50% 4%, rgba(67, 120, 255, 0.18), transparent 68%),"
+            "radial-gradient(ellipse 76% 44% at 84% 88%, rgba(0, 232, 186, 0.20), transparent 64%),"
+            "linear-gradient(170deg, #FAFCFF 0%, #EFF4FF 46%, #E6EEFF 80%, #F6F9FF 100%)"
         ),
-        accent_hex="#00E8BA",
+        accent_hex="#00B894",
+        is_dark=False,
     ),
 ]
 
@@ -228,6 +237,47 @@ def data_uri(path: pathlib.Path, mime: str = "image/png") -> str:
 
 
 def render_html(spec: SlideSpec, shot_uri: str) -> str:
+    if spec.is_dark:
+        eyebrow_bg = "rgba(255, 255, 255, 0.12)"
+        eyebrow_border = "rgba(135, 190, 255, 0.36)"
+        eyebrow_color = "#E2F0FF"
+        dot_shadow = f"0 0 14px {spec.accent_hex}"
+        h1_color = "#FFFFFF"
+        h1_shadow = "0 6px 26px rgba(0, 10, 36, 0.42)"
+        h1_accent_grad = "linear-gradient(90deg, #B3DCFF 0%, #00E8BA 100%)"
+        subtitle_color = "rgba(232, 242, 255, 0.90)"
+        glow_bg = "radial-gradient(ellipse 60% 55% at 50% 48%, rgba(67, 120, 255, 0.32), transparent 72%)"
+        phone_bg = "linear-gradient(155deg, #3C5AA6 0%, #111D3B 35%, #070E20 100%)"
+        phone_border = "rgba(152, 202, 255, 0.46)"
+        phone_shadow = (
+            "0 42px 96px rgba(0, 6, 24, 0.72), "
+            "0 10px 30px rgba(0, 14, 48, 0.50), "
+            "inset 0 1px 1px rgba(255, 255, 255, 0.22)"
+        )
+        screen_bg = "#050D21"
+        wave_stroke = "#00E8BA"
+        wave_opacity = "0.24"
+    else:
+        eyebrow_bg = "rgba(18, 64, 191, 0.08)"
+        eyebrow_border = "rgba(18, 64, 191, 0.22)"
+        eyebrow_color = "#0E2E8C"
+        dot_shadow = f"0 0 10px rgba(0, 184, 148, 0.45)"
+        h1_color = "#0B1B3F"
+        h1_shadow = "none"
+        h1_accent_grad = "linear-gradient(90deg, #003791 0%, #1240BF 58%, #00A884 100%)"
+        subtitle_color = "#3B4F75"
+        glow_bg = "radial-gradient(ellipse 62% 56% at 50% 50%, rgba(18, 64, 191, 0.14), transparent 72%)"
+        phone_bg = "linear-gradient(155deg, #32436B 0%, #172038 42%, #0D1426 100%)"
+        phone_border = "rgba(18, 64, 191, 0.26)"
+        phone_shadow = (
+            "0 36px 84px rgba(10, 32, 92, 0.24), "
+            "0 10px 26px rgba(10, 32, 92, 0.13), "
+            "inset 0 1px 1px rgba(255, 255, 255, 0.28)"
+        )
+        screen_bg = "#FFFFFF"
+        wave_stroke = "#1240BF"
+        wave_opacity = "0.18"
+
     return f"""<!doctype html>
 <html>
 <head>
@@ -241,7 +291,7 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     height: {CANVAS_H}px;
     overflow: hidden;
     font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
-    color: #FFFFFF;
+    color: {h1_color};
   }}
   .canvas {{
     position: relative;
@@ -267,12 +317,12 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     gap: 12px;
     padding: 10px 22px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1.5px solid rgba(135, 190, 255, 0.36);
+    background: {eyebrow_bg};
+    border: 1.5px solid {eyebrow_border};
     font-size: 21px;
     font-weight: 800;
     letter-spacing: 0.08em;
-    color: #E2F0FF;
+    color: {eyebrow_color};
     margin-bottom: 24px;
     backdrop-filter: blur(8px);
   }}
@@ -281,7 +331,7 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     height: 11px;
     border-radius: 50%;
     background: {spec.accent_hex};
-    box-shadow: 0 0 14px {spec.accent_hex};
+    box-shadow: {dot_shadow};
   }}
   h1 {{
     margin: 0 0 18px;
@@ -289,11 +339,11 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     font-weight: 800;
     line-height: 1.08;
     letter-spacing: -0.03em;
-    color: #FFFFFF;
-    text-shadow: 0 6px 26px rgba(0, 10, 36, 0.42);
+    color: {h1_color};
+    text-shadow: {h1_shadow};
   }}
   .h1-accent {{
-    background: linear-gradient(90deg, #B3DCFF 0%, #00E8BA 100%);
+    background: {h1_accent_grad};
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -305,7 +355,7 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     font-size: 29px;
     font-weight: 500;
     line-height: 1.38;
-    color: rgba(232, 242, 255, 0.90);
+    color: {subtitle_color};
   }}
   .device-wrap {{
     margin-top: auto;
@@ -320,7 +370,7 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     width: 720px;
     height: 1320px;
     border-radius: 90px;
-    background: radial-gradient(ellipse 60% 55% at 50% 48%, rgba(67, 120, 255, 0.32), transparent 72%);
+    background: {glow_bg};
     filter: blur(28px);
     z-index: 1;
   }}
@@ -330,19 +380,16 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     width: 636px;
     padding: 13px;
     border-radius: 54px;
-    background: linear-gradient(155deg, #3C5AA6 0%, #111D3B 35%, #070E20 100%);
-    border: 2px solid rgba(152, 202, 255, 0.46);
-    box-shadow:
-      0 42px 96px rgba(0, 6, 24, 0.72),
-      0 10px 30px rgba(0, 14, 48, 0.50),
-      inset 0 1px 1px rgba(255, 255, 255, 0.22);
+    background: {phone_bg};
+    border: 2px solid {phone_border};
+    box-shadow: {phone_shadow};
   }}
   .phone img {{
     display: block;
     width: 100%;
     height: auto;
     border-radius: 42px;
-    background: #050D21;
+    background: {screen_bg};
   }}
   .wave {{
     position: absolute;
@@ -351,7 +398,7 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
     bottom: 0;
     width: {CANVAS_W}px;
     height: 54px;
-    opacity: 0.24;
+    opacity: {wave_opacity};
     z-index: 1;
   }}
 </style>
@@ -373,7 +420,7 @@ def render_html(spec: SlideSpec, shot_uri: str) -> str:
 
     <svg class="wave" viewBox="0 0 1080 54" fill="none">
       <path d="M0 30 Q 45 8, 90 30 T 180 30 T 270 30 T 360 30 T 450 30 T 540 30 T 630 30 T 720 30 T 810 30 T 900 30 T 990 30 T 1080 30"
-            stroke="#00E8BA" stroke-width="5" stroke-linecap="round" />
+            stroke="{wave_stroke}" stroke-width="5" stroke-linecap="round" />
     </svg>
   </div>
 </body>
