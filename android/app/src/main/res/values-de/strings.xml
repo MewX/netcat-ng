@@ -352,4 +352,6 @@
     <string name="preset_already_added">Hinzugefügt</string>
     <string name="settings_auto_update_title">Tägliche Update-Prüfung</string>
     <string name="settings_auto_update_subtitle">Prüft geladene GitHub-Releases einmal täglich im Hintergrund, ohne gepinnte Dateien zu überschreiben</string>
+    <string name="settings_privacy_policy">Datenschutzerklärung</string>
+    <string name="settings_report_bug">Fehler melden</string>
 </resources>

@@ -14,7 +14,7 @@
   - **App Title (≤ 30 chars, exact)**: `Netcat NG: TCP & ELF Stream` (27 chars) — verify zero emojis, zero ALL-CAPS spam, zero promotional hype, zero repetitive keywords, zero third-party console trademarks (`PS4`/`PS5`/`PlayStation`/`Switch`), and zero misuse of `"Android"` as a primary brand name.
   - **Short Description (≤ 80 chars, exact)**: `Your all-in-one modern Netcat: stream BIN/ELF over TCP, nc -l & socket console.` (79 chars).
   - **Full Description & Screenshots**: Frame honestly as an open-source, serverless modern Netcat / raw TCP-UDP / BIN-ELF binary streaming & LAN diagnostics tool for developers, embedded engineers, Linux, and homelab users. Verify zero mention of jailbreaking, exploits, cheats, or FPKG.
-  - **App Icon & Graphics**: Original Cobalt Blue (`#1240BF`) Netcat cat + `>_` + broadcast-wave artwork (`branding/netcat-ng-logo.svg` & `branding/play-store-icon-512.png` full-bleed 32-bit RGBA PNG) — verify zero trademarked controller button symbols (`△ ○ × □`) or console silhouettes.
+  - **App Icon & Graphics**: Original Cobalt Blue (`#1240BF`) Netcat cat + `>_` + broadcast-wave artwork (`branding/netcat-ng-logo.svg`, `branding/play-store-icon-512.png`, and `branding/play-store-feature-1024x500.png` 32-bit RGBA PNGs) — verify zero trademarked controller button symbols (`△ ○ × □`) or console silhouettes.
 
 - [ ] **Verify `play` vs `foss` Flavor Isolation (Zero Leakage Gate)**
   - Run `.\gradlew.bat bundlePlayRelease assemblePlayRelease`.

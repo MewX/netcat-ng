@@ -357,4 +357,6 @@
     <string name="preset_already_added">Added</string>
     <string name="settings_auto_update_title">Daily update check</string>
     <string name="settings_auto_update_subtitle">Silently check downloaded GitHub releases once a day without overwriting pinned files</string>
+    <string name="settings_privacy_policy">Privacy Policy</string>
+    <string name="settings_report_bug">Report a Bug</string>
 </resources>

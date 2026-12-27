@@ -352,4 +352,6 @@
     <string name="preset_already_added">Adicionado</string>
     <string name="settings_auto_update_title">Verificação diária de atualizações</string>
     <string name="settings_auto_update_subtitle">Verifica silenciosamente uma vez por dia as versões do GitHub baixadas sem sobrescrever arquivos fixados</string>
+    <string name="settings_privacy_policy">Política de Privacidade</string>
+    <string name="settings_report_bug">Relatar um bug</string>
 </resources>

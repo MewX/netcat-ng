@@ -352,4 +352,6 @@
     <string name="preset_already_added">已添加</string>
     <string name="settings_auto_update_title">每日自动检查更新</string>
     <string name="settings_auto_update_subtitle">每天在后台静默检查已下载的 GitHub 发布更新，不会覆盖已固定的本地版本</string>
+    <string name="settings_privacy_policy">隐私政策</string>
+    <string name="settings_report_bug">问题反馈</string>
 </resources>

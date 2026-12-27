@@ -352,4 +352,6 @@
     <string name="preset_already_added">Добавлено</string>
     <string name="settings_auto_update_title">Ежедневная проверка обновлений</string>
     <string name="settings_auto_update_subtitle">Раз в день тихо проверяет обновления скачанных релизов GitHub без перезаписи закреплённой версии</string>
+    <string name="settings_privacy_policy">Политика конфиденциальности</string>
+    <string name="settings_report_bug">Сообщить об ошибке</string>
 </resources>

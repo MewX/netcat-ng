@@ -9,6 +9,7 @@ Canonical brand artwork for **Netcat NG: TCP & ELF Stream** (`org.mewx.nc`).
 | [netcat-ng-logo.svg](netcat-ng-logo.svg) | Vector SVG (`512×512`, `rx="116"`) | Master brand logo (README, docs, website, social previews) |
 | [netcat-ng-logo-fullbleed.svg](netcat-ng-logo-fullbleed.svg) | Vector SVG (`512×512`, square full-bleed) | Unrounded source for Google Play & adaptive icon generation |
 | [play-store-icon-512.png](play-store-icon-512.png) | 32-bit RGBA PNG (`512×512`, opaque full-bleed) | Ready-to-upload Google Play Console high-res app icon (Play applies its own mask & shadow) |
+| [play-store-feature-1024x500.png](play-store-feature-1024x500.png) | 32-bit RGBA PNG (`1024×500`, Play-neutral) | Ready-to-upload Google Play Console Feature Graphic (regenerated via `scripts/generate_play_feature_graphic.py`) |
 | [screenshots/](screenshots/README.md) | 14 real Pixel 8 PNG captures (`1080×2400`) | Live Light/Dark & Simple/Pro gallery (explicitly tagged Play-Safe vs FOSS/GitHub Only) |
 
 ## Generated Android Launcher Resources

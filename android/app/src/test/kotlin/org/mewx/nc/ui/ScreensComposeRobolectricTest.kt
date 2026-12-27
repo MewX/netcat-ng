@@ -117,6 +117,8 @@ class ScreensComposeRobolectricTest {
         assertEquals(DarkModePreference.DARK, selectedDark)
 
         composeRule.onNodeWithText("Daily update check").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Privacy Policy").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Report a Bug").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open Source Licenses (Apache-2.0)").performScrollTo().performClick()
         composeRule.onNodeWithText("Close").performClick()
         assertTrue(autoCheckToggled == null || autoCheckToggled == false)
