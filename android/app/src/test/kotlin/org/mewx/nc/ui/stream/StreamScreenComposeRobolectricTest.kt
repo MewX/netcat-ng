@@ -2,12 +2,15 @@ package org.mewx.nc.ui.stream
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
@@ -78,6 +81,9 @@ class StreamScreenComposeRobolectricTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("Where are you sending?").fetchSemanticsNodes().isNotEmpty()
         }
+        val logoNode = composeRule.onNodeWithTag("home_brand_logo", useUnmergedTree = true).assertIsDisplayed()
+        val titleNode = composeRule.onNodeWithText("Netcat NG", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(logoNode.getUnclippedBoundsInRoot().right <= titleNode.getUnclippedBoundsInRoot().left)
         composeRule.onNodeWithText("Where are you sending?").assertIsDisplayed()
         composeRule.onNodeWithText("No binary sources yet").assertIsDisplayed()
 

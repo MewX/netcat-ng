@@ -427,12 +427,12 @@ def main() -> None:
 """,
     )
 
-    # 5. Legacy Android 7.0-7.1 (API 24-25) crisp vector mipmaps (rounded square & circle)
-    def build_legacy_vector(bg_path: str) -> str:
+    # 5. Standalone full-bleed vector (in-app top bar brand badge) & Legacy Android 7.0-7.1 vector mipmaps
+    def build_full_vector(bg_path: str, size_dp: int = 48) -> str:
         return f"""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
+    android:width="{size_dp}dp"
+    android:height="{size_dp}dp"
     android:viewportWidth="512"
     android:viewportHeight="512">
     <path
@@ -469,12 +469,16 @@ def main() -> None:
 """
 
     write_text(
+        ANDROID_RES / "drawable" / "ic_brand_logo.xml",
+        build_full_vector("M0,0h512v512h-512z", size_dp=36),
+    )
+    write_text(
         ANDROID_RES / "mipmap-anydpi-v24" / "ic_launcher.xml",
-        build_legacy_vector(rounded_rect_path(512.0, 116.0)),
+        build_full_vector(rounded_rect_path(512.0, 116.0), size_dp=48),
     )
     write_text(
         ANDROID_RES / "mipmap-anydpi-v24" / "ic_launcher_round.xml",
-        build_legacy_vector(circle_path(512.0)),
+        build_full_vector(circle_path(512.0), size_dp=48),
     )
 
     # 6. Render exact 512x512 full-bleed PNG for Google Play Console upload via headless Chromium

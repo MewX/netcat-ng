@@ -108,6 +108,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -143,6 +144,7 @@ import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
+import org.mewx.nc.ui.components.NetcatBrandLogo
 import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.components.TargetProbeStatus
@@ -422,17 +424,30 @@ fun StreamScreen(
         topBar = {
             NetcatBrandTopBar(
                 title = {
-                    Column {
-                        Text(stringResource(R.string.app_short_name), style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = if (lanStatus.isLanConnected) {
-                                "${lanStatus.transportLabel} • ${lanStatus.localIpv4 ?: stringResource(R.string.lan_connected)}"
-                            } else {
-                                stringResource(R.string.lan_offline)
-                            },
-                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                            color = if (lanStatus.isLanConnected) extended.onTopBarOnline else extended.onTopBarMuted
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        NetcatBrandLogo(modifier = Modifier.testTag("home_brand_logo"))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.app_short_name),
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (lanStatus.isLanConnected) {
+                                    "${lanStatus.transportLabel} • ${lanStatus.localIpv4 ?: stringResource(R.string.lan_connected)}"
+                                } else {
+                                    stringResource(R.string.lan_offline)
+                                },
+                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                                color = if (lanStatus.isLanConnected) extended.onTopBarOnline else extended.onTopBarMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 actions = {

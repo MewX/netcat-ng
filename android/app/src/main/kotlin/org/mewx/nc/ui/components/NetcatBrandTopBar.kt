@@ -1,20 +1,54 @@
 package org.mewx.nc.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.mewx.nc.R
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
+
+/**
+ * Rounded-square Netcat NG brand emblem for the home screen top bar.
+ * Uses a dedicated full-bleed vector (`ic_brand_logo`) clipped cleanly in Compose with a subtle
+ * hairline rim so it stays crisp on Cobalt Light, Deep Cobalt Dark, and Material You dynamic bars.
+ */
+@Composable
+fun NetcatBrandLogo(
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp
+) {
+    val extended = LocalNetcatExtendedColors.current
+    val shape = RoundedCornerShape(10.dp)
+    Image(
+        painter = painterResource(R.drawable.ic_brand_logo),
+        contentDescription = null,
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .border(
+                width = 1.dp,
+                color = extended.onTopBar.copy(alpha = 0.24f),
+                shape = shape
+            )
+    )
+}
 
 /**
  * Signature PlayStation Cobalt Blue / PS5 Midnight-Glow TopAppBar for Material 3 Expressive:

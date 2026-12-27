@@ -15,6 +15,7 @@ Canonical brand artwork for **Netcat NG: TCP & ELF Stream** (`org.mewx.nc`).
 
 All Android icons are generated directly from `branding/netcat-ng-logo.svg` via [scripts/generate_launcher_icons.py](../scripts/generate_launcher_icons.py):
 
+- `android/app/src/main/res/drawable/ic_brand_logo.xml` — `36dp × 36dp` (`viewportWidth="512"`) full-bleed vector brand logo for in-app UI (clipped cleanly in Compose for the Stream home top bar).
 - `android/app/src/main/res/drawable/ic_launcher_background.xml` — `108dp × 108dp` full-bleed Cobalt Blue (`#1240BF`).
 - `android/app/src/main/res/drawable/ic_launcher_foreground.xml` — `108dp × 108dp` (`viewportWidth="768"`, `+128,+128` offset maps `512×512` 1:1 into Android's `72dp` visible viewport, fitting comfortably inside the `66dp` circular safe zone). Uses exact analytic Bezier intersection for the `#4378FF` data wave (zero `<clip-path>` aliasing across API 24–37).
 - `android/app/src/main/res/drawable/ic_launcher_monochrome.xml` — Android 13+ Material You themed icon with `>_` crisply knocked out of the cat silhouette via `android:fillType="evenOdd"`.

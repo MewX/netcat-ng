@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -110,6 +111,7 @@ class ScreensComposeRobolectricTest {
 
         composeRule.onNodeWithText("Quick File & ELF Sender").performScrollTo().performClick()
         assertEquals(WorkspaceMode.SIMPLE, selectedMode)
+        composeRule.onNodeWithTag("home_brand_logo", useUnmergedTree = true).assertDoesNotExist()
 
         composeRule.onNodeWithText("Dark").performScrollTo().performClick()
         assertEquals(DarkModePreference.DARK, selectedDark)
@@ -160,6 +162,7 @@ class ScreensComposeRobolectricTest {
             composeRule.onAllNodesWithText("192.168.86.131", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         // Tab 0: Endpoints
+        composeRule.onNodeWithTag("home_brand_logo", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onAllNodesWithText("192.168.86.131", substring = true).onFirst().assertIsDisplayed()
 
         // Tab 1 (Middle!): Presets
@@ -197,6 +200,7 @@ class ScreensComposeRobolectricTest {
             }
         }
 
+        composeRule.onNodeWithTag("home_brand_logo", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("Receive File").assertIsDisplayed()
         composeRule.onNodeWithText("TCP/UDP Server").performClick()
         composeRule.waitForIdle()
@@ -223,6 +227,7 @@ class ScreensComposeRobolectricTest {
             }
         }
 
+        composeRule.onNodeWithTag("home_brand_logo", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("Socket Terminal").assertIsDisplayed()
         composeRule.onNodeWithText("TCP").performClick()
         composeRule.onNodeWithText("UDP").assertIsDisplayed()
