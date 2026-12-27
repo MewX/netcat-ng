@@ -1,0 +1,448 @@
+package org.mewx.nc.ui.listen
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.mewx.nc.AppContainer
+import org.mewx.nc.data.db.TransferDirection
+import org.mewx.nc.data.db.TransferHistoryEntity
+import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.engine.InteractiveSocketSession
+import org.mewx.nc.engine.ReceiveEvent
+import org.mewx.nc.engine.SessionState
+import org.mewx.nc.engine.TcpReceiveConfig
+import org.mewx.nc.service.TransferForegroundService
+import org.mewx.nc.ui.components.QrCodeBitmap
+import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
+import org.mewx.nc.ui.theme.MonoTelemetryStyle
+import java.io.Closeable
+import java.io.IOException
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ListenScreen(
+    container: AppContainer,
+    onOpenSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val extended = LocalNetcatExtendedColors.current
+    val lanStatus by container.networkBinder.status.collectAsState()
+
+    var fileReceiveMode by remember { mutableStateOf(true) }
+    var portText by remember { mutableStateOf("9000") }
+    var broadcastMdns by remember { mutableStateOf(true) }
+    var outputUri by remember { mutableStateOf<Uri?>(null) }
+    var outputFileName by remember { mutableStateOf("received.bin") }
+    var statusText by remember { mutableStateOf("Idle") }
+    var receivedSha by remember { mutableStateOf<String?>(null) }
+    var listening by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
+    var listenJob by remember { mutableStateOf<Job?>(null) }
+    var mdnsHandle by remember { mutableStateOf<Closeable?>(null) }
+
+    // Ephemeral TCP/UDP log server mode
+    val logServer = remember { InteractiveSocketSession(container.networkBinder, maxEntries = 2_000) }
+    val logSnap by logServer.snapshot.collectAsState()
+    var logUseUdp by remember { mutableStateOf(false) }
+    var autoReplyText by remember { mutableStateOf("") }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            listenJob?.cancel()
+            runCatching { mdnsHandle?.close() }
+            logServer.close()
+        }
+    }
+
+    val createDocLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            outputUri = uri
+            outputFileName = org.mewx.nc.data.NetcatRepository.inspectSafUri(context, uri).displayName
+        }
+    }
+
+    val portNum = portText.toIntOrNull()
+    val portError = when {
+        portNum == null -> "Enter a port number"
+        portNum in 1..1023 -> "Ports < 1024 require root on Android (use 1024–65535)"
+        portNum !in 1024..65535 -> "Port must be 1024–65535"
+        else -> null
+    }
+    val localIp = lanStatus.localIpv4 ?: "<phone-ip>"
+    val ncCommand = "nc $localIp ${portNum ?: 9000} < file.bin"
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Listen (nc -l)") },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(
+                    onClick = { fileReceiveMode = true },
+                    modifier = Modifier.weight(1f),
+                    colors = if (fileReceiveMode) ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) else ButtonDefaults.filledTonalButtonColors()
+                ) { Text("Receive File") }
+                FilledTonalButton(
+                    onClick = { fileReceiveMode = false },
+                    modifier = Modifier.weight(1f),
+                    colors = if (!fileReceiveMode) ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) else ButtonDefaults.filledTonalButtonColors()
+                ) { Text("TCP/UDP Server") }
+            }
+
+            OutlinedTextField(
+                value = portText,
+                onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                label = { Text("Local Listen Port (1024–65535)") },
+                isError = portError != null,
+                supportingText = portError?.let { { Text(it) } },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (fileReceiveMode) {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (listening) {
+                            CircularWavyProgressIndicator(modifier = Modifier.size(64.dp))
+                        }
+                        Text(
+                            text = "$localIp:${portNum ?: 9000}",
+                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.headlineSmall),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (receivedSha != null) extended.online else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        receivedSha?.let { sha ->
+                            Text(
+                                text = "SHA-256: ${sha.take(20)}…",
+                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                                color = extended.online
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "$ $ncCommand",
+                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = {
+                                val cm = context.getSystemService(ClipboardManager::class.java)
+                                cm.setPrimaryClip(ClipData.newPlainText("nc command", ncCommand))
+                                Toast.makeText(context, "Copied command", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { showQrDialog = true }) {
+                                Icon(Icons.Rounded.QrCode2, contentDescription = "QR", modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Output SAF File", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = if (outputUri != null) outputFileName else "Tap Choose to pick destination file",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(onClick = { createDocLauncher.launch("received.bin") }) {
+                                Text("Choose")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Broadcast mDNS (_netcat-ng._tcp)", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = broadcastMdns, onCheckedChange = { broadcastMdns = it })
+                        }
+
+                        Button(
+                            enabled = portError == null && (listening || outputUri != null),
+                            onClick = {
+                                if (listening) {
+                                    listenJob?.cancel()
+                                    runCatching { mdnsHandle?.close() }
+                                    mdnsHandle = null
+                                    listening = false
+                                    statusText = "Stopped"
+                                    TransferForegroundService.stop(context)
+                                } else {
+                                    val targetUri = outputUri ?: return@Button
+                                    val validPort = portNum ?: return@Button
+                                    receivedSha = null
+                                    listening = true
+                                    statusText = "Listening on :$validPort…"
+                                    if (broadcastMdns) {
+                                        mdnsHandle = container.lanDiscovery.advertiseNetcatListener(context, validPort)
+                                    }
+                                    TransferForegroundService.startOrUpdate(context, "Listening TCP :$validPort", "Waiting for incoming stream…")
+                                    listenJob = scope.launch {
+                                        container.tcpReceiver.receiveSingleFile(
+                                            config = TcpReceiveConfig(port = validPort),
+                                            openOutputStream = {
+                                                context.contentResolver.openOutputStream(targetUri, "w")
+                                                    ?: throw IOException("Unable to open SAF output file")
+                                            }
+                                        ).collect { ev ->
+                                            when (ev) {
+                                                is ReceiveEvent.Listening -> statusText = "Listening on :${ev.boundPort}…"
+                                                is ReceiveEvent.PeerConnected -> statusText = "Connected from ${ev.remoteAddress}:${ev.remotePort}"
+                                                is ReceiveEvent.Receiving -> {
+                                                    statusText = "${HexCodec.formatBytesReadable(ev.bytesReceived)} • ${HexCodec.formatSpeedReadable(ev.bytesPerSec)}"
+                                                    TransferForegroundService.startOrUpdate(context, "Receiving $outputFileName", statusText)
+                                                }
+                                                is ReceiveEvent.Completed -> {
+                                                    listening = false
+                                                    receivedSha = ev.sha256Hex
+                                                    statusText = "Saved ${HexCodec.formatBytesReadable(ev.bytesReceived)} from ${ev.remoteAddress}"
+                                                    runCatching { mdnsHandle?.close() }
+                                                    mdnsHandle = null
+                                                    TransferForegroundService.stop(context)
+                                                    container.repository.recordHistory(
+                                                        TransferHistoryEntity(
+                                                            direction = TransferDirection.RECEIVE_FILE.name,
+                                                            title = outputFileName,
+                                                            host = ev.remoteAddress,
+                                                            port = validPort,
+                                                            bytesTransferred = ev.bytesReceived,
+                                                            durationMs = ev.durationMs,
+                                                            sha256Hex = ev.sha256Hex,
+                                                            succeeded = true
+                                                        )
+                                                    )
+                                                }
+                                                is ReceiveEvent.Failed -> {
+                                                    listening = false
+                                                    statusText = "Error: ${ev.message}"
+                                                    runCatching { mdnsHandle?.close() }
+                                                    mdnsHandle = null
+                                                    TransferForegroundService.stop(context)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = if (listening) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Text(if (listening) "Stop Listening" else "Start Listening (nc -l)")
+                        }
+                    }
+                }
+            } else {
+                // Ephemeral TCP/UDP log server mode
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(
+                        onClick = { logUseUdp = false },
+                        modifier = Modifier.weight(1f),
+                        colors = if (!logUseUdp) ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ) else ButtonDefaults.filledTonalButtonColors()
+                    ) { Text("TCP Server") }
+                    FilledTonalButton(
+                        onClick = { logUseUdp = true },
+                        modifier = Modifier.weight(1f),
+                        colors = if (logUseUdp) ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ) else ButtonDefaults.filledTonalButtonColors()
+                    ) { Text("UDP Server") }
+                }
+
+                OutlinedTextField(
+                    value = autoReplyText,
+                    onValueChange = { autoReplyText = it },
+                    label = { Text("Optional Static Auto-Reply (UTF-8)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val serverActive = logSnap.state == SessionState.LISTENING
+                Button(
+                    enabled = portError == null,
+                    onClick = {
+                        if (serverActive) {
+                            logServer.disconnect()
+                        } else {
+                            val p = portNum ?: return@Button
+                            val replyBytes = autoReplyText.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
+                            if (logUseUdp) logServer.startUdpServer(p, replyBytes)
+                            else logServer.startTcpServer(p, replyBytes)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (serverActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = if (serverActive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                ) {
+                    Text(if (serverActive) "Stop Server (:${logSnap.boundPort})" else "Start Server")
+                }
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${logSnap.statusDetail} • RX ${HexCodec.formatBytesReadable(logSnap.rxBytes)}",
+                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelMedium),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        logSnap.entries.takeLast(80).forEach { e ->
+                            Text(
+                                text = "[${e.direction}] ${e.peer}: ${e.utf8Text.trimEnd()}",
+                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQrDialog) {
+        val qrBitmap = remember(ncCommand) { QrCodeBitmap.generate(ncCommand) }
+        AlertDialog(
+            onDismissRequest = { showQrDialog = false },
+            title = { Text("Listener Command QR") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    qrBitmap?.let { bmp ->
+                        Image(bitmap = bmp, contentDescription = "QR code", modifier = Modifier.size(220.dp))
+                    }
+                    Text(ncCommand, style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall))
+                }
+            },
+            confirmButton = { TextButton(onClick = { showQrDialog = false }) { Text("Close") } }
+        )
+    }
+}

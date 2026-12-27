@@ -43,13 +43,13 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] 3-step Expressive Onboarding (module presets + Android 17 local network guidance + theme preview) & Settings screen (theme switcher, module toggles, open-source licenses, authorized-use disclaimer)
 
 ## M5 — Feature Screens, Foreground Service & Share Sheet (`:app`)
-- [ ] `TransferForegroundService` (`FOREGROUND_SERVICE_DATA_SYNC`) with live progress notification & cancel action
-- [ ] `StreamScreen` (default landing): active Target Endpoint bar, Quick Flows editor & live wavy runner, unified Binary Sources (SAF / GitHub / HTTPS), `HorizontalFloatingToolbar` + `SplitButtonLayout`
-- [ ] `ListenScreen`: `nc -l` Receive-to-File & TCP/UDP Log Server, `CircularWavyProgressIndicator`, LAN IP + copyable `nc` command + QR + mDNS toggle
-- [ ] `TerminalScreen`: TCP/UDP live console (`UTF-8`/`HEX`/`Dual`), Macro Chips editor & quick bar, log export
-- [ ] `HostsScreen`: Endpoints, `LanDiscoveryBottomSheet`, Transfer History with 1-tap resend, `.ncng.json` Preset Packs import/export
-- [ ] `IncomingShareSheet` (`ACTION_SEND`) quick stream / save bottom sheet
-- [ ] ViewModel & state unit tests across features
+- [x] `TransferForegroundService` (`FOREGROUND_SERVICE_DATA_SYNC`) with live progress notification & cancel action
+- [x] `StreamScreen` (default landing): active Target Endpoint bar, Quick Flows editor & live wavy runner, unified Binary Sources (SAF / GitHub / HTTPS), `HorizontalFloatingToolbar` + `SplitButtonLayout`
+- [x] `ListenScreen`: `nc -l` Receive-to-File & TCP/UDP Log Server, `CircularWavyProgressIndicator`, LAN IP + copyable `nc` command + QR + mDNS toggle
+- [x] `TerminalScreen`: TCP/UDP live console (`UTF-8`/`HEX`/`Dual`), Macro Chips editor & quick bar, log export
+- [x] `HostsScreen`: Endpoints, `LanDiscoveryBottomSheet`, Transfer History with 1-tap resend, `.ncng.json` Preset Packs import/export
+- [x] `IncomingShareSheet` (`ACTION_SEND`) quick stream / save bottom sheet
+- [x] ViewModel & state unit tests across features
 
 ## M6 — Release Hardening, Adaptive Icon, Dual-Flavor Gates & Release Workflow
 - [ ] Original Cobalt Blue (`#003791`) + Midnight Black adaptive launcher icon (vector XML, zero trademark symbols)

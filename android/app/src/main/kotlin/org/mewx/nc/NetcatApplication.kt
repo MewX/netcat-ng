@@ -10,6 +10,7 @@ import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.TcpFileReceiver
 import org.mewx.nc.network.LanDiscoveryEngine
 import org.mewx.nc.network.LocalNetworkBinder
+import org.mewx.nc.ui.stream.TransferCoordinator
 
 class AppContainer(application: Application) {
     val networkBinder: LocalNetworkBinder = LocalNetworkBinder(application)
@@ -20,6 +21,13 @@ class AppContainer(application: Application) {
     val tcpReceiver: TcpFileReceiver = TcpFileReceiver()
     val lanDiscovery: LanDiscoveryEngine = LanDiscoveryEngine(networkBinder)
     val terminalSession: InteractiveSocketSession = InteractiveSocketSession(networkBinder)
+    val transferCoordinator: TransferCoordinator = TransferCoordinator(
+        context = application,
+        repository = repository,
+        sender = tcpSender,
+        remoteFetcher = remoteSourceFetcher,
+        flowRunner = flowRunner
+    )
 }
 
 class NetcatApplication : Application() {

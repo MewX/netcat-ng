@@ -1,0 +1,455 @@
+package org.mewx.nc.ui.hosts
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import org.mewx.nc.AppContainer
+import org.mewx.nc.data.db.EndpointEntity
+import org.mewx.nc.data.preset.PresetPackCodec
+import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.engine.ProbeResult
+import org.mewx.nc.flavor.FlavorPresetCatalog
+import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
+import org.mewx.nc.ui.theme.MonoTelemetryStyle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HostsScreen(
+    container: AppContainer,
+    onOpenSettings: () -> Unit,
+    onJumpToStream: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val extended = LocalNetcatExtendedColors.current
+
+    val endpoints by container.repository.endpoints.collectAsState(initial = emptyList())
+    val sources by container.repository.binarySources.collectAsState(initial = emptyList())
+    val history by container.repository.history.collectAsState(initial = emptyList())
+    val lanStatus by container.networkBinder.status.collectAsState()
+
+    var subTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=History, 2=Presets
+    var showDiscovery by remember { mutableStateOf(false) }
+    var showAddHostDialog by remember { mutableStateOf(false) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val raw = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                if (raw.isNullOrBlank()) {
+                    Toast.makeText(context, "Empty preset file", Toast.LENGTH_SHORT).show()
+                } else {
+                    container.repository.importPresetPackJson(raw).fold(
+                        onSuccess = { s ->
+                            Toast.makeText(
+                                context,
+                                "Imported '${s.packName}' (${s.endpointsCount} hosts, ${s.sourcesCount} sources, ${s.flowsCount} flows)",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        },
+                        onFailure = { Toast.makeText(context, "Invalid preset: ${it.message}", Toast.LENGTH_LONG).show() }
+                    )
+                }
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val payload = container.repository.exportPresetPackJson("My Netcat NG Pack")
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "w")?.use { it.write(payload.toByteArray()) }
+                }.onSuccess {
+                    Toast.makeText(context, "Exported .ncng.json preset pack", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Hosts & Presets") },
+                actions = {
+                    IconButton(onClick = { showDiscovery = true }) {
+                        Icon(Icons.Rounded.Radar, contentDescription = "LAN Discovery")
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("Endpoints", "History", "Presets").forEachIndexed { idx, label ->
+                    val sel = subTab == idx
+                    FilledTonalButton(
+                        onClick = { subTab = idx },
+                        modifier = Modifier.weight(1f),
+                        colors = if (sel) ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ) else ButtonDefaults.filledTonalButtonColors()
+                    ) { Text(label) }
+                }
+            }
+
+            when (subTab) {
+                0 -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { showDiscovery = true },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("LAN Scan")
+                        }
+                        OutlinedButton(onClick = { showAddHostDialog = true }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Host")
+                        }
+                    }
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        items(endpoints, key = { it.id }) { ep ->
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(ep.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            text = "${ep.host}:${ep.port}",
+                                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        ep.lastRttMs?.let { rtt ->
+                                            Text(
+                                                text = "Last RTT: $rtt ms",
+                                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                                color = extended.online
+                                            )
+                                        }
+                                    }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            val res = container.lanDiscovery.pingEndpoint(ep.host, ep.port)
+                                            val rtt = (res as? ProbeResult.Reachable)?.rttMs
+                                            container.repository.updateEndpointRtt(ep.id, rtt)
+                                            Toast.makeText(
+                                                context,
+                                                if (rtt != null) "Reachable ($rtt ms)" else "Unreachable",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }) { Text("Ping") }
+                                    IconButton(onClick = {
+                                        scope.launch { container.repository.deleteEndpoint(ep.id) }
+                                    }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${history.size} recorded transfers", style = MaterialTheme.typography.labelLarge)
+                        if (history.isNotEmpty()) {
+                            TextButton(onClick = { scope.launch { container.repository.clearHistory() } }) {
+                                Text("Clear All")
+                            }
+                        }
+                    }
+                    val fmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.US) }
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        items(history, key = { it.id }) { item ->
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(item.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        Text(
+                                            text = if (item.succeeded) "OK" else "FAIL",
+                                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelMedium),
+                                            color = if (item.succeeded) extended.online else MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    Text(
+                                        text = "${item.host}:${item.port} • ${HexCodec.formatBytesReadable(item.bytesTransferred)} • ${item.durationMs} ms • ${fmt.format(Date(item.timestampMs))}",
+                                        style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    item.sha256Hex?.let { sha ->
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                            Text("SHA: ${sha.take(18)}…", style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall))
+                                            Row {
+                                                IconButton(onClick = {
+                                                    val cm = context.getSystemService(ClipboardManager::class.java)
+                                                    cm.setPrimaryClip(ClipData.newPlainText("SHA-256", sha))
+                                                    Toast.makeText(context, "SHA-256 copied", Toast.LENGTH_SHORT).show()
+                                                }, modifier = Modifier.size(32.dp)) {
+                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy SHA", modifier = Modifier.size(16.dp))
+                                                }
+                                                val ep = endpoints.firstOrNull { it.id == item.endpointId }
+                                                val src = sources.firstOrNull { it.id == item.sourceId }
+                                                if (ep != null && src != null) {
+                                                    IconButton(onClick = {
+                                                        container.transferCoordinator.sendBinarySource(ep, src)
+                                                        onJumpToStream()
+                                                    }, modifier = Modifier.size(32.dp)) {
+                                                        Icon(Icons.Rounded.Replay, contentDescription = "Resend", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    item.errorMessage?.let { err ->
+                                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Preset Packs (.ncng.json)", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Import or export portable JSON packs containing Endpoints, remote GitHub/HTTPS binary sources, chained Flows, and Terminal Macros.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    ) {
+                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Import")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { exportLauncher.launch("netcat-ng-pack.ncng.json") },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Export")
+                                    }
+                                }
+                            }
+                        }
+
+                        // Built-in community preset packs (ONLY populated in `foss` flavor; empty in `play` flavor)
+                        val builtInPacks = remember {
+                            FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
+                                PresetPackCodec.decode(raw).getOrNull()?.let { raw to it }
+                            }
+                        }
+                        if (builtInPacks.isNotEmpty()) {
+                            Text("Built-in Community Packs", style = MaterialTheme.typography.titleMedium)
+                            builtInPacks.forEach { (raw, pack) ->
+                                Card(
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(pack.packName, style = MaterialTheme.typography.titleSmall)
+                                        Text(pack.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        FilledTonalButton(onClick = {
+                                            scope.launch {
+                                                container.repository.importPresetPackJson(raw).onSuccess { s ->
+                                                    Toast.makeText(context, "Loaded ${s.packName}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }) { Text("Load Pack") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDiscovery) {
+        LanDiscoveryBottomSheet(
+            lanStatus = lanStatus,
+            discoveryEngine = container.lanDiscovery,
+            onSelectHost = { found ->
+                scope.launch {
+                    val ep = EndpointEntity(
+                        id = "ep-${UUID.randomUUID()}",
+                        name = found.displayName,
+                        host = found.ip,
+                        port = found.port,
+                        lastRttMs = found.rttMs
+                    )
+                    container.repository.saveEndpoint(ep)
+                    container.repository.setSelectedEndpointId(ep.id)
+                }
+                showDiscovery = false
+            },
+            onDismiss = { showDiscovery = false }
+        )
+    }
+
+    if (showAddHostDialog) {
+        var name by remember { mutableStateOf("") }
+        var host by remember { mutableStateOf("192.168.1.") }
+        var portText by remember { mutableStateOf("9000") }
+        AlertDialog(
+            onDismissRequest = { showAddHostDialog = false },
+            title = { Text("Add Endpoint") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host / IP") }, singleLine = true)
+                    OutlinedTextField(
+                        value = portText,
+                        onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                        label = { Text("Port") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+            },
+            confirmButton = {
+                val p = portText.toIntOrNull()
+                Button(
+                    enabled = host.isNotBlank() && p != null && p in 1..65535,
+                    onClick = {
+                        scope.launch {
+                            val ep = EndpointEntity(
+                                id = "ep-${UUID.randomUUID()}",
+                                name = name.ifBlank { "${host.trim()}:$p" },
+                                host = host.trim(),
+                                port = p!!
+                            )
+                            container.repository.saveEndpoint(ep)
+                            container.repository.setSelectedEndpointId(ep.id)
+                        }
+                        showAddHostDialog = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showAddHostDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
