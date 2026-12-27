@@ -89,8 +89,18 @@ private fun NetcatRootApp(
     var selectedTab by remember { mutableStateOf(NetcatTab.STREAM) }
     var showSettings by remember { mutableStateOf(false) }
 
+    val visibleTabs = remember(settings.enabledModules) {
+        NetcatTab.visibleTabs(settings.enabledModules)
+    }
+    val effectiveTab = if (selectedTab in visibleTabs) selectedTab else NetcatTab.STREAM
+
     BackHandler(enabled = showSettings) {
         showSettings = false
+    }
+    BackHandler(
+        enabled = settings.onboardingCompleted && !showSettings && effectiveTab != NetcatTab.STREAM
+    ) {
+        selectedTab = NetcatTab.STREAM
     }
 
     val importPresetLauncher = rememberLauncherForActivityResult(

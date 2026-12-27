@@ -1,7 +1,9 @@
 package org.mewx.nc.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -88,10 +90,12 @@ fun NetcatAppShell(
                 }
             }
         ) { innerPadding ->
+            val bottomPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding())
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .padding(bottomPadding)
+                    .consumeWindowInsets(bottomPadding)
             ) {
                 content(effectiveTab)
             }

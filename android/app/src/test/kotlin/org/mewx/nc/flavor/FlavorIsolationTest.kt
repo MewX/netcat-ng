@@ -1,5 +1,6 @@
 package org.mewx.nc.flavor
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,14 @@ class FlavorIsolationTest {
                 totalSources += mapped.remoteSources.size
             }
             assertTrue("Expected full phantomptr PS5+PS4 ELF catalog (>= 35 sources), got $totalSources", totalSources >= 35)
+
+            val ps5Core = PresetPackCodec.decode(builtIn.first()).getOrThrow()
+            assertTrue(
+                "ps5upload ELF should be excluded because it is tightly coupled to the ps5upload client",
+                ps5Core.remoteSources.none { it.id == "ps5-ps5upload" }
+            )
+            assertEquals("ps5-kstuff-ng", ps5Core.remoteSources[0].id)
+            assertEquals("ps5-shadowmountplus", ps5Core.remoteSources[1].id)
         } else {
             assertFalse(FlavorPresetCatalog.isCommunityEdition)
             assertTrue("Play flavor must ship strictly empty default catalog", builtIn.isEmpty())

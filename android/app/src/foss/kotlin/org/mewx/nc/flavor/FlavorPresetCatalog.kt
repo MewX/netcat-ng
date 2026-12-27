@@ -24,7 +24,7 @@ object FlavorPresetCatalog {
         {
           "schemaVersion": 1,
           "packName": "PS5 Core ELF Pack (ps5upload Catalog)",
-          "description": "Essential PS5 ELF loader repos synced from phantomptr/ps5upload (elfldr, ps5upload, kstuff variants, ShadowMount+, etaHEN, nexHEN, OnionHEN, ps5drive, ftpsrv, websrv, klogsrv, nanoDNS).",
+          "description": "Essential PS5 ELF loader repos synced from phantomptr/ps5upload (kstuff-ng, ShadowMount+, elfldr, kstuff-lite variants, etaHEN, nexHEN, OnionHEN, ps5drive, ftpsrv, websrv, klogsrv, nanoDNS).",
           "enableModules": ["stream"],
           "endpoints": [
             {
@@ -40,20 +40,28 @@ object FlavorPresetCatalog {
           ],
           "remoteSources": [
             {
+              "id": "ps5-kstuff-ng",
+              "name": "kstuff-ng (EchoStretch)",
+              "kind": "GITHUB_RELEASE",
+              "tag": "PS5 ELF",
+              "repo": "EchoStretch/kstuff-ng",
+              "assetPattern": "*kstuff*.elf"
+            },
+            {
+              "id": "ps5-shadowmountplus",
+              "name": "ShadowMount+",
+              "kind": "GITHUB_RELEASE",
+              "tag": "PS5 ELF",
+              "repo": "drakmor/shadowMountPlus",
+              "assetPattern": "*shadowmountplus*.elf"
+            },
+            {
               "id": "ps5-elfldr",
               "name": "elfldr",
               "kind": "GITHUB_RELEASE",
               "tag": "PS5 ELF",
               "repo": "ps5-payload-dev/elfldr",
               "assetPattern": "*elfldr-ps5*.elf"
-            },
-            {
-              "id": "ps5-ps5upload",
-              "name": "ps5upload (phantomptr)",
-              "kind": "GITHUB_RELEASE",
-              "tag": "PS5 ELF",
-              "repo": "phantomptr/ps5upload",
-              "assetPattern": "ps5upload-*.elf"
             },
             {
               "id": "ps5-kstuff-echostretch",
@@ -70,22 +78,6 @@ object FlavorPresetCatalog {
               "tag": "PS5 ELF",
               "repo": "drakmor/kstuff-lite",
               "assetPattern": "*kstuff*.elf"
-            },
-            {
-              "id": "ps5-kstuff-ng",
-              "name": "kstuff-ng (EchoStretch)",
-              "kind": "GITHUB_RELEASE",
-              "tag": "PS5 ELF",
-              "repo": "EchoStretch/kstuff-ng",
-              "assetPattern": "*kstuff*.elf"
-            },
-            {
-              "id": "ps5-shadowmountplus",
-              "name": "ShadowMount+",
-              "kind": "GITHUB_RELEASE",
-              "tag": "PS5 ELF",
-              "repo": "drakmor/shadowMountPlus",
-              "assetPattern": "*shadowmountplus*.elf"
             },
             {
               "id": "ps5-etahen",
@@ -155,11 +147,11 @@ object FlavorPresetCatalog {
           "flows": [
             {
               "id": "foss-ps5-boot-flow",
-              "name": "Wait 9021 -> kstuff -> ShadowMount+",
-              "description": "Waits for port 9021, sends kstuff-lite, pauses 3s, then sends ShadowMount+.",
+              "name": "Wait 9021 -> kstuff-ng -> ShadowMount+",
+              "description": "Waits for port 9021, sends kstuff-ng, pauses 3s, then sends ShadowMount+.",
               "steps": [
                 { "type": "WAIT_FOR_PORT", "endpointId": "foss-ps5-9021", "timeoutSec": 30 },
-                { "type": "SEND_SOURCE", "endpointId": "foss-ps5-9021", "sourceId": "ps5-kstuff-echostretch" },
+                { "type": "SEND_SOURCE", "endpointId": "foss-ps5-9021", "sourceId": "ps5-kstuff-ng" },
                 { "type": "DELAY_MS", "durationMs": 3000 },
                 { "type": "SEND_SOURCE", "endpointId": "foss-ps5-9021", "sourceId": "ps5-shadowmountplus" }
               ]
