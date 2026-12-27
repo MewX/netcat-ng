@@ -97,8 +97,8 @@ fun TerminalScreen(
 
     val session = container.terminalSession
     val snap by session.snapshot.collectAsState()
-    val endpoints by container.repository.endpoints.collectAsState(initial = emptyList())
-    val macros by container.repository.macros.collectAsState(initial = emptyList())
+    val endpoints by container.endpointsState.collectAsState()
+    val macros by container.macrosState.collectAsState()
 
     var useUdp by remember { mutableStateOf(false) }
     var viewFormat by remember { mutableStateOf(TerminalViewFormat.UTF8) }

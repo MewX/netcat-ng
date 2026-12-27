@@ -11,9 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,14 +82,16 @@ private fun NetcatRootApp(
     incomingShareFlow: MutableStateFlow<Uri?>,
     onClearIncomingShare: () -> Unit
 ) {
-    val settings by container.repository.settings.collectAsState(initial = AppSettingsState())
-    val endpoints by container.repository.endpoints.collectAsState(initial = emptyList())
+    val settings by container.settingsState.collectAsState()
+    val endpoints by container.endpointsState.collectAsState()
     val sharedUri by incomingShareFlow.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     var selectedTab by remember { mutableStateOf(NetcatTab.STREAM) }
     var showSettings by remember { mutableStateOf(false) }
+    val streamListState = rememberLazyListState()
+    var hostsSubTab by remember { mutableIntStateOf(0) }
 
     val visibleTabs = remember(settings.enabledModules) {
         NetcatTab.visibleTabs(settings.enabledModules)
@@ -213,6 +217,7 @@ private fun NetcatRootApp(
                         NetcatTab.STREAM -> StreamScreen(
                             container = container,
                             settings = settings,
+                            listState = streamListState,
                             onOpenSettings = { showSettings = true },
                             onImportPresetPack = {
                                 importPresetLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -229,6 +234,8 @@ private fun NetcatRootApp(
                         )
                         NetcatTab.HOSTS -> HostsScreen(
                             container = container,
+                            subTab = hostsSubTab,
+                            onSelectSubTab = { hostsSubTab = it },
                             onOpenSettings = { showSettings = true },
                             onJumpToStream = { selectedTab = NetcatTab.STREAM }
                         )

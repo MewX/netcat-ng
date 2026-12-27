@@ -1,7 +1,12 @@
 package org.mewx.nc.ui.components
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mewx.nc.AppContainer
+import org.mewx.nc.CachedTargetProbe
+import org.mewx.nc.data.db.EndpointEntity
 
 class TargetEndpointComponentsTest {
 
@@ -32,5 +37,19 @@ class TargetEndpointComponentsTest {
             "192.168.86.131:9021",
             formatEndpointTitle("   ", "192.168.86.131", 9021)
         )
+    }
+
+    @Test
+    fun probeCacheKeyAndTtlPreventFlashOnTabReturn() {
+        val ep = EndpointEntity(id = "ep-1", name = "PS5", host = "192.168.86.131", port = 9021, bindToWifiLan = true)
+        val key = AppContainer.endpointProbeKey(ep)
+        assertEquals("ep-1|192.168.86.131|9021|true", key)
+
+        val now = 100_000L
+        assertTrue(AppContainer.shouldRunImmediateBackgroundProbe(null, now))
+        val fresh = CachedTargetProbe(key, TargetProbeStatus.Connected(5L), checkedAtMs = now - 3_000L)
+        assertFalse(AppContainer.shouldRunImmediateBackgroundProbe(fresh, now))
+        val stale = CachedTargetProbe(key, TargetProbeStatus.Connected(5L), checkedAtMs = now - AppContainer.PROBE_CACHE_TTL_MS)
+        assertTrue(AppContainer.shouldRunImmediateBackgroundProbe(stale, now))
     }
 }

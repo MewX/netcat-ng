@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -27,7 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -156,19 +159,21 @@ fun StreamScreen(
     container: AppContainer,
     settings: AppSettingsState,
     onOpenSettings: () -> Unit,
-    onImportPresetPack: () -> Unit
+    onImportPresetPack: () -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val extended = LocalNetcatExtendedColors.current
 
-    val endpoints by container.repository.endpoints.collectAsState(initial = emptyList())
-    val sources by container.repository.binarySources.collectAsState(initial = emptyList())
-    val flows by container.repository.flows.collectAsState(initial = emptyList())
+    val endpoints by container.endpointsState.collectAsState()
+    val sources by container.binarySourcesState.collectAsState()
+    val flows by container.flowsState.collectAsState()
     val lanStatus by container.networkBinder.status.collectAsState()
     val activeTransfer by container.transferCoordinator.state.collectAsState()
     val activeDownloads by container.transferCoordinator.activeDownloads.collectAsState()
     val isCheckingUpdates by container.transferCoordinator.isCheckingUpdates.collectAsState()
+    val cachedTargetProbes by container.cachedTargetProbes.collectAsState()
 
     val sourcesById = remember(sources) { sources.associateBy { it.id } }
     val activeEndpoint = remember(endpoints, settings.selectedEndpointId) {
@@ -234,35 +239,60 @@ fun StreamScreen(
     var halfCloseOverride by remember(settings.defaultHalfCloseOnEof) { mutableStateOf(settings.defaultHalfCloseOnEof) }
     var showReplyAsHex by remember { mutableStateOf(false) }
 
-    // Live automatic reachability probe: checks immediately on load/switch/edit/manual Retry, then
-    // silently re-checks every 15s while `NotAnswering` in foreground WITHOUT flashing text.
-    var probeStatus by remember(activeEndpoint?.id, activeEndpoint?.host, activeEndpoint?.port) {
-        mutableStateOf<TargetProbeStatus>(TargetProbeStatus.Checking)
+    // Cached live reachability probe: restores last known status synchronously on Frame 0 when
+    // returning to Stream (ZERO "Checking…" flash). Background probes run silently and only update
+    // UI state when reachability actually changes; explicit Retry shows Checking feedback.
+    val activeEndpointKey = activeEndpoint?.let { AppContainer.endpointProbeKey(it) }
+    val cachedProbe = activeEndpointKey?.let { cachedTargetProbes[it] }
+    var probeStatus by remember(activeEndpointKey) {
+        val initial = cachedProbe?.status
+            ?: activeEndpoint?.lastRttMs?.let { TargetProbeStatus.Connected(it) }
+            ?: TargetProbeStatus.Checking
+        mutableStateOf<TargetProbeStatus>(initial)
     }
     var manualProbeNonce by remember { mutableIntStateOf(0) }
+    var lastHandledManualNonce by remember(activeEndpointKey) { mutableIntStateOf(0) }
     val isTransferActive by rememberUpdatedState(activeTransfer.isActive)
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(
-        activeEndpoint?.id,
-        activeEndpoint?.host,
-        activeEndpoint?.port,
-        activeEndpoint?.bindToWifiLan,
+        activeEndpointKey,
         lanStatus.localIpv4,
         manualProbeNonce,
         lifecycleOwner
     ) {
         val ep = activeEndpoint ?: return@LaunchedEffect
+        val key = activeEndpointKey ?: return@LaunchedEffect
+        val isManualTrigger = manualProbeNonce != lastHandledManualNonce
+        lastHandledManualNonce = manualProbeNonce
+
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var firstAttempt = true
+            var isFirstLoop = true
             while (true) {
                 if (isTransferActive) {
                     delay(2_000)
                     continue
                 }
-                if (firstAttempt) {
-                    probeStatus = TargetProbeStatus.Checking
-                    firstAttempt = false
+                val latestCached = container.cachedTargetProbes.value[key]
+                if (isFirstLoop) {
+                    isFirstLoop = false
+                    if (isManualTrigger) {
+                        probeStatus = TargetProbeStatus.Checking
+                    } else if (latestCached != null) {
+                        // Sync to cached status without flashing Checking; wait before re-probing if still fresh
+                        if (probeStatus != latestCached.status) {
+                            probeStatus = latestCached.status
+                        }
+                        if (!AppContainer.shouldRunImmediateBackgroundProbe(latestCached, System.currentTimeMillis())) {
+                            if (latestCached.status is TargetProbeStatus.Connected) {
+                                break
+                            }
+                            val remaining = (AppContainer.PROBE_CACHE_TTL_MS - (System.currentTimeMillis() - latestCached.checkedAtMs))
+                                .coerceIn(1_000L, 15_000L)
+                            delay(remaining)
+                            continue
+                        }
+                    }
                 }
                 val res = container.lanDiscovery.pingEndpoint(
                     host = ep.host,
@@ -272,13 +302,25 @@ fun StreamScreen(
                 )
                 when (res) {
                     is ProbeResult.Reachable -> {
-                        container.repository.updateEndpointRtt(ep.id, res.rttMs)
-                        probeStatus = TargetProbeStatus.Connected(res.rttMs)
+                        if (ep.lastRttMs != res.rttMs) {
+                            container.repository.updateEndpointRtt(ep.id, res.rttMs)
+                        }
+                        val next = TargetProbeStatus.Connected(res.rttMs)
+                        container.recordTargetProbe(key, next)
+                        if (probeStatus != next) {
+                            probeStatus = next
+                        }
                         break
                     }
                     is ProbeResult.Unreachable -> {
-                        container.repository.updateEndpointRtt(ep.id, null)
-                        probeStatus = TargetProbeStatus.NotAnswering(reason = res.reason)
+                        if (ep.lastRttMs != null) {
+                            container.repository.updateEndpointRtt(ep.id, null)
+                        }
+                        val next = TargetProbeStatus.NotAnswering(reason = res.reason)
+                        container.recordTargetProbe(key, next)
+                        if (probeStatus !is TargetProbeStatus.NotAnswering) {
+                            probeStatus = next
+                        }
                         delay(15_000)
                     }
                 }
@@ -290,7 +332,9 @@ fun StreamScreen(
         when (activeTransfer.phase) {
             TransferPhase.COMPLETED -> {
                 if (probeStatus !is TargetProbeStatus.Connected) {
-                    probeStatus = TargetProbeStatus.Connected(activeEndpoint?.lastRttMs ?: 1L)
+                    val connected = TargetProbeStatus.Connected(activeEndpoint?.lastRttMs ?: 1L)
+                    probeStatus = connected
+                    activeEndpointKey?.let { container.recordTargetProbe(it, connected) }
                 }
             }
             TransferPhase.FAILED -> {
@@ -467,6 +511,7 @@ fun StreamScreen(
         }
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -1549,11 +1594,14 @@ private fun CompactTargetBar(
     val extended = LocalNetcatExtendedColors.current
     val isNotAnswering = probeStatus is TargetProbeStatus.NotAnswering
     val isChecking = probeStatus is TargetProbeStatus.Checking
-    val borderColor = when (probeStatus) {
-        is TargetProbeStatus.Connected -> extended.online.copy(alpha = 0.5f)
-        TargetProbeStatus.Checking -> extended.brandGlow.copy(alpha = 0.45f)
-        is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.outlineVariant
-    }
+    val borderColor by animateColorAsState(
+        targetValue = when (probeStatus) {
+            is TargetProbeStatus.Connected -> extended.online.copy(alpha = 0.5f)
+            TargetProbeStatus.Checking -> extended.brandGlow.copy(alpha = 0.45f)
+            is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.outlineVariant
+        },
+        label = "target-border-color"
+    )
 
     Card(
         shape = RoundedCornerShape(22.dp),

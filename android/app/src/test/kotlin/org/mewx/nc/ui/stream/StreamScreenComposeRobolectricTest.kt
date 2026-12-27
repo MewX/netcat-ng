@@ -17,7 +17,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mewx.nc.AppContainer
 import org.mewx.nc.NetcatApplication
+import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.data.db.BinarySourceEntity
 import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
@@ -44,6 +46,7 @@ class StreamScreenComposeRobolectricTest {
     @Before
     fun clearDb() {
         val app = ApplicationProvider.getApplicationContext<NetcatApplication>()
+        app.container.clearCachedTargetProbes()
         runBlocking {
             app.container.repository.flows.first().forEach { app.container.repository.deleteFlow(it.flow.id) }
             val srcIds = app.container.repository.binarySources.first().map { it.id }
@@ -222,5 +225,38 @@ class StreamScreenComposeRobolectricTest {
         composeRule.onNodeWithText("PS5 (127.0.0.1:19021)").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Switch or Edit Target").assertIsDisplayed()
+    }
+
+    @Test
+    fun returningToStreamUsesCachedProbeStatusWithoutFlashingChecking() {
+        val app = ApplicationProvider.getApplicationContext<NetcatApplication>()
+        val ep = EndpointEntity(id = "ep-cached", name = "PS5", host = "127.0.0.1", port = 19022, bindToWifiLan = false)
+        runBlocking {
+            app.container.repository.saveEndpoint(ep)
+            // Wait until hot endpointsState reflects the saved endpoint
+            app.container.endpointsState.first { list -> list.any { it.id == "ep-cached" } }
+        }
+        val key = AppContainer.endpointProbeKey(ep)
+        app.container.recordTargetProbe(key, TargetProbeStatus.Connected(7L), System.currentTimeMillis())
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                StreamScreen(
+                    container = app.container,
+                    settings = AppSettingsState(
+                        onboardingCompleted = true,
+                        workspaceMode = WorkspaceMode.SIMPLE,
+                        selectedEndpointId = "ep-cached",
+                        autoCheckUpdatesDaily = false
+                    ),
+                    onOpenSettings = {},
+                    onImportPresetPack = {}
+                )
+            }
+        }
+
+        // Synchronously on Frame 0, cached "Connected • 7 ms" is displayed instead of flashing "Checking…"
+        composeRule.onNodeWithText("Connected • 7 ms").assertIsDisplayed()
+        assert(composeRule.onAllNodesWithText("Checking…").fetchSemanticsNodes().isEmpty())
     }
 }

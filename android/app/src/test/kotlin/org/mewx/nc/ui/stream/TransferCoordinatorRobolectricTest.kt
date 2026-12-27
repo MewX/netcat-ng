@@ -327,7 +327,8 @@ class TransferCoordinatorRobolectricTest {
 
             serverThread.join(2000)
             assertTrue(receivedChunks.size >= 2)
-            assertEquals(2, repository.history.first().size)
+            val recorded = withTimeout(3_000) { repository.history.first { it.size >= 2 } }
+            assertEquals(2, recorded.size)
         }
     }
 

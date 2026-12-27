@@ -95,18 +95,24 @@ import java.util.UUID
 fun HostsScreen(
     container: AppContainer,
     onOpenSettings: () -> Unit,
-    onJumpToStream: () -> Unit
+    onJumpToStream: () -> Unit,
+    subTab: Int? = null,
+    onSelectSubTab: ((Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val extended = LocalNetcatExtendedColors.current
 
-    val endpoints by container.repository.endpoints.collectAsState(initial = emptyList())
-    val sources by container.repository.binarySources.collectAsState(initial = emptyList())
-    val history by container.repository.history.collectAsState(initial = emptyList())
+    val endpoints by container.endpointsState.collectAsState()
+    val sources by container.binarySourcesState.collectAsState()
+    val history by container.historyState.collectAsState()
     val lanStatus by container.networkBinder.status.collectAsState()
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=Presets, 2=History
+    var localSubTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=Presets, 2=History
+    val activeSubTab = subTab ?: localSubTab
+    val setSubTab: (Int) -> Unit = { idx ->
+        if (onSelectSubTab != null) onSelectSubTab(idx) else localSubTab = idx
+    }
     var showDiscovery by remember { mutableStateOf(false) }
     var showHostEditorDialog by remember { mutableStateOf(false) }
     var editingEndpoint by remember { mutableStateOf<EndpointEntity?>(null) }
@@ -186,14 +192,14 @@ fun HostsScreen(
                 R.string.hosts_tab_history
             )
             SecondaryTabRow(
-                selectedTabIndex = subTab,
+                selectedTabIndex = activeSubTab,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.primary
             ) {
                 tabLabels.forEachIndexed { idx, labelRes ->
                     Tab(
-                        selected = subTab == idx,
-                        onClick = { subTab = idx },
+                        selected = activeSubTab == idx,
+                        onClick = { setSubTab(idx) },
                         text = {
                             Text(
                                 text = stringResource(labelRes),
@@ -214,7 +220,7 @@ fun HostsScreen(
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                when (subTab) {
+                when (activeSubTab) {
                 0 -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
