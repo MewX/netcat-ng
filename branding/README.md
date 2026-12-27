@@ -10,7 +10,9 @@ Canonical brand artwork for **Netcat NG: TCP & ELF Stream** (`org.mewx.nc`).
 | [netcat-ng-logo-fullbleed.svg](netcat-ng-logo-fullbleed.svg) | Vector SVG (`512×512`, square full-bleed) | Unrounded source for Google Play & adaptive icon generation |
 | [play-store-icon-512.png](play-store-icon-512.png) | 32-bit RGBA PNG (`512×512`, opaque full-bleed) | Ready-to-upload Google Play Console high-res app icon (Play applies its own mask & shadow) |
 | [play-store-feature-1024x500.png](play-store-feature-1024x500.png) | 32-bit RGBA PNG (`1024×500`, Play-neutral) | Ready-to-upload Google Play Console Feature Graphic (regenerated via `scripts/generate_play_feature_graphic.py`) |
-| [screenshots/](screenshots/README.md) | 14 real Pixel 8 PNG captures (`1080×2400`) | Live Light/Dark & Simple/Pro gallery (explicitly tagged Play-Safe vs FOSS/GitHub Only) |
+| [screenshots/play-store/](screenshots/README.md#framed-google-play-store-screenshots-play-store) | 8 framed 32-bit RGBA PNGs (`1080×1920`, 9:16, 100% Play-Safe) | Ready-to-upload Google Play Console phone screenshots with Cobalt/Midnight bezel frames & headlines (regenerated via `scripts/generate_play_store_screenshots.py`) |
+| [screenshots/pixel8-play/](screenshots/README.md#play-safe-raw-captures-pixel8-play) | 6 raw Pixel 8 `playDebug` PNG captures (`1080×2400`) | 100% Play-neutral live captures using `Embedded Lab ELF Showcase` (`raspberrypi/debugprobe`, `blackmagic-debug/blackmagic`, `pico-bootrom`) |
+| [screenshots/pixel8-live/](screenshots/README.md#shot-catalog-pixel8-live) | 14 raw Pixel 8 PNG captures (`1080×2400`) + thumbnails | Live Light/Dark & Simple/Pro gallery (explicitly tagged Play-Safe vs FOSS/GitHub Only) |
 
 ## Generated Android Launcher Resources
 
