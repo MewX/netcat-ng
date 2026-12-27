@@ -4,6 +4,7 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -135,6 +136,13 @@ class AppContainer(application: Application) {
         remoteFetcher = remoteSourceFetcher,
         flowRunner = flowRunner
     )
+
+    fun close() {
+        appScope.cancel()
+        transferCoordinator.close()
+        terminalSession.close()
+        networkBinder.close()
+    }
 }
 
 class NetcatApplication : Application() {
@@ -149,8 +157,7 @@ class NetcatApplication : Application() {
     override fun onTerminate() {
         super.onTerminate()
         if (::container.isInitialized) {
-            container.terminalSession.close()
-            container.networkBinder.close()
+            container.close()
         }
     }
 }

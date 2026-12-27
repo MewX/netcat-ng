@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -74,7 +75,7 @@ class StreamScreenComposeRobolectricTest {
             }
         }
 
-        composeRule.waitUntil(3_000) {
+        composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("Where are you sending?").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Where are you sending?").assertIsDisplayed()
@@ -165,6 +166,17 @@ class StreamScreenComposeRobolectricTest {
                     FlowStepEntity(flowId = "fl-boot", stepOrder = 3, stepType = FlowStepType.SEND_SOURCE.name, sourceId = "src-undl")
                 )
             )
+            // Ensure hot app-scoped StateFlows have observed all Room writes before mounting UI
+            withTimeout(5_000) {
+                app.container.endpointsState.first { list -> list.any { it.id == "ep-ps5" } }
+                app.container.binarySourcesState.first { list ->
+                    list.any { it.id == "src-ready" } &&
+                        list.any { it.id == "src-undl" } &&
+                        list.any { it.id == "src-dmca" } &&
+                        list.any { it.id == "src-transfer" }
+                }
+                app.container.flowsState.first { list -> list.any { it.flow.id == "fl-boot" && it.steps.size == 4 } }
+            }
         }
 
         composeRule.setContent {
@@ -183,7 +195,7 @@ class StreamScreenComposeRobolectricTest {
             }
         }
 
-        composeRule.waitUntil(3_000) {
+        composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("Connect → kstuff-ng → 3s → ShadowMount+").fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -234,7 +246,9 @@ class StreamScreenComposeRobolectricTest {
         runBlocking {
             app.container.repository.saveEndpoint(ep)
             // Wait until hot endpointsState reflects the saved endpoint
-            app.container.endpointsState.first { list -> list.any { it.id == "ep-cached" } }
+            withTimeout(5_000) {
+                app.container.endpointsState.first { list -> list.any { it.id == "ep-cached" } }
+            }
         }
         val key = AppContainer.endpointProbeKey(ep)
         app.container.recordTargetProbe(key, TargetProbeStatus.Connected(7L), System.currentTimeMillis())

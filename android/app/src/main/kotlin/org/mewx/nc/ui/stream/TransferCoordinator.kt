@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -139,6 +140,12 @@ class TransferCoordinator(
             if (it.isActive) it.copy(phase = TransferPhase.FAILED, statusLine = "Cancelled", errorDetail = "Cancelled by user")
             else it
         }
+    }
+
+    fun close() {
+        currentJob?.cancel()
+        currentJob = null
+        scope.cancel()
     }
 
     /**

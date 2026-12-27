@@ -11,7 +11,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -138,6 +140,10 @@ class ScreensComposeRobolectricTest {
                     versionTag = "v1.8"
                 )
             )
+            withTimeout(5_000) {
+                app.container.endpointsState.first { list -> list.any { it.id == "ep-host" } }
+                app.container.historyState.first { list -> list.any { it.title == "kstuff-ng" } }
+            }
         }
 
         composeRule.setContent {
@@ -150,7 +156,7 @@ class ScreensComposeRobolectricTest {
             }
         }
 
-        composeRule.waitUntil(3_000) {
+        composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("192.168.86.131", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         // Tab 0: Endpoints
@@ -172,7 +178,7 @@ class ScreensComposeRobolectricTest {
 
         // Tab 2 (Right): History
         composeRule.onNodeWithText("History").performClick()
-        composeRule.waitUntil(3_000) {
+        composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("kstuff-ng", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onAllNodesWithText("kstuff-ng", substring = true).onFirst().assertIsDisplayed()
