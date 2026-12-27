@@ -62,7 +62,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.mewx.nc.R
+import org.mewx.nc.data.db.BinarySourceEntity
+import org.mewx.nc.data.db.EndpointEntity
+import org.mewx.nc.data.db.FlowWithSteps
 import org.mewx.nc.data.db.SavedPresetPackEntity
+import org.mewx.nc.data.db.TerminalMacroEntity
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.RemoteSourceFetcher
@@ -336,10 +340,14 @@ fun ImportPresetDialog(
 @Composable
 fun PresetPackCherryPickSheet(
     pending: PendingPresetImport,
-    existingEndpointIds: Set<String>,
-    existingSourceIds: Set<String>,
-    existingFlowIds: Set<String>,
-    existingMacroIds: Set<String>,
+    existingEndpointIds: Set<String> = emptySet(),
+    existingSourceIds: Set<String> = emptySet(),
+    existingFlowIds: Set<String> = emptySet(),
+    existingMacroIds: Set<String> = emptySet(),
+    existingEndpoints: List<EndpointEntity> = emptyList(),
+    existingSources: List<BinarySourceEntity> = emptyList(),
+    existingFlows: List<FlowWithSteps> = emptyList(),
+    existingMacros: List<TerminalMacroEntity> = emptyList(),
     hasAnyEndpoints: Boolean,
     onImportSelected: (
         selectedEndpointIndices: Set<Int>,
@@ -353,12 +361,28 @@ fun PresetPackCherryPickSheet(
     val pack = pending.pack
     val extended = LocalNetcatExtendedColors.current
 
+    fun isEndpointInLibrary(ep: org.mewx.nc.data.preset.PresetEndpointDto): Boolean =
+        (ep.id.isNotBlank() && ep.id in existingEndpointIds) ||
+            PresetPackCodec.findMatchingEndpoint(ep, existingEndpoints) != null
+
+    fun isSourceInLibrary(src: org.mewx.nc.data.preset.PresetRemoteSourceDto): Boolean =
+        (src.id.isNotBlank() && src.id in existingSourceIds) ||
+            PresetPackCodec.findMatchingSource(src, existingSources) != null
+
+    fun isFlowInLibrary(fl: org.mewx.nc.data.preset.PresetFlowDto): Boolean =
+        (fl.id.isNotBlank() && fl.id in existingFlowIds) ||
+            PresetPackCodec.findMatchingFlow(fl, existingFlows) != null
+
+    fun isMacroInLibrary(m: org.mewx.nc.data.preset.PresetMacroDto): Boolean =
+        (m.id.isNotBlank() && m.id in existingMacroIds) ||
+            PresetPackCodec.findMatchingMacro(m, existingMacros) != null
+
     var searchQuery by remember(pending) { mutableStateOf("") }
 
     val selectedEndpoints = remember(pending) {
         mutableStateListOf<Int>().apply {
             pack.endpoints.forEachIndexed { idx, ep ->
-                val alreadyExists = ep.id.isNotBlank() && ep.id in existingEndpointIds
+                val alreadyExists = isEndpointInLibrary(ep)
                 if (!alreadyExists && (!hasAnyEndpoints || pack.endpoints.size <= 2)) {
                     add(idx)
                 }
@@ -370,7 +394,7 @@ fun PresetPackCherryPickSheet(
             // Auto-select small packs (<= 4 sources); keep large packs clear so users can cherry-pick cleanly
             if (pack.remoteSources.size <= 4) {
                 pack.remoteSources.forEachIndexed { idx, src ->
-                    if (src.id.isBlank() || src.id !in existingSourceIds) {
+                    if (!isSourceInLibrary(src)) {
                         add(idx)
                     }
                 }
@@ -381,14 +405,17 @@ fun PresetPackCherryPickSheet(
     val selectedMacros = remember(pending) {
         mutableStateListOf<Int>().apply {
             pack.macros.forEachIndexed { idx, m ->
-                if (m.id.isBlank() || m.id !in existingMacroIds) add(idx)
+                if (!isMacroInLibrary(m)) add(idx)
             }
         }
     }
 
     // Auto-select flows whose required SEND_SOURCE IDs become satisfied as user checks sources
-    val availableSourceIds = remember(selectedSources.toList(), existingSourceIds, pack) {
-        existingSourceIds + selectedSources.mapNotNull { idx ->
+    val availableSourceIds = remember(selectedSources.toList(), existingSourceIds, existingSources, pack) {
+        val presentPackSourceIds = pack.remoteSources.mapNotNull { src ->
+            if (src.id.isNotBlank() && isSourceInLibrary(src)) src.id else null
+        }
+        existingSourceIds + presentPackSourceIds + selectedSources.mapNotNull { idx ->
             pack.remoteSources.getOrNull(idx)?.id?.takeIf { it.isNotBlank() }
         }
     }
@@ -400,7 +427,7 @@ fun PresetPackCherryPickSheet(
                 .filter { it.type.equals("SEND_SOURCE", ignoreCase = true) }
                 .mapNotNull { it.sourceId?.takeIf { id -> id.isNotBlank() } }
             val ready = reqIds.isEmpty() || reqIds.all { it in availableSourceIds }
-            val alreadyInLib = fl.id.isNotBlank() && fl.id in existingFlowIds
+            val alreadyInLib = isFlowInLibrary(fl)
             if (ready && !alreadyInLib) {
                 if (idx !in selectedFlows) selectedFlows.add(idx)
             } else {
@@ -505,7 +532,7 @@ fun PresetPackCherryPickSheet(
                     }
                     itemsIndexed(pack.endpoints, key = { idx, ep -> "ep-$idx-${ep.id}" }) { idx, ep ->
                         val checked = idx in selectedEndpoints
-                        val alreadyAdded = ep.id.isNotBlank() && ep.id in existingEndpointIds
+                        val alreadyAdded = isEndpointInLibrary(ep)
                         PresetPickRowCard(
                             checked = checked,
                             title = ep.name,
@@ -550,7 +577,7 @@ fun PresetPackCherryPickSheet(
                     }
                     itemsIndexed(filteredSources, key = { _, (idx, src) -> "src-$idx-${src.id}-${src.name}" }) { _, (idx, src) ->
                         val checked = idx in selectedSources
-                        val alreadyAdded = src.id.isNotBlank() && src.id in existingSourceIds
+                        val alreadyAdded = isSourceInLibrary(src)
                         val subtitle = buildString {
                             append(src.repo ?: src.url.orEmpty())
                             if (src.assetPattern.isNotBlank() && src.assetPattern != "*") {
@@ -582,7 +609,7 @@ fun PresetPackCherryPickSheet(
                     }
                     itemsIndexed(pack.flows, key = { idx, fl -> "fl-$idx-${fl.id}" }) { idx, fl ->
                         val checked = idx in selectedFlows
-                        val alreadyAdded = fl.id.isNotBlank() && fl.id in existingFlowIds
+                        val alreadyAdded = isFlowInLibrary(fl)
                         PresetPickRowCard(
                             checked = checked,
                             title = fl.name,
@@ -608,7 +635,7 @@ fun PresetPackCherryPickSheet(
                     }
                     itemsIndexed(pack.macros, key = { idx, m -> "mc-$idx-${m.id}" }) { idx, m ->
                         val checked = idx in selectedMacros
-                        val alreadyAdded = m.id.isNotBlank() && m.id in existingMacroIds
+                        val alreadyAdded = isMacroInLibrary(m)
                         PresetPickRowCard(
                             checked = checked,
                             title = m.label,

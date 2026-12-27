@@ -457,19 +457,22 @@ fun HostsScreen(
                                 )
                             }
                         } else {
-                            val epIdSet = remember(endpoints) { endpoints.map { it.id }.toSet() }
-                            val srcIdSet = remember(sources) { sources.map { it.id }.toSet() }
-                            val flowIdSet = remember(flows) { flows.map { it.flow.id }.toSet() }
-                            val macroIdSet = remember(macros) { macros.map { it.id }.toSet() }
                             savedPresetPacks.forEach { savedPack ->
                                 val decodedPack = remember(savedPack.rawJson) {
                                     PresetPackCodec.decode(savedPack.rawJson).getOrNull()
                                 }
-                                val linkedInLibrary = remember(savedPack, epIdSet, srcIdSet, flowIdSet, macroIdSet) {
-                                    savedPack.endpointIdList().count { it in epIdSet } +
-                                        savedPack.sourceIdList().count { it in srcIdSet } +
-                                        savedPack.flowIdList().count { it in flowIdSet } +
-                                        savedPack.macroIdList().count { it in macroIdSet }
+                                val linkedInLibrary = remember(savedPack, decodedPack, endpoints, sources, flows, macros) {
+                                    PresetPackCodec.countPackItemsInLibrary(
+                                        pack = decodedPack,
+                                        endpoints = endpoints,
+                                        sources = sources,
+                                        flows = flows,
+                                        macros = macros,
+                                        trackedEndpointIds = savedPack.endpointIdList(),
+                                        trackedSourceIds = savedPack.sourceIdList(),
+                                        trackedFlowIds = savedPack.flowIdList(),
+                                        trackedMacroIds = savedPack.macroIdList()
+                                    )
                                 }
                                 val isRefreshing = refreshingPackId == savedPack.id
                                 Card(
@@ -869,6 +872,7 @@ fun HostsScreen(
         CommunityPresetPickerSheet(
             initialPackIndex = activePickerIdx,
             existingSourceIds = existingIds,
+            existingSources = sources,
             onLoadFullPack = { rawJson, _ ->
                 pickerPackIndex = null
                 scope.launch {
@@ -938,6 +942,10 @@ fun HostsScreen(
             existingSourceIds = remember(sources) { sources.map { it.id }.toSet() },
             existingFlowIds = remember(flows) { flows.map { it.flow.id }.toSet() },
             existingMacroIds = remember(macros) { macros.map { it.id }.toSet() },
+            existingEndpoints = endpoints,
+            existingSources = sources,
+            existingFlows = flows,
+            existingMacros = macros,
             hasAnyEndpoints = endpoints.isNotEmpty(),
             onImportSelected = { epIdxs, srcIdxs, flowIdxs, macroIdxs ->
                 pendingImport = null

@@ -302,4 +302,107 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
         assertTrue(repo.macros.first().isEmpty())
         assertFalse(blobFile.exists())
     }
+
+    @Test
+    fun reimportingOrApplyingPresetPreservesDownloadedStateAndDeduplicatesManualRepos() = runBlocking {
+        // 1. Seed two already-downloaded ELFs:
+        //    - "src-exact" matches the pack by exact ID
+        //    - "src-manual-uuid" was added manually with a random UUID, matching canonical repo + assetPattern
+        val blob1 = File(File(context.filesDir, "pinned_blobs"), "src-exact/v1.8/tool1.elf").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46, 1, 2, 3, 4))
+        }
+        val blob2 = File(File(context.filesDir, "pinned_blobs"), "src-manual-uuid/v2.0/tool2.elf").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46, 5, 6, 7, 8))
+        }
+        repo.saveBinarySource(
+            BinarySourceEntity(
+                id = "src-exact",
+                name = "Tool One",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "demo/one",
+                assetPattern = "*.elf",
+                resolvedFileName = "tool1.elf",
+                resolvedDownloadUrl = "https://github.com/demo/one/releases/download/v1.8/tool1.elf",
+                cachedBlobPath = blob1.absolutePath,
+                cachedTag = "v1.8",
+                pinnedTag = "v1.8",
+                sizeBytes = 65_536L,
+                sha256Hex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                latestAvailableTag = "v1.9"
+            )
+        )
+        repo.saveBinarySource(
+            BinarySourceEntity(
+                id = "src-manual-uuid",
+                name = "Manual Tool Two",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "Demo/Two",
+                assetPattern = "tool2.elf",
+                resolvedFileName = "tool2.elf",
+                cachedBlobPath = blob2.absolutePath,
+                cachedTag = "v2.0",
+                pinnedTag = "v2.0",
+                sizeBytes = 32_768L,
+                sha256Hex = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            )
+        )
+
+        val rawPack = """
+            {
+              "schemaVersion": 1,
+              "packName": "Downloaded Safe Pack",
+              "remoteSources": [
+                { "id": "src-exact", "name": "Tool One", "kind": "GITHUB_RELEASE", "repo": "demo/one", "assetPattern": "*.elf" },
+                { "id": "pack-two", "name": "Tool Two", "kind": "GITHUB_RELEASE", "repo": "demo/two", "assetPattern": "tool2.elf" },
+                { "id": "pack-three", "name": "Tool Three", "kind": "GITHUB_RELEASE", "repo": "demo/three", "assetPattern": "*.elf" }
+              ],
+              "flows": [
+                {
+                  "id": "fl-chain",
+                  "name": "One -> Two",
+                  "steps": [
+                    { "type": "SEND_SOURCE", "sourceId": "src-exact" },
+                    { "type": "SEND_SOURCE", "sourceId": "pack-two" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val pack = PresetPackCodec.decode(rawPack).getOrThrow()
+
+        // Re-import ALL items (including already-downloaded Tool One & manually-added Tool Two)
+        repo.importSelectedFromPresetPack(
+            fullPack = pack,
+            fullRawJson = rawPack,
+            selectedEndpointIndices = emptySet(),
+            selectedSourceIndices = setOf(0, 1, 2),
+            selectedFlowIndices = setOf(0),
+            selectedMacroIndices = emptySet()
+        ).getOrThrow()
+
+        val allSources = repo.binarySources.first()
+        // Zero duplicates: exactly 3 sources (src-exact, src-manual-uuid, pack-three)
+        assertEquals(3, allSources.size)
+
+        val exactAfter = allSources.first { it.id == "src-exact" }
+        assertEquals(blob1.absolutePath, exactAfter.cachedBlobPath)
+        assertEquals("v1.8", exactAfter.pinnedTag)
+        assertEquals("v1.8", exactAfter.cachedTag)
+        assertEquals(65_536L, exactAfter.sizeBytes)
+        assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exactAfter.sha256Hex)
+        assertEquals("v1.9", exactAfter.latestAvailableTag)
+
+        val manualAfter = allSources.first { it.id == "src-manual-uuid" }
+        assertEquals(blob2.absolutePath, manualAfter.cachedBlobPath)
+        assertEquals("v2.0", manualAfter.pinnedTag)
+        assertEquals(32_768L, manualAfter.sizeBytes)
+        assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", manualAfter.sha256Hex)
+
+        // Imported Flow step referencing "pack-two" must be remapped to existing "src-manual-uuid"!
+        val flowSteps = repo.flows.first().single().orderedSteps
+        assertEquals("src-exact", flowSteps[0].sourceId)
+        assertEquals("src-manual-uuid", flowSteps[1].sourceId)
+    }
 }

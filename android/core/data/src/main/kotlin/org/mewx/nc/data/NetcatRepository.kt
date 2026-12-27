@@ -181,12 +181,7 @@ class NetcatRepository(
     ): Result<PresetImportSummary> =
         runCatching {
             val mapped = PresetPackCodec.toEntities(pack)
-            if (mapped.endpoints.isNotEmpty()) db.endpointDao().upsertAll(mapped.endpoints)
-            if (mapped.remoteSources.isNotEmpty()) db.binarySourceDao().upsertAll(mapped.remoteSources)
-            for ((fl, steps) in mapped.flowsWithSteps) {
-                db.flowDao().saveFlowWithSteps(fl, steps)
-            }
-            if (mapped.macros.isNotEmpty()) db.terminalMacroDao().upsertAll(mapped.macros)
+            val merged = mergeAndUpsertPresetEntities(mapped, fullPack = pack)
             if (applyEnabledModules && pack.enableModules.isNotEmpty()) {
                 val lowered = pack.enableModules.map { it.lowercase() }.toSet()
                 prefs.setEnabledModules(
@@ -200,10 +195,10 @@ class NetcatRepository(
                 upsertSavedPresetPackRecord(
                     fullPack = pack,
                     fullRawJson = rawJson ?: PresetPackCodec.encode(pack),
-                    importedEndpointIds = mapped.endpoints.map { it.id },
-                    importedSourceIds = mapped.remoteSources.map { it.id },
-                    importedFlowIds = mapped.flowsWithSteps.map { it.first.id },
-                    importedMacroIds = mapped.macros.map { it.id },
+                    importedEndpointIds = merged.endpointIds,
+                    importedSourceIds = merged.sourceIds,
+                    importedFlowIds = merged.flowIds,
+                    importedMacroIds = merged.macroIds,
                     sourceUrl = sourceUrl,
                     existingPackId = existingPackId
                 ).id
@@ -212,10 +207,10 @@ class NetcatRepository(
             }
             PresetImportSummary(
                 packName = pack.packName,
-                endpointsCount = mapped.endpoints.size,
-                sourcesCount = mapped.remoteSources.size,
-                flowsCount = mapped.flowsWithSteps.size,
-                macrosCount = mapped.macros.size,
+                endpointsCount = merged.endpointIds.size,
+                sourcesCount = merged.sourceIds.size,
+                flowsCount = merged.flowIds.size,
+                macrosCount = merged.macroIds.size,
                 savedPackId = savedId
             )
         }
@@ -223,7 +218,8 @@ class NetcatRepository(
     /**
      * Imports only the user-selected indices from [fullPack] while storing [fullRawJson] in the
      * Preset Manager so users can later re-open the cherry-picker to add remaining entries or
-     * cleanly remove the imported subset.
+     * cleanly remove the imported subset. Existing library items (matched by ID or canonical repo /
+     * URL / host) preserve their downloaded blobs, pinned versions, SHA-256 hashes, and RTT data.
      */
     suspend fun importSelectedFromPresetPack(
         fullPack: PresetPackV1,
@@ -247,12 +243,7 @@ class NetcatRepository(
             macros = fullPack.macros.filterIndexed { idx, _ -> idx in selectedMacroIndices }
         )
         val mapped = PresetPackCodec.toEntities(subsetPack)
-        if (mapped.endpoints.isNotEmpty()) db.endpointDao().upsertAll(mapped.endpoints)
-        if (mapped.remoteSources.isNotEmpty()) db.binarySourceDao().upsertAll(mapped.remoteSources)
-        for ((fl, steps) in mapped.flowsWithSteps) {
-            db.flowDao().saveFlowWithSteps(fl, steps)
-        }
-        if (mapped.macros.isNotEmpty()) db.terminalMacroDao().upsertAll(mapped.macros)
+        val merged = mergeAndUpsertPresetEntities(mapped, fullPack = fullPack)
         if (applyEnabledModules && fullPack.enableModules.isNotEmpty()) {
             val lowered = fullPack.enableModules.map { it.lowercase() }.toSet()
             prefs.setEnabledModules(
@@ -265,20 +256,145 @@ class NetcatRepository(
         val saved = upsertSavedPresetPackRecord(
             fullPack = fullPack,
             fullRawJson = fullRawJson,
-            importedEndpointIds = mapped.endpoints.map { it.id },
-            importedSourceIds = mapped.remoteSources.map { it.id },
-            importedFlowIds = mapped.flowsWithSteps.map { it.first.id },
-            importedMacroIds = mapped.macros.map { it.id },
+            importedEndpointIds = merged.endpointIds,
+            importedSourceIds = merged.sourceIds,
+            importedFlowIds = merged.flowIds,
+            importedMacroIds = merged.macroIds,
             sourceUrl = sourceUrl,
             existingPackId = existingPackId
         )
         PresetImportSummary(
             packName = fullPack.packName,
-            endpointsCount = mapped.endpoints.size,
-            sourcesCount = mapped.remoteSources.size,
-            flowsCount = mapped.flowsWithSteps.size,
-            macrosCount = mapped.macros.size,
+            endpointsCount = merged.endpointIds.size,
+            sourcesCount = merged.sourceIds.size,
+            flowsCount = merged.flowIds.size,
+            macrosCount = merged.macroIds.size,
             savedPackId = saved.id
+        )
+    }
+
+    private data class MergedPresetIds(
+        val endpointIds: List<String>,
+        val sourceIds: List<String>,
+        val flowIds: List<String>,
+        val macroIds: List<String>
+    )
+
+    /**
+     * Merges incoming preset entities against existing Room records so re-importing or applying a
+     * preset pack NEVER wipes already-downloaded binaries, pinned version tags, SHA-256 digests,
+     * rollback state, or endpoint RTT measurements, and never duplicates manually-added repos.
+     */
+    private suspend fun mergeAndUpsertPresetEntities(
+        mapped: org.mewx.nc.data.preset.MappedPresetEntities,
+        fullPack: PresetPackV1? = null
+    ): MergedPresetIds {
+        val existingEndpoints = db.endpointDao().getAll()
+        val existingSources = db.binarySourceDao().getAll()
+        val existingFlows = db.flowDao().getAllWithSteps()
+        val existingMacros = db.terminalMacroDao().getAll()
+
+        val endpointIdRemap = HashMap<String, String>()
+        fullPack?.endpoints?.forEach { dto ->
+            if (dto.id.isNotBlank()) {
+                PresetPackCodec.findMatchingEndpoint(dto, existingEndpoints)?.let { match ->
+                    endpointIdRemap[dto.id] = match.id
+                }
+            }
+        }
+        val mergedEndpoints = mapped.endpoints.map { incoming ->
+            val match = PresetPackCodec.findMatchingEndpointEntity(incoming, existingEndpoints)
+            if (match != null) {
+                endpointIdRemap[incoming.id] = match.id
+                match.copy(
+                    name = incoming.name.ifBlank { match.name },
+                    bindToWifiLan = incoming.bindToWifiLan,
+                    halfCloseOnEof = incoming.halfCloseOnEof,
+                    readReplyTimeoutMs = incoming.readReplyTimeoutMs,
+                    waitForPortTimeoutSec = incoming.waitForPortTimeoutSec
+                )
+            } else {
+                endpointIdRemap[incoming.id] = incoming.id
+                incoming
+            }
+        }
+        if (mergedEndpoints.isNotEmpty()) db.endpointDao().upsertAll(mergedEndpoints)
+
+        val sourceIdRemap = HashMap<String, String>()
+        fullPack?.remoteSources?.forEach { dto ->
+            if (dto.id.isNotBlank()) {
+                PresetPackCodec.findMatchingSource(dto, existingSources)?.let { match ->
+                    sourceIdRemap[dto.id] = match.id
+                }
+            }
+        }
+        val mergedSources = mapped.remoteSources.map { incoming ->
+            val match = PresetPackCodec.findMatchingSourceEntity(incoming, existingSources)
+            if (match != null) {
+                sourceIdRemap[incoming.id] = match.id
+                // Preserve ALL downloaded/version-pinned/rollback/integrity state on existing rows!
+                match.copy(
+                    name = incoming.name.ifBlank { match.name },
+                    tag = incoming.tag.ifBlank { match.tag },
+                    pinnedTag = match.pinnedTag?.takeIf { it.isNotBlank() }
+                        ?: match.cachedTag?.takeIf { it.isNotBlank() }
+                        ?: incoming.pinnedTag
+                )
+            } else {
+                sourceIdRemap[incoming.id] = incoming.id
+                incoming
+            }
+        }
+        if (mergedSources.isNotEmpty()) db.binarySourceDao().upsertAll(mergedSources)
+
+        val mergedFlowIds = mutableListOf<String>()
+        for ((incomingFlow, incomingSteps) in mapped.flowsWithSteps) {
+            val match = PresetPackCodec.findMatchingFlowEntity(incomingFlow, existingFlows)
+            val resolvedFlow = if (match != null) {
+                match.flow.copy(
+                    name = incomingFlow.name.ifBlank { match.flow.name },
+                    description = incomingFlow.description.ifBlank { match.flow.description }
+                )
+            } else {
+                incomingFlow
+            }
+            val remappedSteps = incomingSteps.map { step ->
+                val resolvedSourceId = step.sourceId?.let { origId ->
+                    sourceIdRemap[origId] ?: origId
+                }
+                val resolvedEndpointId = step.endpointId?.let { origId ->
+                    endpointIdRemap[origId] ?: origId
+                }
+                step.copy(
+                    flowId = resolvedFlow.id,
+                    sourceId = resolvedSourceId,
+                    endpointId = resolvedEndpointId
+                )
+            }
+            db.flowDao().saveFlowWithSteps(resolvedFlow, remappedSteps)
+            mergedFlowIds += resolvedFlow.id
+        }
+
+        val mergedMacros = mapped.macros.map { incoming ->
+            val match = PresetPackCodec.findMatchingMacroEntity(incoming, existingMacros)
+            if (match != null) {
+                match.copy(
+                    label = incoming.label.ifBlank { match.label },
+                    payload = incoming.payload,
+                    format = incoming.format,
+                    lineEnding = incoming.lineEnding
+                )
+            } else {
+                incoming
+            }
+        }
+        if (mergedMacros.isNotEmpty()) db.terminalMacroDao().upsertAll(mergedMacros)
+
+        return MergedPresetIds(
+            endpointIds = mergedEndpoints.map { it.id },
+            sourceIds = mergedSources.map { it.id },
+            flowIds = mergedFlowIds,
+            macroIds = mergedMacros.map { it.id }
         )
     }
 

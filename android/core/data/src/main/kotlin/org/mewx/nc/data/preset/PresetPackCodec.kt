@@ -294,4 +294,170 @@ object PresetPackCodec {
             }
         )
     }
+
+    fun findMatchingEndpoint(
+        dto: PresetEndpointDto,
+        existing: List<EndpointEntity>
+    ): EndpointEntity? {
+        if (dto.id.isNotBlank()) {
+            existing.firstOrNull { it.id == dto.id }?.let { return it }
+        }
+        val targetHost = dto.host.trim()
+        return existing.firstOrNull {
+            it.host.trim().equals(targetHost, ignoreCase = true) && it.port == dto.port
+        }
+    }
+
+    fun findMatchingEndpointEntity(
+        incoming: EndpointEntity,
+        existing: List<EndpointEntity>
+    ): EndpointEntity? {
+        existing.firstOrNull { it.id == incoming.id }?.let { return it }
+        val targetHost = incoming.host.trim()
+        return existing.firstOrNull {
+            it.host.trim().equals(targetHost, ignoreCase = true) && it.port == incoming.port
+        }
+    }
+
+    fun findMatchingSource(
+        dto: PresetRemoteSourceDto,
+        existing: List<BinarySourceEntity>
+    ): BinarySourceEntity? {
+        if (dto.id.isNotBlank()) {
+            existing.firstOrNull { it.id == dto.id }?.let { return it }
+        }
+        val kind = runCatching { BinarySourceKind.valueOf(dto.kind.uppercase()) }.getOrNull() ?: return null
+        val targetPattern = dto.assetPattern.trim().ifBlank { "*" }
+        return when (kind) {
+            BinarySourceKind.GITHUB_RELEASE -> {
+                val repo = dto.repo?.trim()?.takeIf { it.isNotBlank() } ?: return null
+                existing.firstOrNull { cur ->
+                    cur.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
+                        DefaultRemoteSourceFetcher.isSameRepo(cur.uriOrUrl, repo) &&
+                        cur.assetPattern.trim().ifBlank { "*" }.equals(targetPattern, ignoreCase = true)
+                }
+            }
+            BinarySourceKind.HTTPS_URL -> {
+                val url = dto.url?.trim()?.takeIf { it.isNotBlank() } ?: return null
+                existing.firstOrNull { cur ->
+                    cur.kindEnum() == BinarySourceKind.HTTPS_URL &&
+                        cur.uriOrUrl.trim().equals(url, ignoreCase = true)
+                }
+            }
+            BinarySourceKind.LOCAL_SAF -> null
+        }
+    }
+
+    fun findMatchingSourceEntity(
+        incoming: BinarySourceEntity,
+        existing: List<BinarySourceEntity>
+    ): BinarySourceEntity? {
+        existing.firstOrNull { it.id == incoming.id }?.let { return it }
+        val kind = incoming.kindEnum()
+        val targetPattern = incoming.assetPattern.trim().ifBlank { "*" }
+        return when (kind) {
+            BinarySourceKind.GITHUB_RELEASE -> existing.firstOrNull { cur ->
+                cur.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
+                    DefaultRemoteSourceFetcher.isSameRepo(cur.uriOrUrl, incoming.uriOrUrl) &&
+                    cur.assetPattern.trim().ifBlank { "*" }.equals(targetPattern, ignoreCase = true)
+            }
+            BinarySourceKind.HTTPS_URL -> existing.firstOrNull { cur ->
+                cur.kindEnum() == BinarySourceKind.HTTPS_URL &&
+                    cur.uriOrUrl.trim().equals(incoming.uriOrUrl.trim(), ignoreCase = true)
+            }
+            BinarySourceKind.LOCAL_SAF -> null
+        }
+    }
+
+    fun findMatchingFlow(
+        dto: PresetFlowDto,
+        existing: List<FlowWithSteps>
+    ): FlowWithSteps? {
+        if (dto.id.isNotBlank()) {
+            existing.firstOrNull { it.flow.id == dto.id }?.let { return it }
+        }
+        val targetName = dto.name.trim()
+        return existing.firstOrNull { it.flow.name.trim().equals(targetName, ignoreCase = true) }
+    }
+
+    fun findMatchingFlowEntity(
+        incoming: FlowEntity,
+        existing: List<FlowWithSteps>
+    ): FlowWithSteps? {
+        existing.firstOrNull { it.flow.id == incoming.id }?.let { return it }
+        val targetName = incoming.name.trim()
+        return existing.firstOrNull { it.flow.name.trim().equals(targetName, ignoreCase = true) }
+    }
+
+    fun findMatchingMacro(
+        dto: PresetMacroDto,
+        existing: List<TerminalMacroEntity>
+    ): TerminalMacroEntity? {
+        if (dto.id.isNotBlank()) {
+            existing.firstOrNull { it.id == dto.id }?.let { return it }
+        }
+        val targetLabel = dto.label.trim()
+        return existing.firstOrNull {
+            it.label.trim().equals(targetLabel, ignoreCase = true) &&
+                it.payload == dto.payload &&
+                it.format.equals(dto.format, ignoreCase = true)
+        }
+    }
+
+    fun findMatchingMacroEntity(
+        incoming: TerminalMacroEntity,
+        existing: List<TerminalMacroEntity>
+    ): TerminalMacroEntity? {
+        existing.firstOrNull { it.id == incoming.id }?.let { return it }
+        val targetLabel = incoming.label.trim()
+        return existing.firstOrNull {
+            it.label.trim().equals(targetLabel, ignoreCase = true) &&
+                it.payload == incoming.payload &&
+                it.format.equals(incoming.format, ignoreCase = true)
+        }
+    }
+
+    /**
+     * Counts how many distinct items belonging to [pack] (or previously tracked IDs from a saved
+     * preset record) currently exist in the user's live library, matching by both exact ID and
+     * canonical remote repo/URL/host/flow/macro identity so manually-added ELFs are recognized too.
+     */
+    fun countPackItemsInLibrary(
+        pack: PresetPackV1?,
+        endpoints: List<EndpointEntity>,
+        sources: List<BinarySourceEntity>,
+        flows: List<FlowWithSteps>,
+        macros: List<TerminalMacroEntity>,
+        trackedEndpointIds: Collection<String> = emptyList(),
+        trackedSourceIds: Collection<String> = emptyList(),
+        trackedFlowIds: Collection<String> = emptyList(),
+        trackedMacroIds: Collection<String> = emptyList()
+    ): Int {
+        val liveEpIds = endpoints.mapTo(HashSet()) { it.id }
+        val liveSrcIds = sources.mapTo(HashSet()) { it.id }
+        val liveFlowIds = flows.mapTo(HashSet()) { it.flow.id }
+        val liveMacroIds = macros.mapTo(HashSet()) { it.id }
+
+        val matchedEpIds = trackedEndpointIds.filterTo(HashSet()) { it in liveEpIds }
+        val matchedSrcIds = trackedSourceIds.filterTo(HashSet()) { it in liveSrcIds }
+        val matchedFlowIds = trackedFlowIds.filterTo(HashSet()) { it in liveFlowIds }
+        val matchedMacroIds = trackedMacroIds.filterTo(HashSet()) { it in liveMacroIds }
+
+        if (pack != null) {
+            pack.endpoints.forEach { dto ->
+                findMatchingEndpoint(dto, endpoints)?.let { matchedEpIds.add(it.id) }
+            }
+            pack.remoteSources.forEach { dto ->
+                findMatchingSource(dto, sources)?.let { matchedSrcIds.add(it.id) }
+            }
+            pack.flows.forEach { dto ->
+                findMatchingFlow(dto, flows)?.let { matchedFlowIds.add(it.flow.id) }
+            }
+            pack.macros.forEach { dto ->
+                findMatchingMacro(dto, macros)?.let { matchedMacroIds.add(it.id) }
+            }
+        }
+
+        return matchedEpIds.size + matchedSrcIds.size + matchedFlowIds.size + matchedMacroIds.size
+    }
 }

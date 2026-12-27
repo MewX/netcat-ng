@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.mewx.nc.R
+import org.mewx.nc.data.db.BinarySourceEntity
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.data.preset.PresetRemoteSourceDto
@@ -62,6 +63,7 @@ import org.mewx.nc.ui.theme.MonoTelemetryStyle
 fun CommunityPresetPickerSheet(
     initialPackIndex: Int = 0,
     existingSourceIds: Set<String> = emptySet(),
+    existingSources: List<BinarySourceEntity> = emptyList(),
     onLoadFullPack: (rawJson: String, packName: String) -> Unit,
     onAddSelectedSources: (pack: PresetPackV1, selectedSources: List<PresetRemoteSourceDto>) -> Unit,
     onDismiss: () -> Unit
@@ -217,7 +219,9 @@ fun CommunityPresetPickerSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (src.id.isNotBlank() && src.id in existingSourceIds) {
+                            val alreadyInLibrary = (src.id.isNotBlank() && src.id in existingSourceIds) ||
+                                PresetPackCodec.findMatchingSource(src, existingSources) != null
+                            if (alreadyInLibrary) {
                                 Text(
                                     text = stringResource(R.string.preset_already_added),
                                     style = MaterialTheme.typography.labelSmall,

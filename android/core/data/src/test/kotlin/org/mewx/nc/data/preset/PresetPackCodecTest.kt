@@ -119,6 +119,84 @@ class PresetPackCodecTest {
     }
 
     @Test
+    fun countPackItemsInLibraryMatchesBothExactIdAndCanonicalRepoUrl() {
+        val pack = PresetPackV1(
+            schemaVersion = 1,
+            packName = "Mixed Pack",
+            endpoints = listOf(
+                PresetEndpointDto(id = "ep-pack", name = "Lab", host = "192.168.1.50", port = 9021)
+            ),
+            remoteSources = listOf(
+                PresetRemoteSourceDto(
+                    id = "pack-probe",
+                    name = "Debug Probe",
+                    kind = "GITHUB_RELEASE",
+                    repo = "raspberrypi/debugprobe",
+                    assetPattern = "debugprobe.elf"
+                ),
+                PresetRemoteSourceDto(
+                    id = "pack-bm",
+                    name = "Black Magic",
+                    kind = "GITHUB_RELEASE",
+                    repo = "blackmagic-debug/blackmagic",
+                    assetPattern = "*riscv*.elf"
+                ),
+                PresetRemoteSourceDto(
+                    id = "pack-direct",
+                    name = "Direct BIN",
+                    kind = "HTTPS_URL",
+                    url = "https://example.org/test.bin"
+                )
+            )
+        )
+
+        // User already added Debug Probe manually with a random UUID & case-variant repo, and Black Magic by exact ID
+        val liveSources = listOf(
+            BinarySourceEntity(
+                id = "src-manual-uuid-1",
+                name = "My Debug Probe",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "https://github.com/RaspberryPi/DebugProbe",
+                assetPattern = "debugprobe.elf"
+            ),
+            BinarySourceEntity(
+                id = "pack-bm",
+                name = "Black Magic",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "blackmagic-debug/blackmagic",
+                assetPattern = "*riscv*.elf"
+            )
+        )
+        val liveEndpoints = listOf(
+            org.mewx.nc.data.db.EndpointEntity(
+                id = "ep-manual-uuid",
+                name = "Custom Name",
+                host = "192.168.1.50",
+                port = 9021
+            )
+        )
+
+        // Even with empty trackedSourceIds, countPackItemsInLibrary detects all 3 live items without double counting!
+        val count = PresetPackCodec.countPackItemsInLibrary(
+            pack = pack,
+            endpoints = liveEndpoints,
+            sources = liveSources,
+            flows = emptyList(),
+            macros = emptyList(),
+            trackedSourceIds = listOf("pack-bm") // overlaps with decoded pack -> must NOT double-count
+        )
+        assertEquals(3, count)
+        assertEquals(
+            "https://github.com/raspberrypi/debugprobe",
+            org.mewx.nc.engine.DefaultRemoteSourceFetcher.buildProjectUrl("raspberrypi/debugprobe")
+        )
+        assertEquals(
+            "https://codeberg.org/alice/fw",
+            org.mewx.nc.engine.DefaultRemoteSourceFetcher.buildProjectUrl("https://codeberg.org/alice/fw.git")
+        )
+    }
+
+    @Test
     fun embeddedElfDemoPresetPackInRepoRootDecodesCleanly() {
         // Test CWD is android/core/data, so repo root is ../../..
         val demoFile = java.io.File("../../../presets/embedded-elf-demo.ncng.json")

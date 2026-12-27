@@ -273,6 +273,10 @@ private fun NetcatRootApp(
                 existingSourceIds = remember(sources) { sources.map { it.id }.toSet() },
                 existingFlowIds = remember(flows) { flows.map { it.flow.id }.toSet() },
                 existingMacroIds = remember(macros) { macros.map { it.id }.toSet() },
+                existingEndpoints = endpoints,
+                existingSources = sources,
+                existingFlows = flows,
+                existingMacros = macros,
                 hasAnyEndpoints = endpoints.isNotEmpty(),
                 onImportSelected = { epIdxs, srcIdxs, flowIdxs, macroIdxs ->
                     pendingGlobalImport = null
