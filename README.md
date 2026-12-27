@@ -45,28 +45,32 @@
 
 **Netcat NG** (`org.mewx.nc`) brings the Unix **[Netcat (`nc`)](https://en.wikipedia.org/wiki/Netcat)** philosophy to modern Android with a clean, tactile **Material Design 3 Expressive** interface. Whether you want a distraction-free 2-tab **Quick File & ELF Sender** (for embedded boards, homelabs, or **PS5 / PS4 homebrew ELF loaders** like `kstuff-ng`, `ShadowMount+`, `ftpsrv`, and `websrv`) or a full 4-tab **Netcat Toolkit (Pro)** (`Stream`, `Listen nc -l`, `Terminal`, `Hosts`), Netcat NG adapts to your workflow while running **100% locally** with zero analytics, zero ads, and zero backend servers.
 
-Both editions share the exact same `applicationId` (`org.mewx.nc`), R8 optimization (`< 5 MiB` AAB), and core pure-Kotlin engine, while isolating optional community presets at compile time:
+Both editions share the exact same `applicationId` (`org.mewx.nc`), R8 optimization (`~5.2 MiB` AAB / `~2.1 MiB` APK), and core pure-Kotlin engine, while isolating optional community presets at compile time:
 
 | Edition | Distribution | Out-of-the-Box State | Preset Packs & Remote Sources |
 | :--- | :--- | :--- | :--- |
-| **`play`** | Google Play Store | Strictly neutral & blank (`android/app/src/play/`) | Bring your own local SAF files, public GitHub/Forgejo/HTTPS URLs, or `.ncng.json` preset packs |
-| **`foss`** | GitHub Releases | Source-isolated community catalog (`android/app/src/foss/`) | Everything in `play`, plus optional built-in **PS5 / PS4** & community ELF repository presets (`kstuff-ng`, `ShadowMount+`, `ftpsrv`, etc. via `Pick Repos…` / `Load All`) |
+| **`play`** | Google Play Store | Strictly neutral & blank (`android/app/src/play/`) | Bring your own local SAF files, public GitHub/Forgejo/HTTPS URLs, or import `.ncng.json` packs via Clipboard Paste, HTTPS URL, or File (with Cherry-Pick) |
+| **`foss`** | GitHub Releases (`netcat-ng-foss-release.v*.apk`) | Source-isolated community catalog (`android/app/src/foss/`) | Everything in `play`, plus optional built-in **PS5 / PS4** & community ELF repository presets (`kstuff-ng`, `ShadowMount+`, `ftpsrv`, etc. via `Pick Repos…` / `Load All`) |
 
 ---
 
 ## <a id="highlights"></a>Key Highlights
 
-- **Raw TCP & BIN/ELF Binary Streaming (`nc host port < file`)**:
-  - Stream local SAF files, pinned GitHub/Forgejo Release assets, or HTTPS URLs with buffered `128 KiB` transfers, proper TCP `shutdownOutput()` half-close, peer reply capture (`UTF-8` / `HEX`), live `MB/s` throughput, M3E wavy progress, and end-to-end **SHA-256** verification.
-  - **Download-First & Versioned Releases**: Pin a specific tag (e.g., `v1.8`), get non-intrusive card-bottom update banners (`Update available → v1.9`) with one-tap upgrade & offline rollback, plus resilient handling for deleted releases, upstream hash drift, DMCA blocks, and repository transfers.
+- **Raw TCP/UDP & BIN/ELF Binary Streaming (`nc host port < file`)**:
+  - Stream local SAF files, pinned GitHub/Forgejo Release assets, or HTTPS URLs with buffered `128 KiB` transfers, proper TCP `shutdownOutput()` half-close (`-N` / `-q`), UDP streaming (`-u`), dual-stack IPv4/IPv6 (`-4`/`-6`), pure-JDK **TLS (`-c`/`--ssl`)**, **SOCKS4/5 & HTTP CONNECT proxy (`-X`/`-x`)**, peer reply capture (`UTF-8` / `HEX`), live `MB/s` throughput, M3E wavy progress, and end-to-end **SHA-256** verification.
+  - **Download-First, Digest-Verified & Versioned Releases**: Verifies upstream GitHub API `digest` (SHA-256) and `Content-Length`/`asset.size` truncation guards on initial download, upgrades, and version-picker installs. Pin a specific tag (e.g., `v1.8`), get non-intrusive card-bottom update banners (`Update available → v1.9`) with one-tap upgrade & offline rollback, plus TOFU & disaster resilience for deleted releases, upstream hash drift, DMCA blocks, and repository transfers.
   - **Silent Daily Auto-Update Check**: Optional 24-hour background metadata check when opening the app, plus hot app-scoped `StateFlow` caching and reachability probe caching for **zero-flash** tab switching.
+- **Portable Preset Manager (`.ncng.json`)**:
+  - Import packs from **Clipboard Paste** (auto-detects raw JSON or `https://` URLs), **HTTPS URL** (with 1-tap refresh for upstream updates), or **local `.ncng.json` files** through a unified **Preview & Cherry-Pick Sheet** (works identically on Play and FOSS editions).
+  - Save your current setup as a reusable local preset, re-open any saved pack to cherry-pick additional repos, copy/export JSON, or cleanly delete either the preset record alone or its linked items & cached blobs.
 - **Chained Quick Flows & Batch Manage**:
   - Compose multi-step pipelines (`Wait for Port` → `Send File` → `Delay (3s)` → `Send Packet`) executed sequentially with live step progress, cumulative byte tracking, and instant cancellation.
   - Select multiple files in **Manage** mode to **Select All**, **Create Flow**, or **Delete** with automatic referential cleanup of dependent Quick Flows and disk blobs.
-- **LAN Listener (`nc -l`)**:
-  - Receive incoming raw TCP binary streams directly into any user-selected SAF file (`nc -l -p 9021 > out.bin`), or spin up an ephemeral TCP/UDP log server with copyable CLI commands, QR code sharing, and mDNS (`_netcat-ng._tcp`) broadcast.
+- **LAN Listener (`nc -l`) & Pro Netcat CLI Compatibility**:
+  - Receive incoming raw TCP binary streams directly into any user-selected SAF file (`nc -l -p 9021 > out.bin`), keep-open multi-connection mode (`-k`), or spin up an ephemeral TCP/UDP log server with copyable CLI commands, QR code sharing, and mDNS (`_netcat-ng._tcp`) broadcast.
+  - Safe `nc` / `ncat` command parser & live CLI formatter (strictly rejecting remote shell execution flags like `-e` / `--exec` / `--sh-exec`).
 - **Interactive TCP/UDP Socket Terminal**:
-  - Real-time bidirectional console with **`UTF-8`**, **`HEX`**, and **`Dual` (UTF-8 + HEX dump)** views, live `TX`/`RX` byte counters, customizable line endings (`LF` / `CRLF` / `None`), pinned Macro Chips, session log export, and automatic history summarization on disconnect.
+  - Real-time bidirectional console with **`UTF-8`**, **`HEX`**, and **`Dual` (UTF-8 + HEX dump)** views, live `TX`/`RX` byte counters, customizable line endings (`LF` / `CRLF` / `None`), connect/idle timeouts (`-w`), source binding (`-s`/`-p`), line delay (`-i`), TLS/proxy options, pinned Macro Chips, session log export, and automatic history summarization on disconnect.
 - **Built for Real-World Android Networks**:
   - Forced Wi-Fi / Ethernet LAN routing (`Network.socketFactory`) so mobile cellular data never hijacks private RFC1918 LAN targets, **Android 17 (API 37) `ACCESS_LOCAL_NETWORK`** diagnostics, foreground service (`FOREGROUND_SERVICE_DATA_SYNC`) Doze protection, and zero-location-permission LAN discovery (mDNS + scoped `/24` single-port sweep).
 - **Material Design 3 Expressive & Cobalt Blue Palette**:
@@ -121,26 +125,19 @@ Netcat NG uses a clean 4-module architecture under `android/` with `:core:netcat
 ```text
 netcat-ng/
 ├── .github/workflows/
-│   ├── ci.yml                              # Unit/Robolectric tests, JaCoCo + Coveralls, play/foss R8 builds, i18n & Play gates
-│   └── release.yml                         # Tagged GitHub Releases (foss APK + SHA-256 checksums + play compliance gate)
-├── branding/
-│   ├── netcat-ng-logo.svg                  # Master 512x512 vector logo
-│   ├── netcat-ng-logo-fullbleed.svg        # Full-bleed square source SVG
-│   ├── play-store-icon-512.png             # 512x512 32-bit RGBA Play Console icon
-│   └── screenshots/pixel8-live/            # Real Pixel 8 PNG captures + 210px .thumb.jpg thumbnails
-├── docs/                                   # Architecture, MD3E design system, milestones, preset schema & release checklist
-├── presets/                                # Neutral .ncng.json v1 preset pack examples
-├── scripts/
-│   ├── generate_launcher_icons.py          # Generates adaptive, monochrome (evenOdd), legacy vectors & Play 512px PNG
-│   ├── verify_i18n.py                      # Enforces <= 10 locales and 100% key/placeholder parity
-│   └── verify_play_compliance.py           # Manifest permission allowlist, size ceiling (< 6 MiB) & play zero-leakage gate
-├── website/                                # Astro 5 static site for https://nc.mewx.org (/, /presets, /privacy, 9 locales) on Cloudflare Pages
-└── android/
+│   ├── ci.yml                              # Unit/Robolectric tests, JaCoCo + Coveralls, play/foss R8 builds, preset sync, i18n & Play gates
+│   └── release.yml                         # Tagged GitHub Releases (netcat-ng-foss-release.v*.apk + Play AAB artifact + R8 mappings + SHA-256)
+├── branding/                               # [branding/README.md] Master SVG logos, Play 512px icon, 1024x500 Feature Graphic & Pixel 8 screenshots
+├── docs/                                   # [docs/README.md] Architecture, MD3E design system, milestones, preset schema & release checklist
+├── presets/                                # [presets/README.md] Synced .ncng.json v1 preset packs (ps5-core, ps5-extended, ps4-community, embedded-elf-demo)
+├── scripts/                                # [scripts/README.md] Launcher icon & Feature Graphic generators, preset sync, i18n & Play compliance gates
+├── website/                                # [website/README.md] Astro 5 static site for https://nc.mewx.org (/, /presets, /privacy, 9 locales) on Cloudflare Pages
+└── android/                                # [android/README.md] 4-module pure-Kotlin & Jetpack Compose Android project
     ├── core/
-    │   ├── netcat/                         # [:core:netcat] Pure JVM engine (RawTcpFileSender, FlowRunner, TcpFileReceiver, InteractiveSocketSession, RemoteSourceFetcher, HexCodec)
+    │   ├── netcat/                         # [:core:netcat] Pure JVM engine (TCP/UDP streaming, TLS, SOCKS/HTTP proxy, FlowRunner, nc CLI parser/formatter, RemoteSourceFetcher)
     │   ├── network/                        # [:core:network] LocalNetworkBinder (Wi-Fi/Ethernet SocketFactory), LanDiscoveryEngine (mDNS + /24 sweep), LocalNetworkPermissionGuard (API 37+)
-    │   └── data/                           # [:core:data] Room SQLite (WAL), DataStore preferences, RemoteSourceVersionManager, PresetPackCodec (.ncng.json)
-    └── app/                                # [:app] Jetpack Compose M3E UI, TransferCoordinator, ForegroundService, play/ vs foss/ flavor catalogs
+    │   └── data/                           # [:core:data] Room SQLite v5 (WAL + SavedPresetPackEntity), DataStore preferences, RemoteSourceVersionManager, PresetPackCodec (.ncng.json)
+    └── app/                                # [:app] Jetpack Compose M3E UI, Preset Manager, TransferCoordinator, ForegroundService, play/ vs foss/ flavor catalogs
 ```
 
 ---
@@ -174,11 +171,11 @@ cd android
 # 2. Install FOSS debug build to a connected device (Work Profile User 0 enforced automatically)
 ./gradlew :app:installFossDebug
 
-# 3. Build R8-minified release artifacts (play AAB/APK & foss APK)
+# 3. Build R8-minified release artifacts (play AAB + versioned play/foss APKs: netcat-ng-<flavor>-release.v<versionName>.<versionCode>.apk)
 ./gradlew :app:bundlePlayRelease :app:assemblePlayRelease :app:assembleFossRelease
 ```
 
-Run automated quality & Play compliance gates from the repository root:
+Run automated quality, sync & Play compliance gates from the repository root:
 
 ```bash
 # Verify 100% i18n key & printf placeholder parity (<= 10 locales cap)
@@ -187,15 +184,19 @@ python scripts/verify_i18n.py --res-dir android/app/src/main/res --max-locales 1
 # Verify Play Store compliance (allowlisted permissions, zero foss leakage, < 6.0 MiB)
 python scripts/verify_play_compliance.py --android-dir android --variant playRelease --max-mb 6.0
 
-# Regenerate Android adaptive/monochrome/legacy vector icons & Play 512px PNG from branding/netcat-ng-logo.svg
+# Sync & verify .ncng.json packs across FOSS FlavorPresetCatalog.kt, presets/, and website/public/presets/
+python scripts/sync_preset_packs.py --check
+
+# Regenerate Android launcher vectors, Play 512px icon, and 1024x500 Feature Graphic
 python scripts/generate_launcher_icons.py
+python scripts/generate_play_feature_graphic.py
 ```
 
 ---
 
 ## <a id="i18n"></a>Localization (i18n)
 
-Netcat NG ships with **9 complete locales** (334 verified translatable keys, Android 13+ per-app language support via `locales_config.xml`):
+Netcat NG ships with **9 complete locales** (402 verified translatable keys, Android 13+ per-app language support via `locales_config.xml`):
 
 `English (en)` · `日本語 (ja)` · `简体中文 (zh-CN)` · `繁體中文 (zh-TW)` · `Español (es)` · `Português do Brasil (pt-BR)` · `Русский (ru)` · `Deutsch (de)` · `Français (fr)`
 
@@ -209,7 +210,11 @@ Netcat NG ships with **9 complete locales** (334 verified translatable keys, And
 - [docs/PRESET_PACKS.md](docs/PRESET_PACKS.md) — Portable `.ncng.json` v1 preset pack specification
 - [docs/MILESTONES.md](docs/MILESTONES.md) — Engineering milestones & completion checklist
 - [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) — Pre-release compliance, permission gates, and Play Console checklist
-- [branding/README.md](branding/README.md) — Official SVG logo, Play Store 512×512 PNG, and live Pixel 8 screenshot index
+- [branding/README.md](branding/README.md) — Official SVG logo, Play Store 512×512 PNG, 1024×500 Feature Graphic, and live Pixel 8 screenshot index
+- [presets/README.md](presets/README.md) — Synced `.ncng.json` v1 preset pack catalog & import guide
+- [scripts/README.md](scripts/README.md) — Build, asset generation, preset sync, i18n, and Play compliance scripts
+- [android/README.md](android/README.md) — 4-module Android architecture, flavor isolation, and Gradle build guide
+- [website/README.md](website/README.md) — Astro 5 official site (`nc.mewx.org`) & Cloudflare Pages deployment guide
 
 ---
 

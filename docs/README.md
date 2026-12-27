@@ -15,7 +15,7 @@ Welcome to the design and engineering documentation for **Netcat NG: TCP & ELF S
 ## Core Identity Snapshot
 
 - **Repository**: `MewX/netcat-ng` (`Apache-2.0`)
-- **Official Website (Deferred Cloudflare Pages)**: `https://nc.mewx.org` *(routes: `/`, `/presets`, `/privacy`; planned domain redirects: `netcat.mewx.org`, `netcat-ng.mewx.org`, `netcatng.mewx.org` → `nc.mewx.org`)*
+- **Official Website (Cloudflare Pages)**: `https://nc.mewx.org` *(built in `website/`; routes: `/`, `/presets`, `/privacy`; domain redirects: `netcat.mewx.org`, `netcat-ng.mewx.org`, `netcatng.mewx.org` → `nc.mewx.org`)*
 - **App / Icon Display Name**: `Netcat NG: TCP & ELF Stream` (27 chars; Play Store Title ≤ 30 chars; compact launcher label option: `Netcat NG`)
 - **Play Store Short Description (79 chars)**: `Your all-in-one modern Netcat: stream BIN/ELF over TCP, nc -l & socket console.`
 - **Package ID (`applicationId`)**: `org.mewx.nc`

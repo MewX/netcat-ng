@@ -7,8 +7,8 @@ Static **Astro 5** marketing, preset documentation, interactive `.ncng.json` bui
 - **Material Design 3 Expressive + Cobalt/Midnight Palette**: Synced with the Android app's Cobalt Light & Deep Cobalt Night (`#050D21` + `#003791` / `#1240BF` + `#00E8BA`) design tokens.
 - **9-Locale i18n (Default: English)**: Matches all 9 locales shipped in the Android app (`en`, `ja`, `zh-CN`, `zh-TW`, `es`, `pt-BR`, `ru`, `de`, `fr`), switchable live via the header dropdown or `?lang=<code>` query parameter.
 - **Routes**:
-  - `/` — Landing page, bento features, 6-shot real Pixel 8 preview gallery (including live wavy ELF transfer & Quick Flow) with lightbox, and `play` / `foss` dual-flavor overview.
-  - `/presets` — `.ncng.json` Schema v1 documentation, downloadable neutral demo (`/presets/embedded-elf-demo.ncng.json`), and interactive client-side builder + live validator.
+  - `/` — Landing page (Hero pairing light-theme Stream & ELF payload list with dark-theme Dual UTF-8/HEX Socket Terminal), bento features, 6-shot real Pixel 8 preview gallery with lightbox, and `play` / `foss` dual-flavor overview.
+  - `/presets` — Ready-to-Import Preset Catalog (4 packs synced via `scripts/sync_preset_packs.py`: `ps5-core`, `ps5-extended`, `ps4-community`, `embedded-elf-demo` with **Copy URL**, **Copy JSON**, **Customize in Builder**, and **Download**), `.ncng.json` Schema v1 reference, and interactive client-side builder + live validator.
   - `/privacy` — Zero-server / zero-collection Privacy Policy and Android permissions transparency table for Google Play Data Safety.
 
 ## Local Development

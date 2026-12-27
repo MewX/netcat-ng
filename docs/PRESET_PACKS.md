@@ -14,12 +14,13 @@ It lets you share or back up:
 
 ## Quick Start
 
-1. **Try the built-in neutral showcase**: Download [`presets/embedded-elf-demo.ncng.json`](../presets/embedded-elf-demo.ncng.json) (open-source embedded hardware firmware repos such as Raspberry Pi Debug Probe and Black Magic Probe).
-2. **Import into Netcat NG**:
-   - During onboarding: tap **Import Preset Pack (.ncng.json)**
-   - From the Send screen: tap **+ Add → Import Preset Pack (.ncng.json)**
-   - From **Hosts → Presets**: tap **Import**
-3. **Export your own pack**: Open **Hosts → Presets → Export** to generate a `.ncng.json` file from your current endpoints, remote sources, flows, and macros. *(Device-local SAF file URIs are automatically excluded for privacy and portability.)*
+1. **Pick a ready-to-import pack**: Browse [`presets/`](../presets/README.md) or **`https://nc.mewx.org/presets`** (includes the neutral `embedded-elf-demo.ncng.json` showcase plus synced community packs; public packs omit hardcoded LAN IPs so they bind cleanly to your own active target).
+2. **Import into Netcat NG (Play & FOSS editions alike)**:
+   - Open **Hosts → Presets → Import** (or tap **Import Preset Pack** from Onboarding / Stream empty state).
+   - Tap **Paste from Clipboard** (auto-detects either an `https://…ncng.json` URL or raw JSON), enter an **HTTPS URL** directly (enables 1-tap **Refresh** later), paste JSON manually, or pick a local `.ncng.json` file.
+   - Use the **Preview & Cherry-Pick Sheet** to select only the repositories, flows, hosts, or macros you want (or tap **Import All**).
+3. **Manage, save & export**:
+   - In **Hosts → Presets**, tap **Save Current** to capture your own setup as a reusable local preset, **Pick / Apply** on any saved preset to add remaining items, **↻** to refresh URL-subscribed packs, **Copy JSON / Export** to share, or **Delete** (choosing whether to remove the preset entry only or also clean up its linked library items). *(Device-local SAF file URIs are automatically excluded on export for privacy and portability.)*
 
 ---
 

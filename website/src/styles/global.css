@@ -1241,6 +1241,7 @@ table.spec-table {
 }
 
 .preset-url-bar {
+  position: relative;
   display: block;
   width: 100%;
   max-width: 100%;
@@ -1253,8 +1254,23 @@ table.spec-table {
   font-size: 0.76rem;
   line-height: 1.45;
   color: var(--nc-primary);
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow: hidden;
+}
+
+.preset-url-bar > span {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding-right: 28px;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 44px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 44px), transparent 100%);
+}
+
+.preset-url-bar > span::-webkit-scrollbar {
+  display: none;
 }
 
 .preset-actions-row {
