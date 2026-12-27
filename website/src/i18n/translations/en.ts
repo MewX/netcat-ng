@@ -39,16 +39,19 @@ export const en = {
     'Automate sequential pipelines — Wait for Port → Send File → Delay → Send Packet — with live step progress, cumulative byte tracking, and instant cancellation.',
   'feat.listen.title': 'LAN Listener (nc -l)',
   'feat.listen.body':
-    'Receive incoming TCP streams directly into any SAF file, or host an ephemeral TCP/UDP log server with copyable CLI commands, QR code sharing, and mDNS discovery.',
+    'Receive incoming TCP streams into any SAF file, or host a single/multi-client (-k) TCP/UDP server with copyable nc CLI commands, QR sharing, and mDNS.',
   'feat.terminal.title': 'Interactive UTF-8 & HEX Terminal',
   'feat.terminal.body':
-    'Live bidirectional TCP & UDP socket console with UTF-8, HEX, and Dual dump views, customizable line endings (LF/CRLF/None), pinned Macro Chips, and session log export.',
+    'Bidirectional TCP/UDP & pure-JDK TLS (-c) console over IPv4/IPv6 or SOCKS4/5 & HTTP proxies (-X/-x), with UTF-8/HEX/Dual views, nc CLI paste parser, and Macro Chips.',
   'feat.lan.title': 'Forced Wi-Fi LAN Routing',
   'feat.lan.body':
     'Binds private RFC1918 traffic directly to your Wi-Fi or Ethernet interface so cellular data never hijacks offline routers. Includes Android 17 ACCESS_LOCAL_NETWORK diagnostics and zero-location LAN discovery.',
   'feat.presets.title': 'Portable .ncng.json Presets',
   'feat.presets.body':
     'Import and export plain-text JSON packs containing endpoints, GitHub/HTTPS sources, flows, and macros — with version pinning, rollback, and strict URL & schema validation.',
+
+  'feat.cliStrip.label': 'OpenBSD nc / ncat Wire-Compatible:',
+  'feat.cliStrip.safe': 'Blocks -e / --exec',
 
   // Screenshots Gallery (Home)
   'gallery.eyebrow': 'Real Device Previews',
@@ -78,7 +81,7 @@ export const en = {
   'editions.play.badge': 'Google Play Edition',
   'editions.play.title': 'Clean Neutral Utility',
   'editions.play.desc':
-    'Blank out-of-the-box raw TCP/UDP & binary streaming toolkit built strictly for Google Play compliance (< 5 MiB R8 AAB).',
+    'Blank out-of-the-box raw TCP/UDP & binary streaming toolkit built strictly for Google Play compliance (< 6 MiB R8 AAB).',
   'editions.play.b1': 'Bring your own local SAF files, public GitHub/Forgejo URLs, or .ncng.json packs',
   'editions.play.b2': 'Zero bundled binaries, zero location permission, zero storage-all-files permission',
   'editions.play.b3': 'Automated CI compliance gate auditing permissions & build isolation',
@@ -89,7 +92,8 @@ export const en = {
     'Identical core engine and package ID (org.mewx.nc), published with reproducible SHA-256 checksums on GitHub Releases.',
   'editions.foss.b1': 'Includes everything in the Google Play edition with full 9-locale support',
   'editions.foss.b2': 'Optional PS5 / PS4 & community ELF preset packs (kstuff-ng, ShadowMount+, ftpsrv, etc.) via Pick Repos… or Load All',
-  'editions.foss.b3': '100% auditable Apache-2.0 source code with 71%+ automated test coverage',
+  'editions.foss.b3':
+    '100% auditable Apache-2.0 source code with 75%+ automated test coverage',
 
   // Presets Page
   'presets.eyebrow': 'Schema v1 · Portable Configuration',

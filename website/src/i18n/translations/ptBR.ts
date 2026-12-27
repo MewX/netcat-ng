@@ -38,16 +38,19 @@ export const ptBR: TranslationDict = {
     'Automatize pipelines — Aguardar Porta → Enviar Arquivo → Atraso → Enviar Pacote — com progresso ao vivo, bytes acumulados e cancelamento instantâneo.',
   'feat.listen.title': 'Receptor LAN (nc -l)',
   'feat.listen.body':
-    'Receba fluxos TCP diretamente em qualquer arquivo SAF, ou inicie um servidor temporário TCP/UDP com comandos copiáveis, QR Code e mDNS.',
+    'Receba streams TCP direto em qualquer arquivo SAF ou rode um servidor TCP/UDP único/persistente (-k) com comandos nc copiáveis, QR Code e mDNS.',
   'feat.terminal.title': 'Terminal Interativo UTF-8 e HEX',
   'feat.terminal.body':
-    'Console TCP/UDP bidirecional em tempo real com modos UTF-8, HEX e Dual, quebras de linha personalizáveis (LF/CRLF/Nenhuma), Macro Chips e exportação de log.',
+    'Console bidirecional TCP/UDP e TLS JDK puro (-c) sobre IPv4/IPv6 ou proxies SOCKS4/5 e HTTP (-X/-x), modos UTF-8/HEX/Dual, parser CLI nc e macros.',
   'feat.lan.title': 'Roteamento Wi-Fi LAN Forçado',
   'feat.lan.body':
     'Vincula tráfego privado RFC1918 diretamente ao Wi-Fi ou Ethernet para que os dados móveis não desviem sua rede local. Inclui diagnóstico Android 17 ACCESS_LOCAL_NETWORK e varredura LAN sem localização.',
   'feat.presets.title': 'Pacotes Portáteis .ncng.json',
   'feat.presets.body':
     'Importe e exporte arquivos JSON em texto simples com hosts, fontes GitHub/HTTPS, fluxos e macros — com fixação de versão, rollback e validação rigorosa.',
+
+  'feat.cliStrip.label': 'Compatível com OpenBSD nc / ncat:',
+  'feat.cliStrip.safe': 'Bloqueia -e / --exec',
 
   'gallery.eyebrow': 'Prévias em Dispositivo Real',
   'gallery.title': 'Material Design 3 Expressive em Cobalt Light e Deep Cobalt Night.',
@@ -75,7 +78,7 @@ export const ptBR: TranslationDict = {
   'editions.play.badge': 'Edição Google Play',
   'editions.play.title': 'Utilitário Neutro e Limpo',
   'editions.play.desc':
-    'Ferramenta TCP/UDP e streaming binário limpa de fábrica, construída estritamente para conformidade com a Google Play (AAB R8 < 5 MiB).',
+    'Kit neutro de streaming TCP/UDP e binários feito estritamente em conformidade com o Google Play (< 6 MiB R8 AAB).',
   'editions.play.b1': 'Use seus próprios arquivos SAF locais, URLs públicas GitHub/Forgejo ou pacotes .ncng.json',
   'editions.play.b2': 'Zero binários embutidos, zero permissão de localização e zero acesso total ao armazenamento',
   'editions.play.b3': 'Auditoria automatizada de permissões e isolamento no CI',
@@ -86,7 +89,8 @@ export const ptBR: TranslationDict = {
     'Mesmo motor e ID de pacote (org.mewx.nc), publicado no GitHub Releases com checksums SHA-256 verificáveis.',
   'editions.foss.b1': 'Inclui tudo da edição Google Play com suporte completo aos 9 idiomas',
   'editions.foss.b2': 'Pacotes opcionais de PS5 / PS4 e comunidade ELF (kstuff-ng, ShadowMount+, ftpsrv etc.) via Pick Repos… ou Load All',
-  'editions.foss.b3': 'Código Apache-2.0 100% auditável com mais de 71% de cobertura de testes',
+  'editions.foss.b3':
+    'Código-fonte Apache-2.0 100% auditável com mais de 75% de cobertura de testes',
 
   'presets.eyebrow': 'Esquema v1 · Configuração Portátil',
   'presets.title': 'Guia e Construtor de Presets (.ncng.json)',

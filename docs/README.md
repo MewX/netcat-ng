@@ -11,6 +11,7 @@ Welcome to the design and engineering documentation for **Netcat NG: TCP & ELF S
 | [UI_AND_DESIGN_SYSTEM.md](UI_AND_DESIGN_SYSTEM.md) | Material Design 3 Expressive (`1.5.0+`) UX & Information Architecture, modular onboarding presets, dynamic `ShortNavigationBar` / `NavigationRail` adaptation, screen-by-screen wireframes, and the WCAG 2.1 verified **Cobalt Blue (`#003791`) & Midnight Black (`#090A0F` / OLED `#000000`)** color system. |
 | [MILESTONES.md](MILESTONES.md) | Incremental delivery roadmap (M0–M7) with checkable milestones, testing requirements, and CI/release checkpoints. |
 | [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) | Pre-release blocker checklist (`org.mewx.nc` final package verification, `nc.mewx.org` Cloudflare Pages website/presets/privacy policy), Google Play metadata & permission gates, flavor string-leak verification, and Play Console App Review Notes template. |
+| [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md) | Copy-paste-ready Google Play Console listing kit (localized Title / Short & Full Descriptions in en-US, zh-CN, ja-JP, Data Safety answers, Permissions justifications, Review Notes, and Store Graphics mapping). |
 
 ## Core Identity Snapshot
 

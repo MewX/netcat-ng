@@ -38,16 +38,19 @@ export const zhTW: TranslationDict = {
     '將「等待連接埠 → 傳送檔案 → 延遲 → 傳送封包」編排成一鍵自動化任務，即時呈現步驟進度、累計位元組並可隨時中斷。',
   'feat.listen.title': '區網監聽器 (nc -l)',
   'feat.listen.body':
-    '將傳入的 TCP 二進位串流直接寫入任意 SAF 檔案，或啟動臨時 TCP/UDP 日誌監聽服務，內建可複製指令、QR 分享與 mDNS 廣播。',
+    '將區域網路 TCP 檔案串流直接寫入本機檔案，或啟動單次/持續多連線 (-k) TCP/UDP 伺服器，附可複製 nc 指令、QR Code 與 mDNS 廣播。',
   'feat.terminal.title': '即時 UTF-8 與 HEX 終端機',
   'feat.terminal.body':
-    'TCP/UDP 雙向互動主控台，支援 UTF-8、HEX 與 Dual 雙檢視、自訂換行符號（LF/CRLF/無）、固定巨集晶片與工作階段日誌匯出。',
+    '雙向 TCP/UDP 與純 JDK TLS (-c) 終端，支援 IPv4/IPv6、SOCKS4/5 與 HTTP 代理 (-X/-x)、UTF-8/HEX/雙欄檢視、nc 指令貼上解析與巨集按鈕。',
   'feat.lan.title': '強制 Wi-Fi 區網路由',
   'feat.lan.body':
     '將私有 RFC1918 流量強制綁定至 Wi-Fi 或乙太網路介面，避免行動網路搶佔離線區網。支援 Android 17 ACCESS_LOCAL_NETWORK 診斷與免定位權限區網探索。',
   'feat.presets.title': '可攜式 .ncng.json 預設包',
   'feat.presets.body':
     '以純文字 JSON 匯入匯出主機端點、GitHub/HTTPS 來源、流程與終端機巨集，支援版本鎖定、離線回滾與嚴格 URL 及 Schema 驗證。',
+
+  'feat.cliStrip.label': '相容 OpenBSD nc / ncat 協定與參數：',
+  'feat.cliStrip.safe': '安全攔截 -e / --exec',
 
   'gallery.eyebrow': '實機介面預覽',
   'gallery.title': '鈷藍淺色與深邃鈷藍夜色的 Material Design 3 Expressive。',
@@ -75,7 +78,7 @@ export const zhTW: TranslationDict = {
   'editions.play.badge': 'Google Play 版',
   'editions.play.title': '純淨中立的網路工具',
   'editions.play.desc':
-    '專為 Google Play 合規打造的開箱空白通用 TCP/UDP 與二進位串流工具（R8 最佳化 AAB < 5 MiB）。',
+    '開箱純淨的原始 TCP/UDP 與二進位串流工具，嚴格符合 Google Play 政策與合規門檻（< 6 MiB R8 AAB）。',
   'editions.play.b1': '自由搭配本機 SAF 檔案、公開 GitHub/Forgejo 連結或 .ncng.json 預設包',
   'editions.play.b2': '零內建二進位檔、零定位權限、零所有檔案存取權限',
   'editions.play.b3': '自動化 CI 持續稽核權限白名單與版本隔離',
@@ -86,7 +89,8 @@ export const zhTW: TranslationDict = {
     '相同核心引擎與套件名稱（org.mewx.nc），於 GitHub Releases 附帶可驗證 SHA-256 雜湊發布。',
   'editions.foss.b1': '完整包含 Google Play 版全部功能與 9 種社群語言',
   'editions.foss.b2': '內建選用 PS5 / PS4 與社群 ELF 預設包（kstuff-ng、ShadowMount+、ftpsrv 等），支援 Pick Repos… 按需勾選或 Load All',
-  'editions.foss.b3': '100% 可稽核 Apache-2.0 開源程式碼，自動化測試覆蓋率超過 71%',
+  'editions.foss.b3':
+    '100% 可稽核的 Apache-2.0 開源程式碼，自動化測試覆蓋率逾 75%',
 
   'presets.eyebrow': 'Schema v1 · 可攜式設定檔',
   'presets.title': '預設包 (.ncng.json) 說明指南與線上產生器',

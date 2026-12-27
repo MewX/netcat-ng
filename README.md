@@ -76,6 +76,17 @@ Both editions share the exact same `applicationId` (`org.mewx.nc`), R8 optimizat
 - **Material Design 3 Expressive & Cobalt Blue Palette**:
   - Adaptive navigation (`ShortNavigationBar` on phones / `NavigationRail` on tablets & foldables), **Cobalt Light** & **Deep Cobalt Night** dark theme with optional **System Dynamic Color**, tabular-nums monospace telemetry, and full Android 13+ monochrome themed icon support.
 
+### OpenBSD `nc` / GNU `netcat` / Nmap `ncat` CLI & Wire Compatibility
+
+`:core:netcat` implements a wire-compatible pure-JVM engine (`92.7%` line coverage) backed by [`NetcatInteropCompatibilityTest.kt`](android/core/netcat/src/test/kotlin/org/mewx/nc/engine/NetcatInteropCompatibilityTest.kt) (modeled after OpenBSD `regress/usr.bin/nc` & Nmap `ncat-test.pl`, covering all `0x00..0xFF` byte values, full-duplex traffic, fragmented TCP streams, `-lk` multi-client sessions, banner-then-close servers, SOCKS5 proxy terminals, and IPv6 `-z` probes):
+
+| Category | Supported Flags & Aliases | Notes |
+| :--- | :--- | :--- |
+| **Transport & IP Family** | `-u` / `--udp`, `-4` / `--ipv4`, `-6` / `--ipv6`, `-s` / `--source`, `-p` / `--source-port`, `-I` / `-O` | Dual-stack TCP/UDP, optional local source bind & socket buffers |
+| **Listen & Session Control** | `-l` / `--listen`, `-k` / `--keep-open`, `-z` / `--zero`, `-N` / `--no-shutdown`, `-q`, `-w` / `--wait` / `--idle-timeout`, `-i` / `--delay`, `-W`, `-C` / `--crlf`, `-v`, `-n` | Exact OpenBSD `nc` semantics + live CLI mirror & paste-to-parse (`< file`, `> out`) |
+| **TLS & Proxy Tunneling** | `-c` / `--ssl` / `--ssl-verify`, `-T noverify` / `noname`, `-H <sha256>`, `-X` / `--proxy-type` (`4`, `5`, `connect`), `-x` / `--proxy`, `-P` / `--proxy-auth` | Pure-JDK TLS (with SHA-256 cert pinning) + SOCKS4/5 & HTTP CONNECT |
+| **Intentionally Blocked** | `-e`, `--exec`, `--sh-exec`, `--lua-exec`, `-c "<shell>"`, `-r`, port ranges (`80-443`), `-U`, `-F` | Blocked by design for security, Android sandbox, and Google Play compliance |
+
 ---
 
 ## <a id="screenshots"></a>Live Screenshots (Pixel 8)

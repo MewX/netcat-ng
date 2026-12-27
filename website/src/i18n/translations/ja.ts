@@ -38,16 +38,19 @@ export const ja: TranslationDict = {
     'ポート待機 → ファイル送信 → 待機 → パケット送信を連続自動化。ステップ進捗・合計バイト数・即時キャンセルに対応。',
   'feat.listen.title': 'LAN リスナー (nc -l)',
   'feat.listen.body':
-    '受信した TCP ストリームを任意の SAF ファイルへ直接保存、または TCP/UDP ログサーバーを起動。コピー可能な CLI コマンド、QR 共有、mDNS 通知付き。',
+    '受信 TCP ストリームを SAF ファイルへ直接保存。単発・常駐マルチ接続 (-k) TCP/UDP サーバー、コピー可能な nc コマンド、QR・mDNS 共有に対応。',
   'feat.terminal.title': '対話型 UTF-8 & HEX 端末',
   'feat.terminal.body':
-    'UTF-8・HEX・Dual 表示に対応したリアルタイム TCP/UDP コンソール。改行コード設定（LF/CRLF/なし）、マクロチップ、ログ出力を搭載。',
+    'IPv4/IPv6・純 JDK TLS (-c)・SOCKS4/5 & HTTP プロキシ (-X/-x) 対応の双方向 TCP/UDP 端末。UTF-8/HEX/デュアル表示、nc コマンド貼付解析、マクロ対応。',
   'feat.lan.title': 'Wi-Fi LAN 強制ルーティング',
   'feat.lan.body':
     'RFC1918 プライベート通信を Wi-Fi / イーサネットへ固定し、モバイル回線による誤ルーティングを防止。Android 17 ACCESS_LOCAL_NETWORK 診断と位置情報不要の LAN 探索に対応。',
   'feat.presets.title': 'ポータブル .ncng.json プリセット',
   'feat.presets.body':
     'エンドポイント、GitHub/HTTPS ソース、フロー、マクロを平文 JSON でインポート・エクスポート。バージョン固定、ロールバック、厳格なスキーマ検証に対応。',
+
+  'feat.cliStrip.label': 'OpenBSD nc / ncat 互換プロトコル：',
+  'feat.cliStrip.safe': '-e / --exec を安全ブロック',
 
   'gallery.eyebrow': '実機プレビュー',
   'gallery.title': 'コバルトライト & ディープコバルトナイトの Material Design 3 Expressive。',
@@ -75,7 +78,7 @@ export const ja: TranslationDict = {
   'editions.play.badge': 'Google Play 版',
   'editions.play.title': '中立でクリーンなユーティリティ',
   'editions.play.desc':
-    'Google Play ポリシーに厳格準拠した初期ブランク構成の Raw TCP/UDP & バイナリ転送ツール（R8 最適化 5 MiB 未満）。',
+    'Google Play ポリシー準拠のクリーンな TCP/UDP・バイナリ転送ツール（< 6 MiB R8 AAB）。',
   'editions.play.b1': '自分のローカル SAF ファイル、公開 GitHub/Forgejo URL、.ncng.json を自由に利用',
   'editions.play.b2': 'バイナリ同梱ゼロ、位置情報権限ゼロ、全ファイルアクセス権限ゼロ',
   'editions.play.b3': 'CI による権限ホワイトリストおよびフレーバー分離の自動検証',
@@ -86,7 +89,8 @@ export const ja: TranslationDict = {
     '同一のコアエンジン・パッケージ ID（org.mewx.nc）で、SHA-256 チェックサム付きで GitHub Releases にて配布。',
   'editions.foss.b1': 'Google Play 版の全機能と 9 言語ローカライズを完全収録',
   'editions.foss.b2': 'PS5 / PS4 やコミュニティ ELF プリセット（kstuff-ng、ShadowMount+、ftpsrv 等）を Pick Repos… / Load All で選択導入',
-  'editions.foss.b3': 'Apache-2.0 の完全監査可能コード（テストカバレッジ 71% 超）',
+  'editions.foss.b3':
+    '監査可能な Apache-2.0 オープンソース、自動テストカバレッジ 75% 以上',
 
   'presets.eyebrow': 'スキーマ v1 · ポータブル設定',
   'presets.title': 'プリセットパック (.ncng.json) ガイド & ビルダー',

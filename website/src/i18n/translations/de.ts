@@ -38,16 +38,19 @@ export const de: TranslationDict = {
     'Automatisiere Abläufe — Port abwarten → Datei senden → Pause → Paket senden — mit Live-Fortschritt, summierten Bytes und Sofort-Abbruch.',
   'feat.listen.title': 'LAN-Listener (nc -l)',
   'feat.listen.body':
-    'Empfange TCP-Datenströme direkt in eine SAF-Datei oder starte einen TCP/UDP-Logserver mit kopierbarem CLI-Befehl, QR-Code und mDNS.',
+    'Empfange TCP-Streams direkt in eine SAF-Datei oder betreibe einen Einzel-/Mehrfach-Server (-k) für TCP/UDP mit kopierbarem nc-Befehl, QR-Code & mDNS.',
   'feat.terminal.title': 'Interaktives UTF-8 & HEX Terminal',
   'feat.terminal.body':
-    'Bidirektionale TCP/UDP-Konsole mit UTF-8-, HEX- und Dual-Ansicht, wählbaren Zeilenenden (LF/CRLF/Keine), Makro-Chips und Log-Export.',
+    'Bidirektionale TCP/UDP- & reine JDK-TLS-Konsole (-c) über IPv4/IPv6 oder SOCKS4/5- & HTTP-Proxys (-X/-x) mit UTF-8/HEX/Dual-Ansicht, nc-CLI-Parser & Makros.',
   'feat.lan.title': 'Erzwungenes WLAN-LAN-Routing',
   'feat.lan.body':
     'Bindet privaten RFC1918-Verkehr direkt an WLAN oder Ethernet, sodass Mobilfunk lokale Router nicht umgeht. Mit Android-17-Diagnose und LAN-Suche ohne Standortberechtigung.',
   'feat.presets.title': 'Portable .ncng.json-Presets',
   'feat.presets.body':
     'Importiere und exportiere Klartext-JSON-Pakete für Ziele, GitHub/HTTPS-Quellen, Flows und Makros — mit Versions-Pinning, Rollback und strikter Schema-Prüfung.',
+
+  'feat.cliStrip.label': 'OpenBSD nc / ncat kompatibel:',
+  'feat.cliStrip.safe': 'Blockiert -e / --exec',
 
   'gallery.eyebrow': 'Echte Gerätevorschau',
   'gallery.title': 'Material Design 3 Expressive in Cobalt Light & Deep Cobalt Night.',
@@ -75,7 +78,7 @@ export const de: TranslationDict = {
   'editions.play.badge': 'Google Play Edition',
   'editions.play.title': 'Sauberes, neutrales Werkzeug',
   'editions.play.desc':
-    'Ab Werk leeres TCP/UDP- und Binär-Streaming-Tool, strikt konform mit Google Play (< 5 MiB R8-AAB).',
+    'Neutrales TCP/UDP- & Binär-Streaming-Toolkit, strikt konform mit Google-Play-Richtlinien (< 6 MiB R8 AAB).',
   'editions.play.b1': 'Nutze eigene SAF-Dateien, öffentliche GitHub/Forgejo-Links oder .ncng.json-Pakete',
   'editions.play.b2': 'Keine gebündelten Binaries, kein Standortzugriff, kein Vollzugriff auf alle Dateien',
   'editions.play.b3': 'Automatisierte CI-Prüfung für Berechtigungen und Flavor-Trennung',
@@ -86,7 +89,8 @@ export const de: TranslationDict = {
     'Identische Engine und Paket-ID (org.mewx.nc), veröffentlicht auf GitHub Releases mit SHA-256-Prüfsummen.',
   'editions.foss.b1': 'Enthält alles aus der Google-Play-Edition inkl. aller 9 Sprachen',
   'editions.foss.b2': 'Optionale PS5- / PS4- & Community-ELF-Presets (kstuff-ng, ShadowMount+, ftpsrv usw.) via Pick Repos… oder Load All',
-  'editions.foss.b3': '100% prüfbarer Apache-2.0-Quellcode mit über 71% Testabdeckung',
+  'editions.foss.b3':
+    '100 % prüfbarer Apache-2.0-Quellcode mit über 75 % automatisierter Testabdeckung',
 
   'presets.eyebrow': 'Schema v1 · Portable Konfiguration',
   'presets.title': 'Preset-Pakete (.ncng.json) Leitfaden & Generator',

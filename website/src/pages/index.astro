@@ -215,6 +215,19 @@ const screenshots = [
           <p class="card-body" data-i18n="feat.presets.body">{t('feat.presets.body')}</p>
         </article>
       </div>
+
+      <div class="cli-compat-strip" aria-label="Supported OpenBSD nc and ncat flags">
+        <span class="cli-compat-label" data-i18n="feat.cliStrip.label">{t('feat.cliStrip.label')}</span>
+        <div class="cli-compat-pills mono">
+          <span class="cli-pill">-4 / -6</span>
+          <span class="cli-pill">-u UDP</span>
+          <span class="cli-pill">-c / --ssl TLS</span>
+          <span class="cli-pill">-X / -x SOCKS &amp; HTTP</span>
+          <span class="cli-pill">-l -k</span>
+          <span class="cli-pill">-N -w -q -i -s -p -z</span>
+          <span class="cli-pill cli-pill-safe" data-i18n="feat.cliStrip.safe">{t('feat.cliStrip.safe')}</span>
+        </div>
+      </div>
     </div>
   </section>
 

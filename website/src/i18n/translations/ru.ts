@@ -38,16 +38,19 @@ export const ru: TranslationDict = {
     'Автоматизируйте сценарии — Ожидание порта → Отправка файла → Пауза → Пакет — с отображением шагов, суммарных байт и мгновенной отменой.',
   'feat.listen.title': 'LAN-приёмник (nc -l)',
   'feat.listen.body':
-    'Записывайте входящие TCP-потоки напрямую в SAF-файл или запускайте TCP/UDP сервер логов с копируемой CLI-командой, QR-кодом и mDNS.',
+    'Приём TCP-потоков напрямую в SAF-файл или TCP/UDP-сервер с режимом -k, копируемыми командами nc, QR-кодом и mDNS.',
   'feat.terminal.title': 'Интерактивный UTF-8 и HEX терминал',
   'feat.terminal.body':
-    'Двусторонняя TCP/UDP консоль с режимами UTF-8, HEX и Dual, выбором переноса строк (LF/CRLF/Нет), чипами макросов и экспортом журнала.',
+    'Двусторонний TCP/UDP и чистый JDK TLS (-c) терминал по IPv4/IPv6 или через SOCKS4/5 и HTTP-прокси (-X/-x), режимы UTF-8/HEX/Dual, парсер nc и макросы.',
   'feat.lan.title': 'Принудительная маршрутизация Wi-Fi LAN',
   'feat.lan.body':
     'Привязывает приватный трафик RFC1918 к Wi-Fi/Ethernet, чтобы мобильная сеть не перехватывала локальные хосты. Поддерживает Android 17 ACCESS_LOCAL_NETWORK и LAN-сканирование без геолокации.',
   'feat.presets.title': 'Переносимые пресеты .ncng.json',
   'feat.presets.body':
     'Импорт и экспорт текстовых JSON-пакетов с хостами, GitHub/HTTPS источниками, потоками и макросами — с фиксацией версий, откатом и строгой валидацией схемы.',
+
+  'feat.cliStrip.label': 'Совместимость с OpenBSD nc / ncat:',
+  'feat.cliStrip.safe': 'Блокирует -e / --exec',
 
   'gallery.eyebrow': 'Скриншоты с реального устройства',
   'gallery.title': 'Material Design 3 Expressive в Cobalt Light и Deep Cobalt Night.',
@@ -75,7 +78,7 @@ export const ru: TranslationDict = {
   'editions.play.badge': 'Версия Google Play',
   'editions.play.title': 'Нейтральная чистая утилита',
   'editions.play.desc':
-    'Чистый инструмент для TCP/UDP и бинарного стриминга, полностью соответствующий правилам Google Play (AAB R8 < 5 МиБ).',
+    'Нейтральный инструмент потоковой передачи TCP/UDP и бинарников в строгом соответствии с Google Play (< 6 MiB R8 AAB).',
   'editions.play.b1': 'Используйте локальные SAF-файлы, публичные ссылки GitHub/Forgejo или пакеты .ncng.json',
   'editions.play.b2': 'Ноль встроенных бинарников, без геолокации и без полного доступа ко всем файлам',
   'editions.play.b3': 'Автоматическая CI-проверка разрешений и изоляции сборок',
@@ -86,7 +89,8 @@ export const ru: TranslationDict = {
     'Идентичный движок и ID пакета (org.mewx.nc), публикуемый на GitHub Releases с контрольными суммами SHA-256.',
   'editions.foss.b1': 'Содержит все возможности Google Play версии и поддержку 9 языков',
   'editions.foss.b2': 'Опциональные пресеты PS5 / PS4 и сообщества ELF (kstuff-ng, ShadowMount+, ftpsrv и др.) через Pick Repos… или Load All',
-  'editions.foss.b3': '100% проверяемый код Apache-2.0 с покрытием тестами выше 71%',
+  'editions.foss.b3':
+    '100% открытый исходный код Apache-2.0 с покрытием автотестами более 75%',
 
   'presets.eyebrow': 'Схема v1 · Переносимая конфигурация',
   'presets.title': 'Руководство и конструктор пресетов (.ncng.json)',

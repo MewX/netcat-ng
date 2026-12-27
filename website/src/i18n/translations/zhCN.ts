@@ -38,16 +38,19 @@ export const zhCN: TranslationDict = {
     '将“等待端口 → 发送文件 → 延时 → 发送数据包”编排为一键任务，实时显示步骤进度、累计字节并支持随时中断。',
   'feat.listen.title': '局域网监听器 (nc -l)',
   'feat.listen.body':
-    '将入站 TCP 二进制流直接写入任意 SAF 文件，或启动临时 TCP/UDP 日志监听服务，附带可复制命令行、二维码分享与 mDNS 广播。',
+    '将局域网 TCP 文件流直接写入任意本地文件，或开启单次/持久多连接 (-k) TCP/UDP 服务，支持一键复制 nc 命令、二维码与 mDNS 广播。',
   'feat.terminal.title': '实时 UTF-8 与 HEX 终端',
   'feat.terminal.body':
-    '支持 TCP/UDP 双向交互控制台，自由切换 UTF-8、HEX 与 Dual 双排视图，可自定义换行符（LF/CRLF/无）、固定快捷宏并导出会话日志。',
+    '双向 TCP/UDP 与纯 JDK TLS (-c) 终端，支持 IPv4/IPv6、SOCKS4/5 与 HTTP 代理 (-X/-x)、UTF-8/HEX/双栏视图、nc 命令粘贴解析与宏按钮。',
   'feat.lan.title': '强制 Wi-Fi 局域网路由',
   'feat.lan.body':
     '将私有 RFC1918 流量强制绑定到 Wi-Fi 或以太网接口，避免移动数据劫持离线局域网设备。内置 Android 17 ACCESS_LOCAL_NETWORK 诊断与零定位权限局域网扫描。',
   'feat.presets.title': '便携 .ncng.json 预设包',
   'feat.presets.body':
     '用纯文本 JSON 导入导出主机端点、GitHub/HTTPS 源、流水线与终端宏，支持版本锁定、离线回滚以及严格的 URL 与 Schema 校验。',
+
+  'feat.cliStrip.label': '兼容 OpenBSD nc / ncat 协议与参数：',
+  'feat.cliStrip.safe': '安全拦截 -e / --exec',
 
   'gallery.eyebrow': '真机界面预览',
   'gallery.title': '钴蓝浅色与深邃钴蓝夜色下的 Material Design 3 Expressive。',
@@ -75,7 +78,7 @@ export const zhCN: TranslationDict = {
   'editions.play.badge': 'Google Play 版',
   'editions.play.title': '纯净中立的网络工具',
   'editions.play.desc':
-    '专为 Google Play 合规打造的开箱即用空白通用 TCP/UDP 与二进制流工具（R8 优化 AAB < 5 MiB）。',
+    '开箱纯净的原始 TCP/UDP 与二进制流工具，严格遵守 Google Play 政策与合规门禁（< 6 MiB R8 AAB）。',
   'editions.play.b1': '自由使用本地 SAF 文件、公开 GitHub/Forgejo 链接或 .ncng.json 预设包',
   'editions.play.b2': '零内置二进制文件、零定位权限、零全盘文件访问权限',
   'editions.play.b3': '自动化 CI 持续审计权限白名单与渠道隔离',
@@ -86,7 +89,8 @@ export const zhCN: TranslationDict = {
     '相同核心引擎与包名（org.mewx.nc），在 GitHub Releases 附带可验证 SHA-256 校验值发布。',
   'editions.foss.b1': '完整包含 Google Play 版全部功能与 9 种社区语言',
   'editions.foss.b2': '内置可选 PS5 / PS4 与社区 ELF 预设包（kstuff-ng、ShadowMount+、ftpsrv 等），支持 Pick Repos… 按需勾选或 Load All',
-  'editions.foss.b3': '100% 可审计 Apache-2.0 开源代码，自动化测试覆盖率超过 71%',
+  'editions.foss.b3':
+    '100% 可审计的 Apache-2.0 开源代码，自动化测试覆盖率超 75%',
 
   'presets.eyebrow': 'Schema v1 · 便携配置文件',
   'presets.title': '预设包 (.ncng.json) 说明文档与在线生成器',
