@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -636,7 +637,8 @@ fun PresetPackCherryPickSheet(
                         )
                     },
                     enabled = totalSelected > 0,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.35f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -645,15 +647,19 @@ fun PresetPackCherryPickSheet(
                     Text(
                         text = stringResource(R.string.preset_picker_import_selected, totalSelected),
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 OutlinedButton(
-                    onClick = onImportAll
+                    onClick = onImportAll,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.preset_picker_import_all),
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

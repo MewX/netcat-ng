@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.mewx.nc.R
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
@@ -66,7 +69,10 @@ private val PRESET_SNIPPET_PREVIEW = """
  * Reusable `?` help icon with long-press tooltip that opens [PresetPackHelpDialog].
  */
 @Composable
-fun PresetPackHelpButton(modifier: Modifier = Modifier) {
+fun PresetPackHelpButton(
+    modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier
+) {
     var showDialog by remember { mutableStateOf(false) }
 
     TooltipIconButton(
@@ -74,6 +80,7 @@ fun PresetPackHelpButton(modifier: Modifier = Modifier) {
         icon = Icons.AutoMirrored.Rounded.HelpOutline,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
+        iconModifier = iconModifier,
         onClick = { showDialog = true }
     )
 
@@ -134,6 +141,7 @@ fun PresetPackHelpDialog(onDismiss: () -> Unit) {
                 Button(
                     onClick = { openExternal(PRESET_PACK_DOCS_URL) },
                     modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -141,16 +149,27 @@ fun PresetPackHelpDialog(onDismiss: () -> Unit) {
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.preset_help_open_docs))
+                    Text(
+                        text = stringResource(R.string.preset_help_open_docs),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
                     onClick = { openExternal(PRESET_PACK_EXAMPLE_URL) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.preset_help_open_example))
+                    Text(
+                        text = stringResource(R.string.preset_help_open_example),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         },

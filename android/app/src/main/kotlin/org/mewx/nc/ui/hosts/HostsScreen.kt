@@ -7,12 +7,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -347,7 +349,7 @@ fun HostsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Card(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -362,57 +364,76 @@ fun HostsScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    PresetPackHelpButton()
+                                    PresetPackHelpButton(
+                                        modifier = Modifier.size(32.dp),
+                                        iconModifier = Modifier.size(20.dp)
+                                    )
                                 }
                                 Text(
                                     text = stringResource(R.string.hosts_presets_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Button(
+                                    onClick = { showImportDialog = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_import),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Button(
-                                        onClick = { showImportDialog = true },
-                                        modifier = Modifier.weight(1f),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    ) {
-                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = stringResource(R.string.action_import),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
                                     FilledTonalButton(
                                         onClick = { showSavePresetDialog = true },
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                         colors = ButtonDefaults.filledTonalButtonColors(
                                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
                                     ) {
                                         Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = stringResource(R.string.preset_save_current),
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        pendingExportJson = null
-                                        exportLauncher.launch("netcat-ng-pack.ncng.json")
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_export))
+                                    OutlinedButton(
+                                        onClick = {
+                                            pendingExportJson = null
+                                            exportLauncher.launch("netcat-ng-pack.ncng.json")
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.action_export),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -456,7 +477,7 @@ fun HostsScreen(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -530,7 +551,7 @@ fun HostsScreen(
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             FilledTonalButton(
                                                 onClick = {
@@ -544,7 +565,10 @@ fun HostsScreen(
                                                     }
                                                 },
                                                 enabled = decodedPack != null && !isRefreshing,
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(40.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                                 colors = ButtonDefaults.filledTonalButtonColors(
                                                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
@@ -560,86 +584,102 @@ fun HostsScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            if (savedPack.hasSourceUrl) {
-                                                if (isRefreshing) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier
-                                                            .padding(horizontal = 10.dp)
-                                                            .size(18.dp),
-                                                        strokeWidth = 2.dp
-                                                    )
-                                                } else {
-                                                    TooltipIconButton(
-                                                        tooltip = stringResource(R.string.preset_card_refresh_tooltip),
-                                                        icon = Icons.Rounded.Refresh,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        onClick = {
-                                                            val url = savedPack.sourceUrl ?: return@TooltipIconButton
-                                                            refreshingPackId = savedPack.id
-                                                            scope.launch {
-                                                                runCatching {
-                                                                    val freshJson = container.remoteSourceFetcher.fetchTextDocument(url)
-                                                                    container.repository.updateSavedPresetPackFromRemote(savedPack.id, freshJson).getOrThrow()
-                                                                }.fold(
-                                                                    onSuccess = { (updatedEntity, freshPack) ->
-                                                                        refreshingPackId = null
-                                                                        showToast(
-                                                                            context.getString(
-                                                                                R.string.toast_preset_refreshed,
-                                                                                freshPack.packName,
-                                                                                freshPack.remoteSources.size
-                                                                            )
-                                                                        )
-                                                                        pendingImport = PendingPresetImport(
-                                                                            pack = freshPack,
-                                                                            rawJson = updatedEntity.rawJson,
-                                                                            sourceUrl = updatedEntity.sourceUrl,
-                                                                            existingPackId = updatedEntity.id
-                                                                        )
-                                                                    },
-                                                                    onFailure = { err ->
-                                                                        refreshingPackId = null
-                                                                        showToast(
-                                                                            context.getString(
-                                                                                R.string.toast_preset_refresh_failed,
-                                                                                err.message ?: err.javaClass.simpleName
-                                                                            ),
-                                                                            Toast.LENGTH_LONG
-                                                                        )
-                                                                    }
-                                                                )
-                                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                if (savedPack.hasSourceUrl) {
+                                                    if (isRefreshing) {
+                                                        Box(
+                                                            modifier = Modifier.size(38.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(18.dp),
+                                                                strokeWidth = 2.dp
+                                                            )
                                                         }
-                                                    )
+                                                    } else {
+                                                        TooltipIconButton(
+                                                            tooltip = stringResource(R.string.preset_card_refresh_tooltip),
+                                                            icon = Icons.Rounded.Refresh,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(38.dp),
+                                                            iconModifier = Modifier.size(20.dp),
+                                                            onClick = {
+                                                                val url = savedPack.sourceUrl ?: return@TooltipIconButton
+                                                                refreshingPackId = savedPack.id
+                                                                scope.launch {
+                                                                    runCatching {
+                                                                        val freshJson = container.remoteSourceFetcher.fetchTextDocument(url)
+                                                                        container.repository.updateSavedPresetPackFromRemote(savedPack.id, freshJson).getOrThrow()
+                                                                    }.fold(
+                                                                        onSuccess = { (updatedEntity, freshPack) ->
+                                                                            refreshingPackId = null
+                                                                            showToast(
+                                                                                context.getString(
+                                                                                    R.string.toast_preset_refreshed,
+                                                                                    freshPack.packName,
+                                                                                    freshPack.remoteSources.size
+                                                                                )
+                                                                            )
+                                                                            pendingImport = PendingPresetImport(
+                                                                                pack = freshPack,
+                                                                                rawJson = updatedEntity.rawJson,
+                                                                                sourceUrl = updatedEntity.sourceUrl,
+                                                                                existingPackId = updatedEntity.id
+                                                                            )
+                                                                        },
+                                                                        onFailure = { err ->
+                                                                            refreshingPackId = null
+                                                                            showToast(
+                                                                                context.getString(
+                                                                                    R.string.toast_preset_refresh_failed,
+                                                                                    err.message ?: err.javaClass.simpleName
+                                                                                ),
+                                                                                Toast.LENGTH_LONG
+                                                                            )
+                                                                        }
+                                                                    )
+                                                                }
+                                                            }
+                                                        )
+                                                    }
                                                 }
+                                                TooltipIconButton(
+                                                    tooltip = stringResource(R.string.preset_card_copy_json_tooltip),
+                                                    icon = Icons.Rounded.ContentCopy,
+                                                    modifier = Modifier.size(38.dp),
+                                                    iconModifier = Modifier.size(20.dp),
+                                                    onClick = {
+                                                        val cm = context.getSystemService(ClipboardManager::class.java)
+                                                        cm.setPrimaryClip(ClipData.newPlainText(savedPack.name, savedPack.rawJson))
+                                                        Toast.makeText(context, context.getString(R.string.toast_preset_json_copied), Toast.LENGTH_SHORT).show()
+                                                    }
+                                                )
+                                                TooltipIconButton(
+                                                    tooltip = stringResource(R.string.preset_card_export_tooltip),
+                                                    icon = Icons.Rounded.Download,
+                                                    modifier = Modifier.size(38.dp),
+                                                    iconModifier = Modifier.size(20.dp),
+                                                    onClick = {
+                                                        val safeSlug = savedPack.name.lowercase()
+                                                            .replace(Regex("[^a-z0-9]+"), "-")
+                                                            .trim('-')
+                                                            .ifBlank { "preset" }
+                                                        pendingExportJson = savedPack.rawJson
+                                                        exportLauncher.launch("$safeSlug.ncng.json")
+                                                    }
+                                                )
+                                                TooltipIconButton(
+                                                    tooltip = stringResource(R.string.action_delete),
+                                                    icon = Icons.Rounded.DeleteOutline,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(38.dp),
+                                                    iconModifier = Modifier.size(20.dp),
+                                                    onClick = { deletingPreset = savedPack }
+                                                )
                                             }
-                                            TooltipIconButton(
-                                                tooltip = stringResource(R.string.preset_card_copy_json_tooltip),
-                                                icon = Icons.Rounded.ContentCopy,
-                                                onClick = {
-                                                    val cm = context.getSystemService(ClipboardManager::class.java)
-                                                    cm.setPrimaryClip(ClipData.newPlainText(savedPack.name, savedPack.rawJson))
-                                                    Toast.makeText(context, context.getString(R.string.toast_preset_json_copied), Toast.LENGTH_SHORT).show()
-                                                }
-                                            )
-                                            TooltipIconButton(
-                                                tooltip = stringResource(R.string.preset_card_export_tooltip),
-                                                icon = Icons.Rounded.Download,
-                                                onClick = {
-                                                    val safeSlug = savedPack.name.lowercase()
-                                                        .replace(Regex("[^a-z0-9]+"), "-")
-                                                        .trim('-')
-                                                        .ifBlank { "preset" }
-                                                    pendingExportJson = savedPack.rawJson
-                                                    exportLauncher.launch("$safeSlug.ncng.json")
-                                                }
-                                            )
-                                            TooltipIconButton(
-                                                tooltip = stringResource(R.string.action_delete),
-                                                icon = Icons.Rounded.DeleteOutline,
-                                                tint = MaterialTheme.colorScheme.error,
-                                                onClick = { deletingPreset = savedPack }
-                                            )
                                         }
                                     }
                                 }
@@ -655,13 +695,16 @@ fun HostsScreen(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(pack.packName, style = MaterialTheme.typography.titleSmall)
                                         Text(pack.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                             FilledTonalButton(
                                                 onClick = { pickerPackIndex = idx },
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(40.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                                                 colors = ButtonDefaults.filledTonalButtonColors(
                                                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
@@ -685,7 +728,10 @@ fun HostsScreen(
                                                         }
                                                     }
                                                 },
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(40.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                 colors = ButtonDefaults.outlinedButtonColors(
                                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
