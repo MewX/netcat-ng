@@ -25,10 +25,10 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] High-coverage JVM unit & real loopback socket integration tests
 
 ## M2 — Android Local Network Plumbing & Compliant LAN Discovery (`:core:network`)
-- [ ] `LocalNetworkBinder`: RFC1918 & IPv6 local-scope detection + forced Wi-Fi/Ethernet `Network.socketFactory` binding
-- [ ] `LocalNetworkPermissionGuard`: Android 17 (API 37+) `ACCESS_LOCAL_NETWORK` status & silent-timeout guidance
-- [ ] `LanDiscoveryEngine`: `NsdManager` mDNS discovery & `_netcat-ng._tcp` advertisement, zero-location `LinkProperties` `/24` subnet derivation, RFC1918 hard filter, bounded-concurrency single-port sweep, single-endpoint TCP RTT ping
-- [ ] Unit tests for RFC1918 filtering, `/24` host enumeration, RTT ping, and permission guard state
+- [x] `LocalNetworkBinder`: RFC1918 & IPv6 local-scope detection + forced Wi-Fi/Ethernet `Network.socketFactory` binding
+- [x] `LocalNetworkPermissionGuard`: Android 17 (API 37+) `ACCESS_LOCAL_NETWORK` status & silent-timeout guidance
+- [x] `LanDiscoveryEngine`: `NsdManager` mDNS discovery & `_netcat-ng._tcp` advertisement, zero-location `LinkProperties` `/24` subnet derivation, RFC1918 hard filter, bounded-concurrency single-port sweep, single-endpoint TCP RTT ping
+- [x] Unit tests for RFC1918 filtering, `/24` host enumeration, RTT ping, and permission guard state
 
 ## M3 — Persistence, SAF Binary Sources & Preset Pack Codec (`:core:data`)
 - [ ] Room database (`Endpoints`, `BinarySources`, `Flows` + `FlowSteps`, `TerminalMacros`, `TransferHistory`) with DAOs & Repositories
