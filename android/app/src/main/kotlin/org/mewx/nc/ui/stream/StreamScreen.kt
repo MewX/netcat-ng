@@ -90,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -122,6 +123,7 @@ import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
+import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.components.TooltipIconButton
@@ -296,7 +298,7 @@ fun StreamScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            NetcatBrandTopBar(
                 title = {
                     Column {
                         Text(stringResource(R.string.app_short_name), style = MaterialTheme.typography.titleLarge)
@@ -307,7 +309,7 @@ fun StreamScreen(
                                 stringResource(R.string.lan_offline)
                             },
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                            color = if (lanStatus.isLanConnected) extended.online else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (lanStatus.isLanConnected) extended.onTopBarOnline else extended.onTopBarMuted
                         )
                     }
                 },
@@ -1270,7 +1272,7 @@ private fun ActiveTransferHeroCard(
     val borderColor = when (state.phase) {
         TransferPhase.FAILED -> MaterialTheme.colorScheme.error
         TransferPhase.COMPLETED -> extended.online
-        else -> MaterialTheme.colorScheme.primary
+        else -> extended.brandGlow
     }
 
     Card(
@@ -1279,7 +1281,19 @@ private fun ActiveTransferHeroCard(
         border = BorderStroke(1.5.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val heroBgModifier = if (state.phase != TransferPhase.FAILED) {
+            Modifier.background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        extended.brandBlue.copy(alpha = 0.16f),
+                        containerColor
+                    )
+                )
+            )
+        } else {
+            Modifier
+        }
+        Column(modifier = heroBgModifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

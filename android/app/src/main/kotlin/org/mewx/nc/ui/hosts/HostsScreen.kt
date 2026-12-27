@@ -69,6 +69,7 @@ import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
+import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.PresetPackHelpButton
 import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.components.TooltipIconButton
@@ -152,7 +153,7 @@ fun HostsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            NetcatBrandTopBar(
                 title = { Text(stringResource(R.string.hosts_title)) },
                 actions = {
                     TooltipIconButton(

@@ -66,6 +66,7 @@ import org.mewx.nc.engine.EntryDirection
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.LineEnding
 import org.mewx.nc.engine.SessionState
+import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
@@ -135,14 +136,14 @@ fun TerminalScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            NetcatBrandTopBar(
                 title = {
                     Column {
                         Text(stringResource(R.string.terminal_title), style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = "TX ${HexCodec.formatBytesReadable(snap.txBytes)} • RX ${HexCodec.formatBytesReadable(snap.rxBytes)}",
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = extended.onTopBarMuted
                         )
                     }
                 },
@@ -281,7 +282,7 @@ fun TerminalScreen(
                 ) {
                     items(snap.entries, key = { it.id }) { entry ->
                         val bg = when (entry.direction) {
-                            EntryDirection.TX -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                            EntryDirection.TX -> extended.brandGlow.copy(alpha = 0.14f)
                             EntryDirection.RX -> MaterialTheme.colorScheme.surfaceContainerHigh
                             EntryDirection.SYSTEM -> MaterialTheme.colorScheme.surfaceContainerLow
                         }

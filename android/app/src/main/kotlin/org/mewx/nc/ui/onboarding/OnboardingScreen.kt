@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -95,6 +96,8 @@ fun OnboardingScreen(
         WorkspaceMode.PRO -> EnabledModules(listenEnabled = true, terminalEnabled = true)
     }
 
+    val extended = LocalNetcatExtendedColors.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -102,110 +105,130 @@ fun OnboardingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.app_short_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(2) { idx ->
-                        val active = pagerState.currentPage == idx
-                        Box(
-                            modifier = Modifier
-                                .height(8.dp)
-                                .width(if (active) 24.dp else 8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(extended.topBarStart, extended.topBarEnd)
                         )
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_short_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = extended.onTopBar
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        repeat(2) { idx ->
+                            val active = pagerState.currentPage == idx
+                            Box(
+                                modifier = Modifier
+                                    .height(8.dp)
+                                    .width(if (active) 24.dp else 8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active) extended.onTopBar
+                                        else extended.onTopBar.copy(alpha = 0.35f)
+                                    )
+                            )
+                        }
                     }
                 }
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(extended.topBarAccentLine)
+            )
 
-            Spacer(Modifier.height(16.dp))
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.weight(1f)
-            ) { page ->
-                when (page) {
-                    0 -> StepWorkspaceMode(
-                        selectedMode = selectedMode,
-                        onSelectMode = { selectedMode = it },
-                        onImportPresetJsonClick = onImportPresetJsonClick,
-                        onLoadStarterCommunityPack = onLoadStarterCommunityPack
-                    )
-                    else -> StepNetworkPermissions(
-                        localNetGranted = localNetGranted,
-                        requiresLocalNet = LocalNetworkPermissionGuard.requiresRuntimePermission(),
-                        onRequestPermissions = {
-                            val reqs = buildList {
-                                if (LocalNetworkPermissionGuard.requiresRuntimePermission()) {
-                                    add(LocalNetworkPermissionGuard.PERMISSION_ACCESS_LOCAL_NETWORK)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f)
+                ) { page ->
+                    when (page) {
+                        0 -> StepWorkspaceMode(
+                            selectedMode = selectedMode,
+                            onSelectMode = { selectedMode = it },
+                            onImportPresetJsonClick = onImportPresetJsonClick,
+                            onLoadStarterCommunityPack = onLoadStarterCommunityPack
+                        )
+                        else -> StepNetworkPermissions(
+                            localNetGranted = localNetGranted,
+                            requiresLocalNet = LocalNetworkPermissionGuard.requiresRuntimePermission(),
+                            onRequestPermissions = {
+                                val reqs = buildList {
+                                    if (LocalNetworkPermissionGuard.requiresRuntimePermission()) {
+                                        add(LocalNetworkPermissionGuard.PERMISSION_ACCESS_LOCAL_NETWORK)
+                                    }
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        add(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
                                 }
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    add(Manifest.permission.POST_NOTIFICATIONS)
-                                }
+                                if (reqs.isNotEmpty()) permLauncher.launch(reqs.toTypedArray())
                             }
-                            if (reqs.isNotEmpty()) permLauncher.launch(reqs.toTypedArray())
-                        }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (pagerState.currentPage > 0) {
-                    TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
-                        Text(stringResource(R.string.action_back))
-                    }
-                } else {
-                    TextButton(
-                        onClick = {
-                            onComplete(selectedMode, modulesForMode(selectedMode))
-                        }
-                    ) {
-                        Text(stringResource(R.string.action_skip))
+                        )
                     }
                 }
 
-                if (pagerState.currentPage < 1) {
-                    Button(
-                        onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    ) {
-                        Text(stringResource(R.string.action_next))
+                Spacer(Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (pagerState.currentPage > 0) {
+                        TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
+                            Text(stringResource(R.string.action_back))
+                        }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                onComplete(selectedMode, modulesForMode(selectedMode))
+                            }
+                        ) {
+                            Text(stringResource(R.string.action_skip))
+                        }
                     }
-                } else {
-                    Button(
-                        onClick = {
-                            onComplete(selectedMode, modulesForMode(selectedMode))
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    ) {
-                        Text(stringResource(R.string.onboarding_start))
+
+                    if (pagerState.currentPage < 1) {
+                        Button(
+                            onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Text(stringResource(R.string.action_next))
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                onComplete(selectedMode, modulesForMode(selectedMode))
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Text(stringResource(R.string.onboarding_start))
+                        }
                     }
                 }
             }

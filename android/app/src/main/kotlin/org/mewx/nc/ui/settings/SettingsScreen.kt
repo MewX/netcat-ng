@@ -49,6 +49,7 @@ import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
+import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.TooltipIconButton
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,7 +68,7 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            NetcatBrandTopBar(
                 title = { Text(stringResource(R.string.action_settings)) },
                 navigationIcon = {
                     TooltipIconButton(

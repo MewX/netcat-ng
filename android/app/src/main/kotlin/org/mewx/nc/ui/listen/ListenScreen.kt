@@ -73,6 +73,7 @@ import org.mewx.nc.engine.ReceiveEvent
 import org.mewx.nc.engine.SessionState
 import org.mewx.nc.engine.TcpReceiveConfig
 import org.mewx.nc.service.TransferForegroundService
+import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.QrCodeBitmap
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
@@ -138,7 +139,7 @@ fun ListenScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            NetcatBrandTopBar(
                 title = { Text(stringResource(R.string.listen_title)) },
                 actions = {
                     TooltipIconButton(
