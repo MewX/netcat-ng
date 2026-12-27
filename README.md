@@ -1,5 +1,8 @@
 # Netcat NG
 
+[![Android CI](https://github.com/MewX/netcat-ng/actions/workflows/ci.yml/badge.svg)](https://github.com/MewX/netcat-ng/actions/workflows/ci.yml)
+[![Coverage Status](https://coveralls.io/repos/github/MewX/netcat-ng/badge.svg?branch=main)](https://coveralls.io/github/MewX/netcat-ng?branch=main)
+
 **Netcat NG: TCP & ELF Stream** (`org.mewx.nc`) is a free, open-source (Apache-2.0), serverless modern Netcat client for Android built with **100% pure Kotlin**, **Jetpack Compose**, and **Material Design 3 Expressive**.
 
 > Website (Cloudflare Pages): [nc.mewx.org](https://nc.mewx.org)

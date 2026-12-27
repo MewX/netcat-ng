@@ -37,16 +37,37 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x android/gradlew
 
-      - name: Run pure JVM & Android unit tests (both flavors)
+      - name: Run JVM & Android unit tests and generate JaCoCo coverage reports
         working-directory: android
         run: |
           ./gradlew -Dorg.gradle.jvmargs="-Xmx2560M -Dkotlin.daemon.jvm.options=-Xmx1536M" --max-workers=2 --stacktrace \
-            :core:netcat:test \
-            :core:network:testDebugUnitTest \
-            :core:data:testDebugUnitTest \
+            :core:netcat:jacocoTestReport \
+            :core:network:jacocoDebugUnitTestReport \
+            :core:data:jacocoDebugUnitTestReport \
             :app:testPlayDebugUnitTest \
-            :app:testFossDebugUnitTest
+            :app:jacocoFossDebugUnitTestReport
           ./gradlew --stop
+
+      - name: Verify JaCoCo XML coverage reports exist
+        run: |
+          for XML in \
+            "android/core/netcat/build/reports/jacoco/test/jacocoTestReport.xml" \
+            "android/core/network/build/reports/jacoco/jacocoDebugUnitTestReport/jacocoDebugUnitTestReport.xml" \
+            "android/core/data/build/reports/jacoco/jacocoDebugUnitTestReport/jacocoDebugUnitTestReport.xml" \
+            "android/app/build/reports/jacoco/jacocoFossDebugUnitTestReport/jacocoFossDebugUnitTestReport.xml"
+          do
+            if [ ! -s "$XML" ]; then
+              echo "::error::No JVM coverage XML at $XML -- report task was skipped or empty."
+              exit 1
+            fi
+            LINE_COUNTER=$(grep -o '<counter type="LINE"[^/]*/>' "$XML" | tail -1 || true)
+            if [ -z "$LINE_COUNTER" ]; then
+              echo "::error::Coverage XML at $XML contains no LINE counters -- classDirectories likely matched no classes."
+              exit 1
+            fi
+            echo "--- $XML ---"
+            echo "$LINE_COUNTER"
+          done
 
       - name: Build playRelease AAB/APK and fossRelease APK
         working-directory: android
@@ -62,3 +83,64 @@ jobs:
 
       - name: Verify Google Play compliance gate (permissions, leakage, size)
         run: python3 scripts/verify_play_compliance.py --android-dir android --variant playRelease --max-mb 6.0
+
+      - name: Upload :core:netcat coverage to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: android/core/netcat/build/reports/jacoco/test/jacocoTestReport.xml
+          format: jacoco
+          base-path: android/core/netcat/src/main/kotlin
+          flag-name: core-netcat
+          parallel: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fail-on-error: false
+        env:
+          COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
+
+      - name: Upload :core:network coverage to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: android/core/network/build/reports/jacoco/jacocoDebugUnitTestReport/jacocoDebugUnitTestReport.xml
+          format: jacoco
+          base-path: android/core/network/src/main/kotlin
+          flag-name: core-network
+          parallel: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fail-on-error: false
+        env:
+          COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
+
+      - name: Upload :core:data coverage to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: android/core/data/build/reports/jacoco/jacocoDebugUnitTestReport/jacocoDebugUnitTestReport.xml
+          format: jacoco
+          base-path: android/core/data/src/main/kotlin
+          flag-name: core-data
+          parallel: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fail-on-error: false
+        env:
+          COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
+
+      - name: Upload :app coverage to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: android/app/build/reports/jacoco/jacocoFossDebugUnitTestReport/jacocoFossDebugUnitTestReport.xml
+          format: jacoco
+          base-path: android/app/src/main/kotlin
+          flag-name: app-foss
+          parallel: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fail-on-error: false
+        env:
+          COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
+
+      - name: Finalize Coveralls parallel coverage upload
+        uses: coverallsapp/github-action@v2
+        with:
+          parallel-finished: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fail-on-error: false
+        env:
+          COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}

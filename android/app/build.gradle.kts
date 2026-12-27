@@ -1,7 +1,10 @@
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    jacoco
 }
 
 android {
@@ -79,6 +82,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            enableUnitTestCoverage = true
         }
     }
 
@@ -132,4 +136,46 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+}
+
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+private val jacocoGeneratedExcludes = listOf(
+    "**/R.class",
+    "**/R\$*.class",
+    "**/BuildConfig.*",
+    "**/Manifest*.*",
+    "**/*_Impl*.*",
+    "**/*\$\$serializer*.*",
+    "**/ComposableSingletons\$*.*",
+    "**/*\$Lambda\$*.*",
+    "**/*\$inlined\$*.*"
+)
+
+tasks.register<JacocoReport>("jacocoFossDebugUnitTestReport") {
+    dependsOn("testFossDebugUnitTest")
+    group = "verification"
+    description = "Generates JaCoCo XML/HTML coverage for :app fossDebug JVM unit tests."
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    classDirectories.setFrom(
+        files(
+            fileTree(layout.buildDirectory.dir("intermediates/built_in_kotlinc/fossDebug/compileFossDebugKotlin/classes")) {
+                exclude(jacocoGeneratedExcludes)
+            },
+            fileTree(layout.buildDirectory.dir("intermediates/javac/fossDebug/compileFossDebugJavaWithJavac/classes")) {
+                exclude(jacocoGeneratedExcludes)
+            }
+        )
+    )
+    sourceDirectories.setFrom(files("src/main/kotlin", "src/foss/kotlin"))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("outputs/unit_test_code_coverage/fossDebugUnitTest/**/*.exec")
+        }
+    )
 }
