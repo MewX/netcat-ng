@@ -29,11 +29,17 @@ import org.mewx.nc.engine.FlowStepSpec
 import org.mewx.nc.engine.GithubAssetInfo
 import org.mewx.nc.engine.GithubReleaseSummary
 import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.engine.IpAddressFamily
+import org.mewx.nc.engine.NetcatAddresses
+import org.mewx.nc.engine.ProxyConfig
 import org.mewx.nc.engine.RawTcpFileSender
+import org.mewx.nc.engine.RawUdpFileSender
 import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.TcpSendConfig
+import org.mewx.nc.engine.TlsConfig
 import org.mewx.nc.engine.TransferEvent
 import org.mewx.nc.engine.TransportProtocol
+import org.mewx.nc.engine.UdpSendConfig
 import org.mewx.nc.network.LocalNetworkPermissionGuard
 import org.mewx.nc.service.TransferForegroundService
 import java.io.File
@@ -67,6 +73,18 @@ data class BatchUpdateSummary(
     val failed: Int
 )
 
+data class StreamSendOptions(
+    val protocol: TransportProtocol = TransportProtocol.TCP,
+    val ipFamily: IpAddressFamily = IpAddressFamily.AUTO,
+    val connectTimeoutMs: Int = 5_000,
+    val readReplyTimeoutMs: Int? = null,
+    val sourceAddress: String? = null,
+    val sourcePort: Int = 0,
+    val chunkDelayMs: Long = 0L,
+    val tlsConfig: TlsConfig? = null,
+    val proxyConfig: ProxyConfig? = null
+)
+
 data class ActiveTransferUiState(
     val phase: TransferPhase = TransferPhase.IDLE,
     val title: String = "",
@@ -76,6 +94,7 @@ data class ActiveTransferUiState(
     val speedLabel: String = "",
     val bytesLabel: String = "",
     val sha256Hex: String? = null,
+    val peerCertSha256: String? = null,
     val versionTag: String? = null,
     val replyPreviewUtf8: String? = null,
     val replyPreviewHex: String? = null,
@@ -99,7 +118,8 @@ class TransferCoordinator(
     private val repository: NetcatRepository,
     private val sender: RawTcpFileSender,
     private val remoteFetcher: RemoteSourceFetcher,
-    private val flowRunner: FlowRunner
+    private val flowRunner: FlowRunner,
+    private val udpSender: RawUdpFileSender = RawUdpFileSender()
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -388,12 +408,14 @@ class TransferCoordinator(
         endpoint: EndpointEntity,
         source: BinarySourceEntity,
         overrideWaitForPortSec: Int? = null,
-        overrideHalfClose: Boolean? = null
+        overrideHalfClose: Boolean? = null,
+        advancedOptions: StreamSendOptions = StreamSendOptions()
     ) {
         currentJob?.cancel()
-        val targetStr = "${endpoint.host}:${endpoint.port}"
+        val targetStr = NetcatAddresses.formatHostPort(endpoint.host, endpoint.port)
         val waitSec = overrideWaitForPortSec ?: endpoint.waitForPortTimeoutSec
         val halfClose = overrideHalfClose ?: endpoint.halfCloseOnEof
+        val replyTimeoutMs = advancedOptions.readReplyTimeoutMs ?: endpoint.readReplyTimeoutMs
 
         currentJob = scope.launch {
             _state.value = ActiveTransferUiState(
@@ -413,19 +435,44 @@ class TransferCoordinator(
                 val opener = resolved.opener
                 val sentVersion = activeSource.activeVersionTag
 
-                val config = TcpSendConfig(
-                    host = endpoint.host,
-                    port = endpoint.port,
-                    halfCloseOnEof = halfClose,
-                    readReplyTimeoutMs = endpoint.readReplyTimeoutMs,
-                    waitForPortTimeoutSec = waitSec,
-                    bindToWifiLan = endpoint.bindToWifiLan
-                )
+                val eventFlow = if (advancedOptions.protocol == TransportProtocol.UDP) {
+                    udpSender.sendStream(
+                        config = UdpSendConfig(
+                            host = endpoint.host,
+                            port = endpoint.port,
+                            interPacketDelayMs = advancedOptions.chunkDelayMs,
+                            readReplyTimeoutMs = replyTimeoutMs,
+                            bindToWifiLan = endpoint.bindToWifiLan,
+                            ipFamily = advancedOptions.ipFamily,
+                            sourceAddress = advancedOptions.sourceAddress,
+                            sourcePort = advancedOptions.sourcePort
+                        ),
+                        totalBytes = totalBytes,
+                        openInputStream = opener
+                    )
+                } else {
+                    val config = TcpSendConfig(
+                        host = endpoint.host,
+                        port = endpoint.port,
+                        connectTimeoutMs = advancedOptions.connectTimeoutMs,
+                        halfCloseOnEof = halfClose,
+                        readReplyTimeoutMs = replyTimeoutMs,
+                        waitForPortTimeoutSec = waitSec,
+                        bindToWifiLan = endpoint.bindToWifiLan,
+                        ipFamily = advancedOptions.ipFamily,
+                        sourceAddress = advancedOptions.sourceAddress,
+                        sourcePort = advancedOptions.sourcePort,
+                        chunkDelayMs = advancedOptions.chunkDelayMs,
+                        tlsConfig = advancedOptions.tlsConfig,
+                        proxyConfig = advancedOptions.proxyConfig
+                    )
+                    sender.sendStream(config, totalBytes, opener)
+                }
 
                 var lastCompleted: TransferEvent.Completed? = null
                 var lastFailure: TransferEvent.Failed? = null
 
-                sender.sendStream(config, totalBytes, opener).collect { ev ->
+                eventFlow.collect { ev ->
                     when (ev) {
                         is TransferEvent.WaitingForPort -> {
                             val frac = if (ev.timeoutMs > 0) (ev.elapsedMs.toFloat() / ev.timeoutMs).coerceIn(0f, 1f) else -1f
@@ -514,6 +561,7 @@ class TransferCoordinator(
                             progressFraction = 1f,
                             bytesLabel = HexCodec.formatBytesReadable(done.bytesSent),
                             sha256Hex = done.sha256Hex,
+                            peerCertSha256 = done.peerCertSha256,
                             versionTag = sentVersion,
                             replyPreviewUtf8 = replyUtf8,
                             replyPreviewHex = replyHex

@@ -425,4 +425,65 @@ class TransferCoordinatorRobolectricTest {
         TransferForegroundService.cancelHandler = null
         controller.destroy()
     }
+
+    @Test
+    fun sendBinarySourceSupportsUdpProtocolAndAdvancedStreamOptions() = runBlocking {
+        val payload = "UDP_STREAM_COORDINATOR_PAYLOAD".toByteArray()
+        val blobFile = File(context.filesDir, "test_udp_stream.bin").apply { writeBytes(payload) }
+        val source = BinarySourceEntity(
+            id = "src-udp",
+            name = "UDP Payload",
+            kind = BinarySourceKind.HTTPS_URL.name,
+            uriOrUrl = "https://example.com/test_udp_stream.bin",
+            cachedBlobPath = blobFile.absolutePath,
+            sizeBytes = payload.size.toLong(),
+            sha256Hex = HexCodec.sha256Hex(payload)
+        )
+        repository.saveBinarySource(source)
+
+        java.net.DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { ds ->
+            ds.soTimeout = 3_000
+            val udpPort = ds.localPort
+            var received = ByteArray(0)
+            val srvThread = Thread {
+                runCatching {
+                    val buf = ByteArray(2048)
+                    val pkt = java.net.DatagramPacket(buf, buf.size)
+                    ds.receive(pkt)
+                    received = pkt.data.copyOfRange(pkt.offset, pkt.offset + pkt.length)
+                    val ack = "U-ACK".toByteArray()
+                    ds.send(java.net.DatagramPacket(ack, ack.size, pkt.address, pkt.port))
+                }
+            }.apply { start() }
+
+            val endpoint = EndpointEntity(
+                id = "ep-udp",
+                name = "UDP Loopback",
+                host = "127.0.0.1",
+                port = udpPort,
+                bindToWifiLan = false,
+                readReplyTimeoutMs = 500
+            )
+            repository.saveEndpoint(endpoint)
+
+            coordinator.sendBinarySource(
+                endpoint = endpoint,
+                source = source,
+                advancedOptions = StreamSendOptions(
+                    protocol = org.mewx.nc.engine.TransportProtocol.UDP,
+                    ipFamily = org.mewx.nc.engine.IpAddressFamily.IPV4_ONLY,
+                    readReplyTimeoutMs = 400
+                )
+            )
+            val done = withTimeout(5_000) {
+                coordinator.state.first { it.phase == TransferPhase.COMPLETED || it.phase == TransferPhase.FAILED }
+            }
+            srvThread.join(2_000)
+
+            assertEquals(TransferPhase.COMPLETED, done.phase)
+            assertEquals(HexCodec.sha256Hex(payload), done.sha256Hex)
+            assertEquals("U-ACK", done.replyPreviewUtf8)
+            assertEquals(String(payload), String(received))
+        }
+    }
 }
