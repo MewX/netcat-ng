@@ -329,6 +329,9 @@ class TransferCoordinatorRobolectricTest {
             assertTrue(receivedChunks.size >= 2)
             val recorded = withTimeout(3_000) { repository.history.first { it.size >= 2 } }
             assertEquals(2, recorded.size)
+            val flowHistory = recorded.first { it.direction == org.mewx.nc.data.db.TransferDirection.RUN_FLOW.name }
+            assertEquals(payload.size.toLong() + "PING".length.toLong(), flowHistory.bytesTransferred)
+            assertTrue(flowHistory.succeeded)
         }
     }
 

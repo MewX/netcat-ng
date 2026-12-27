@@ -655,6 +655,8 @@ class TransferCoordinator(
                     }
                 }
 
+                val flowStartNs = System.nanoTime()
+                var flowBytesSent = 0L
                 flowRunner.runFlow(specs).collect { ev ->
                     when (ev) {
                         is FlowRunEvent.StepStarted -> {
@@ -679,15 +681,25 @@ class TransferCoordinator(
                             TransferForegroundService.startOrUpdate(appContext, flowWithSteps.flow.name, line, pct)
                         }
                         is FlowRunEvent.StepCompleted -> {
-                            _state.update { it.copy(sha256Hex = ev.result.sha256Hex ?: it.sha256Hex) }
+                            flowBytesSent += ev.result.bytesTransferred
+                            _state.update {
+                                it.copy(
+                                    sha256Hex = ev.result.sha256Hex ?: it.sha256Hex,
+                                    bytesLabel = if (flowBytesSent > 0L) HexCodec.formatBytesReadable(flowBytesSent) else it.bytesLabel
+                                )
+                            }
                         }
                         is FlowRunEvent.FlowCompleted -> {
                             val lastSha = ev.results.lastOrNull { it.sha256Hex != null }?.sha256Hex
+                            val totalBytes = ev.results.sumOf { it.bytesTransferred }
+                            val bytesTxt = if (totalBytes > 0L) HexCodec.formatBytesReadable(totalBytes) else ""
+                            val statusSuffix = if (bytesTxt.isNotEmpty()) " • $bytesTxt" else ""
                             _state.update {
                                 it.copy(
                                     phase = TransferPhase.COMPLETED,
-                                    statusLine = "Completed ${ev.results.size} steps in ${ev.totalDurationMs} ms",
+                                    statusLine = "Completed ${ev.results.size} steps in ${ev.totalDurationMs} ms$statusSuffix",
                                     progressFraction = 1f,
+                                    bytesLabel = bytesTxt,
                                     sha256Hex = lastSha
                                 )
                             }
@@ -697,7 +709,7 @@ class TransferCoordinator(
                                     title = flowWithSteps.flow.name,
                                     host = fallbackEndpoint?.host ?: "flow",
                                     port = fallbackEndpoint?.port ?: 0,
-                                    bytesTransferred = 0L,
+                                    bytesTransferred = totalBytes,
                                     durationMs = ev.totalDurationMs,
                                     sha256Hex = lastSha,
                                     succeeded = true
@@ -705,6 +717,7 @@ class TransferCoordinator(
                             )
                         }
                         is FlowRunEvent.FlowFailed -> {
+                            val elapsedMs = ((System.nanoTime() - flowStartNs) / 1_000_000L).coerceAtLeast(1L)
                             _state.update {
                                 it.copy(
                                     phase = TransferPhase.FAILED,
@@ -718,8 +731,8 @@ class TransferCoordinator(
                                     title = flowWithSteps.flow.name,
                                     host = fallbackEndpoint?.host ?: "flow",
                                     port = fallbackEndpoint?.port ?: 0,
-                                    bytesTransferred = 0L,
-                                    durationMs = 0L,
+                                    bytesTransferred = flowBytesSent,
+                                    durationMs = elapsedMs,
                                     succeeded = false,
                                     errorMessage = ev.message
                                 )

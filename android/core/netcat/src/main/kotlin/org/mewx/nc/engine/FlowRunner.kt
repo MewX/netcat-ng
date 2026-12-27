@@ -78,7 +78,8 @@ data class FlowStepResult(
     val label: String,
     val summary: String,
     val durationMs: Long,
-    val sha256Hex: String? = null
+    val sha256Hex: String? = null,
+    val bytesTransferred: Long = 0L
 )
 
 sealed interface FlowRunEvent {
@@ -208,7 +209,8 @@ class FlowRunner(
                             label = step.label,
                             summary = "Sent ${HexCodec.formatBytesReadable(done.bytesSent)} in ${done.durationMs} ms",
                             durationMs = done.durationMs,
-                            sha256Hex = done.sha256Hex
+                            sha256Hex = done.sha256Hex,
+                            bytesTransferred = done.bytesSent
                         )
                         results += res
                         emit(FlowRunEvent.StepCompleted(index, total, res))
@@ -268,11 +270,12 @@ class FlowRunner(
                                     return@flow
                                 }
                                 val res = FlowStepResult(
-                                    index,
-                                    step.label,
-                                    "Sent ${done.bytesSent} B TCP",
-                                    done.durationMs,
-                                    done.sha256Hex
+                                    stepIndex = index,
+                                    label = step.label,
+                                    summary = "Sent ${done.bytesSent} B TCP",
+                                    durationMs = done.durationMs,
+                                    sha256Hex = done.sha256Hex,
+                                    bytesTransferred = done.bytesSent
                                 )
                                 results += res
                                 emit(FlowRunEvent.StepCompleted(index, total, res))
@@ -286,11 +289,12 @@ class FlowRunner(
                                 }
                                 val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
                                 val res = FlowStepResult(
-                                    index,
-                                    step.label,
-                                    "Sent ${step.payload.size} B UDP",
-                                    dur,
-                                    HexCodec.sha256Hex(step.payload)
+                                    stepIndex = index,
+                                    label = step.label,
+                                    summary = "Sent ${step.payload.size} B UDP",
+                                    durationMs = dur,
+                                    sha256Hex = HexCodec.sha256Hex(step.payload),
+                                    bytesTransferred = step.payload.size.toLong()
                                 )
                                 results += res
                                 emit(FlowRunEvent.StepCompleted(index, total, res))

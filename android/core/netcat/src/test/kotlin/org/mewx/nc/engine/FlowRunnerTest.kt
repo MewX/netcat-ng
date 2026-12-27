@@ -89,6 +89,13 @@ class FlowRunnerTest {
         assertArrayEquals(udpPayload, udpReceived)
         assertEquals(HexCodec.sha256Hex(fileA), completed.results[1].sha256Hex)
         assertEquals(HexCodec.sha256Hex(fileB), completed.results[3].sha256Hex)
+        assertEquals(fileA.size.toLong(), completed.results[1].bytesTransferred)
+        assertEquals(fileB.size.toLong(), completed.results[3].bytesTransferred)
+        assertEquals(udpPayload.size.toLong(), completed.results[4].bytesTransferred)
+        assertEquals(
+            (fileA.size + fileB.size + udpPayload.size).toLong(),
+            completed.results.sumOf { it.bytesTransferred }
+        )
         assertTrue(events.any { it is FlowRunEvent.StepProgress })
     }
 }
