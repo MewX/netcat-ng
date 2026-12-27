@@ -30,6 +30,12 @@ android {
         localeFilters += listOf("en", "ja", "zh-rCN", "zh-rTW", "es", "pt-rBR", "ru", "de", "fr")
     }
 
+    // Connected devices with an Android Work Profile (User 10) will otherwise install Debug APKs
+    // into BOTH Personal (User 0) and Work profiles during Gradle install* tasks. Enforce User 0.
+    installation {
+        installOptions.addAll(listOf("--user", "0"))
+    }
+
     flavorDimensions += "distribution"
     productFlavors {
         create("play") {
