@@ -74,31 +74,31 @@ netcat-ng/
 ├── gradle/
 │   └── libs.versions.toml                  # Kotlin 2.2+, Compose BOM 2026.11.00 (M3E 1.5.0+), Room, DataStore, Serialization
 ├── core-network/
-│   └── src/main/kotlin/org/mewx/netcat/network/
+│   └── src/main/kotlin/org/mewx/nc/network/
 │       ├── LocalNetworkBinder.kt           # RFC1918 check + Wi-Fi/Ethernet Network.socketFactory binding
 │       ├── LocalNetworkPermissionGuard.kt  # Android 17 (API 37+) ACCESS_LOCAL_NETWORK state & timeout diagnostics
 │       └── LanDiscoveryEngine.kt           # NsdManager mDNS + LinkProperties /24 single-port probe + single-host RTT ping
 ├── core-netcat/
-│   └── src/main/kotlin/org/mewx/netcat/engine/
+│   └── src/main/kotlin/org/mewx/nc/engine/
 │       ├── RawTcpFileSender.kt             # Buffered streaming, shutdownOutput half-close, reply capture, live SHA-256, WaitForPort
 │       ├── RemoteSourceFetcher.kt          # Direct GitHub Releases Public API / HTTPS streaming or non-exec cache (no server)
 │       ├── FlowRunner.kt                   # Sequential Flow execution engine (WaitForPort / SendFile / Delay / SendPacket)
 │       ├── TcpFileReceiver.kt              # nc -l -p <port> > SAF Uri + optional mDNS service advertisement
 │       └── InteractiveSocketSession.kt     # TCP Client / UDP Client / TCP-UDP Listener with bounded ring buffer
 ├── core-data/
-│   └── src/main/kotlin/org/mewx/netcat/data/
+│   └── src/main/kotlin/org/mewx/nc/data/
 │       ├── db/                             # Room entities & DAOs (Endpoints, BinarySources, Flows, FlowSteps, Macros, History)
 │       ├── prefs/                          # DataStore (EnabledModules, ThemeStyle, DefaultSendConfig, OnboardingCompleted)
 │       └── preset/                         # PresetPackCodec (.ncng.json import/export + schema validation)
 └── app/
-    ├── build.gradle.kts                    # Temporary applicationId = "org.mewx.netcat"; productFlavors: play / foss
-    ├── src/play/kotlin/org/mewx/netcat/flavor/
+    ├── build.gradle.kts                    # applicationId = "org.mewx.nc"; productFlavors: play / foss
+    ├── src/play/kotlin/org/mewx/nc/flavor/
     │   └── FlavorPresetCatalog.kt          # Strictly empty/neutral catalog (zero third-party console strings or links)
-    ├── src/foss/kotlin/org/mewx/netcat/flavor/
+    ├── src/foss/kotlin/org/mewx/nc/flavor/
     │   └── FlavorPresetCatalog.kt          # GitHub Releases edition: built-in community PS4/PS5 open-source ELF repo presets
     └── src/main/
         ├── AndroidManifest.xml             # Minimal permissions only
-        └── kotlin/org/mewx/netcat/
+        └── kotlin/org/mewx/nc/
             ├── ui/theme/                   # Cobalt Blue & Midnight Black MD3 Expressive Theme
             ├── ui/onboarding/              # 3-step modular Preset onboarding
             ├── ui/stream/                  # Default Home: Active Target + Quick Flows + Binary Sources + Transfer Progress

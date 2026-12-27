@@ -6,10 +6,9 @@
 
 ## P0 — Mandatory Blockers (Before First Play Console Upload)
 
-- [ ] **Finalize Permanent `applicationId` (Rename `org.mewx.netcat`)**
-  - Currently using placeholder package ID `org.mewx.netcat` during development.
-  - Decide and apply the permanent production `applicationId` **before the very first Play Console upload** (Google Play permanently locks the package ID after the first artifact upload).
-  - Update `app/build.gradle.kts`, AndroidManifest references, `FileProvider` authority, and signing configs accordingly.
+- [ ] **Verify Final `applicationId` (`org.mewx.nc`)**
+  - Final production package ID is locked to **`org.mewx.nc`**.
+  - Confirm `app/build.gradle.kts`, AndroidManifest references, `FileProvider` authority (`org.mewx.nc.fileprovider`), and Play App Signing configs consistently use `org.mewx.nc`.
 
 - [ ] **Lock Play Store Metadata & Character Limits**
   - **App Title (≤ 30 chars, exact)**: `Netcat NG: TCP & ELF Stream` (27 chars) — verify zero emojis, zero ALL-CAPS spam, zero promotional hype, zero repetitive keywords, zero third-party console trademarks (`PS4`/`PS5`/`PlayStation`/`Switch`), and zero misuse of `"Android"` as a primary brand name.
@@ -44,12 +43,14 @@
 
 ## P1 — Play Console Submission & Quality Gates
 
-- [ ] **Privacy Policy & Data Safety Form**
-  - Publish a clean static Privacy Policy (e.g., GitHub Pages or `PRIVACY.md` link) stating:
+- [ ] **Official Website (`nc.mewx.org` via `gh-pages`), Privacy Policy & Data Safety Form**
+  - Deploy the project landing page & privacy policy on **`https://nc.mewx.org`** via GitHub Pages (`gh-pages`) before launch (and configure redirects from `netcat.mewx.org`, `netcat-ng.mewx.org`, `netcatng.mewx.org` → `https://nc.mewx.org`).
+  - Publish a clean Privacy Policy at `https://nc.mewx.org/privacy` stating:
     - Netcat NG is open-source (Apache-2.0) and runs **100% locally** on the user's device with **no backend servers**.
     - Zero analytics, zero crash telemetry, zero ads, and zero personal data collection or sharing.
     - Outgoing network traffic connects strictly to user-entered LAN addresses or user-entered public URLs (e.g., GitHub Releases API).
   - Declare **"No data collected / No data shared"** in Play Console Data Safety.
+  - Keep Play Store listing text strictly neutral (do not mention or link third-party console jailbreak projects in Play Store listing/screenshots; open-source acknowledgements live in GitHub `README.md`).
   - Include concise in-app authorized-use notice (*"Use only on networks and devices you own or have explicit authorization to access"*).
 
 - [ ] **Play Console App Review Notes (Prevent DCL Automated Misclassification)**
