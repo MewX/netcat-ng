@@ -37,10 +37,10 @@ This checklist tracks incremental delivery of **Netcat NG: TCP & ELF Stream** (`
 - [x] Unit tests covering codec round-trips, invalid schema rejection, and repository logic
 
 ## M4 — Material Design 3 Expressive Cobalt/Midnight Theme, Flavors & App Shell (`:app`)
-- [ ] `NetcatNgTheme`: `MaterialExpressiveTheme`, `MotionScheme.expressive()`, WCAG-verified `CobaltLight`, `MidnightBlack` (`#090A0F` + `#003791`), `PureOled` (`#000000`), `DeepCobalt` (`#050D21`), optional Dynamic Color, and tabular-nums monospace typography
-- [ ] Source-isolated `FlavorPresetCatalog` (`src/play/` blank/neutral vs `src/foss/` open-source community ELF repo presets)
-- [ ] Adaptive navigation shell (`ShortNavigationBar` / `NavigationRail`) dynamically trimmed by enabled modules
-- [ ] 3-step Expressive Onboarding (module presets + Android 17 local network guidance + theme preview) & Settings screen (theme switcher, module toggles, open-source licenses, authorized-use disclaimer)
+- [x] `NetcatNgTheme`: `MaterialExpressiveTheme`, `MotionScheme.expressive()`, WCAG-verified `CobaltLight`, `MidnightBlack` (`#090A0F` + `#003791`), `PureOled` (`#000000`), `DeepCobalt` (`#050D21`), optional Dynamic Color, and tabular-nums monospace typography
+- [x] Source-isolated `FlavorPresetCatalog` (`src/play/` blank/neutral vs `src/foss/` open-source community ELF repo presets)
+- [x] Adaptive navigation shell (`ShortNavigationBar` / `NavigationRail`) dynamically trimmed by enabled modules
+- [x] 3-step Expressive Onboarding (module presets + Android 17 local network guidance + theme preview) & Settings screen (theme switcher, module toggles, open-source licenses, authorized-use disclaimer)
 
 ## M5 — Feature Screens, Foreground Service & Share Sheet (`:app`)
 - [ ] `TransferForegroundService` (`FOREGROUND_SERVICE_DATA_SYNC`) with live progress notification & cancel action
