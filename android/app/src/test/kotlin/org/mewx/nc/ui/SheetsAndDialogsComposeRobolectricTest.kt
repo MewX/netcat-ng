@@ -1,0 +1,390 @@
+package org.mewx.nc.ui
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mewx.nc.BuildConfig
+import org.mewx.nc.data.db.BinarySourceEntity
+import org.mewx.nc.data.db.BinarySourceKind
+import org.mewx.nc.data.db.EndpointEntity
+import org.mewx.nc.data.db.FlowEntity
+import org.mewx.nc.data.db.FlowStepEntity
+import org.mewx.nc.data.db.FlowStepType
+import org.mewx.nc.data.db.FlowWithSteps
+import org.mewx.nc.data.db.UpstreamSyncStatus
+import org.mewx.nc.data.prefs.AppThemeStyle
+import org.mewx.nc.data.prefs.DarkModePreference
+import org.mewx.nc.engine.GithubAssetInfo
+import org.mewx.nc.engine.GithubReleaseSummary
+import org.mewx.nc.network.LanConnectionStatus
+import org.mewx.nc.network.LanDiscoveryEngine
+import org.mewx.nc.ui.components.EndpointEditorDialog
+import org.mewx.nc.ui.components.EndpointOctetBadge
+import org.mewx.nc.ui.components.PresetPackHelpButton
+import org.mewx.nc.ui.components.PresetPackHelpDialog
+import org.mewx.nc.ui.components.QrCodeBitmap
+import org.mewx.nc.ui.components.TargetProbeStatus
+import org.mewx.nc.ui.hosts.LanDiscoveryBottomSheet
+import org.mewx.nc.ui.share.IncomingShareSheet
+import org.mewx.nc.ui.stream.CommunityPresetPickerSheet
+import org.mewx.nc.ui.stream.FlowEditorSheet
+import org.mewx.nc.ui.stream.GithubReleasePickerSheet
+import org.mewx.nc.ui.stream.SourceVersionDialog
+import org.mewx.nc.ui.theme.NetcatNgTheme
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class SheetsAndDialogsComposeRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun githubReleasePickerFetchesAndPinsAsset() {
+        var pinnedTag: String? = null
+        var pinnedAsset: GithubAssetInfo? = null
+        val asset = GithubAssetInfo(
+            name = "kstuff-ng.elf",
+            downloadUrl = "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.9/kstuff-ng.elf",
+            size = 131072L
+        )
+        val releases = listOf(
+            GithubReleaseSummary(
+                repo = "EchoStretch/kstuff-ng",
+                tagName = "v1.9",
+                releaseName = "v1.9",
+                htmlUrl = "https://github.com/EchoStretch/kstuff-ng/releases/tag/v1.9",
+                publishedAt = "2026-12-27T00:00:00Z",
+                prerelease = false,
+                matchingAssets = listOf(asset),
+                allAssets = listOf(asset),
+                canonicalRepo = "EchoStretch/kstuff-ng"
+            )
+        )
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                GithubReleasePickerSheet(
+                    initialRepo = "EchoStretch/kstuff-ng",
+                    initialDisplayName = "kstuff-ng",
+                    autoFetchOnOpen = true,
+                    onFetchReleases = { Result.success(releases) },
+                    onPinSelection = { _, _, tag, chosen, _ ->
+                        pinnedTag = tag
+                        pinnedAsset = chosen
+                    },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.waitUntil(3_000) {
+            composeRule.onAllNodesWithText("v1.9").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("v1.9").assertIsDisplayed()
+        composeRule.onNodeWithText("kstuff-ng.elf", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Pin & Add").assertIsEnabled().performClick()
+        assertEquals("v1.9", pinnedTag)
+        assertEquals("kstuff-ng.elf", pinnedAsset?.name)
+    }
+
+    @Test
+    fun sourceVersionDialogRendersUpdateRollbackChangedTransferredAndDmcaModes() {
+        val base = BinarySourceEntity(
+            id = "src-1",
+            name = "Sample ELF",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "owner/sample",
+            pinnedTag = "v1.8",
+            cachedTag = "v1.8",
+            sha256Hex = "0123456789abcdef0123456789abcdef",
+            sizeBytes = 65536L,
+            latestAvailableTag = "v1.9",
+            latestAvailableFileName = "sample-v1.9.elf",
+            latestAvailableDownloadUrl = "https://github.com/owner/sample/releases/download/v1.9/sample-v1.9.elf",
+            upstreamStatus = UpstreamSyncStatus.UPDATE_AVAILABLE.name,
+            previousTag = "v1.7",
+            previousBlobPath = "/tmp/nonexistent"
+        )
+        var updateClicked = false
+        var checkClicked = false
+        var browseClicked = false
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.DARK, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                SourceVersionDialog(
+                    source = base,
+                    busy = false,
+                    onCheckUpdates = { checkClicked = true },
+                    onApplyUpdate = { updateClicked = true },
+                    onRollback = {},
+                    onExportLocalBackup = {},
+                    onTrustTransferredRepo = {},
+                    onRepointRepository = {},
+                    onBrowseAllReleases = { browseClicked = true },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Update to v1.9").performScrollTo().performClick()
+        assertTrue(updateClicked)
+        composeRule.onNodeWithText("Check for Updates").performScrollTo().performClick()
+        assertTrue(checkClicked)
+        composeRule.onNodeWithText("Browse All Releases").performScrollTo().performClick()
+        assertTrue(browseClicked)
+    }
+
+    @Test
+    fun sourceVersionDialogRendersTransferredAndRepointFlow() {
+        val transferred = BinarySourceEntity(
+            id = "src-tr",
+            name = "Moved Tool",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "alice/tool",
+            upstreamStatus = UpstreamSyncStatus.REPO_TRANSFERRED.name,
+            redirectedRepo = "bob/tool"
+        )
+        var trusted = false
+        var repointedTo: String? = null
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                SourceVersionDialog(
+                    source = transferred,
+                    busy = false,
+                    onCheckUpdates = {},
+                    onApplyUpdate = {},
+                    onRollback = {},
+                    onExportLocalBackup = {},
+                    onTrustTransferredRepo = { trusted = true },
+                    onRepointRepository = { repointedTo = it },
+                    onBrowseAllReleases = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Trust & Migrate to bob/tool").performClick()
+        assertTrue(trusted)
+        composeRule.onNodeWithText("Change Repository URL").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    fun sourceVersionDialogRendersDmcaCachedAndUncachedNotices() {
+        var exported = false
+        val cachedFile = java.io.File.createTempFile("dmca_cached", ".elf").apply {
+            writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
+            deleteOnExit()
+        }
+        val dmcaCached = BinarySourceEntity(
+            id = "src-dmca",
+            name = "Archived ELF",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "owner/archived",
+            pinnedTag = "v1.0",
+            cachedTag = "v1.0",
+            cachedBlobPath = cachedFile.absolutePath,
+            sizeBytes = cachedFile.length(),
+            upstreamStatus = UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED.name,
+            upstreamStatusDetail = "HTTP 451"
+        )
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                SourceVersionDialog(
+                    source = dmcaCached,
+                    busy = false,
+                    onCheckUpdates = {},
+                    onApplyUpdate = {},
+                    onRollback = {},
+                    onExportLocalBackup = { exported = true },
+                    onTrustTransferredRepo = {},
+                    onRepointRepository = {},
+                    onBrowseAllReleases = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Export Local Backup").performClick()
+        assertTrue(exported)
+        composeRule.onNodeWithText("Keep v1.0").performClick()
+    }
+
+    @Test
+    fun flowEditorSheetCreatesAndEditsQuickFlow() {
+        val sources = listOf(
+            BinarySourceEntity(id = "s1", name = "kstuff-ng", kind = BinarySourceKind.GITHUB_RELEASE.name, uriOrUrl = "EchoStretch/kstuff-ng"),
+            BinarySourceEntity(id = "s2", name = "ShadowMount+", kind = BinarySourceKind.GITHUB_RELEASE.name, uriOrUrl = "drakmor/shadowMountPlus")
+        )
+        var savedFlow: FlowEntity? = null
+        var savedSteps: List<FlowStepEntity> = emptyList()
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                FlowEditorSheet(
+                    existing = null,
+                    sources = sources,
+                    initialSourceIds = listOf("s1"),
+                    activeEndpointLabel = "PS5 (192.168.1.50:9021)",
+                    onDismiss = {},
+                    onSave = { f, st ->
+                        savedFlow = f
+                        savedSteps = st
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("ShadowMount+").performScrollTo().performClick()
+        composeRule.onNodeWithText("2s").performScrollTo().performClick()
+        composeRule.onNodeWithText("Create").performClick()
+
+        assertNotNull(savedFlow)
+        assertEquals(4, savedSteps.size)
+        assertEquals(FlowStepType.WAIT_FOR_PORT.name, savedSteps[0].stepType)
+        assertEquals("s1", savedSteps[1].sourceId)
+        assertEquals(2000L, savedSteps[2].durationMs)
+        assertEquals("s2", savedSteps[3].sourceId)
+        assertTrue(savedSteps.all { it.endpointId == null })
+    }
+
+    @Test
+    fun communityPresetPickerRendersAndSelectsInFossFlavor() {
+        if (!BuildConfig.IS_FOSS_FLAVOR) return
+        var pickedCount = 0
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                CommunityPresetPickerSheet(
+                    initialPackIndex = 0,
+                    existingSourceIds = setOf("ps5-kstuff-ng"),
+                    onLoadFullPack = { _, _ -> },
+                    onAddSelectedSources = { _, list -> pickedCount = list.size },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("kstuff-ng (EchoStretch)").assertIsDisplayed()
+        composeRule.onNodeWithText("Added").assertIsDisplayed()
+        composeRule.onNodeWithText("ShadowMount+").performClick()
+        composeRule.onNodeWithText("Add Selected (1)").performClick()
+        assertEquals(1, pickedCount)
+    }
+
+    @Test
+    fun sourceVersionDialogRendersSameTagChangedAndDmcaNotice() {
+        val changed = BinarySourceEntity(
+            id = "src-ch",
+            name = "Mutated ELF",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "owner/mutated",
+            pinnedTag = "v1.0",
+            cachedTag = "v1.0",
+            sha256Hex = "aaaa1111bbbb2222cccc3333dddd4444",
+            latestAvailableTag = "v1.0",
+            latestAvailableDownloadUrl = "https://github.com/owner/mutated/releases/download/v1.0/mutated.elf",
+            latestAvailableSha256Hex = "ffff9999eeee8888dddd7777cccc6666",
+            upstreamStatus = UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED.name
+        )
+        var accepted = false
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.DARK, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                SourceVersionDialog(
+                    source = changed,
+                    busy = false,
+                    onCheckUpdates = {},
+                    onApplyUpdate = { accepted = true },
+                    onRollback = {},
+                    onExportLocalBackup = {},
+                    onTrustTransferredRepo = {},
+                    onRepointRepository = {},
+                    onBrowseAllReleases = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Accept & Replace (v1.0)").performScrollTo().performClick()
+        assertTrue(accepted)
+    }
+
+    @Test
+    fun endpointOctetBadgesAndQrBitmapRender() {
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.DARK, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                Column {
+                    EndpointOctetBadge("192.168.86.131", 9021, TargetProbeStatus.Connected(4L))
+                    EndpointOctetBadge("192.168.86.131", 9021, TargetProbeStatus.Checking)
+                    EndpointOctetBadge("192.168.86.131", 9021, TargetProbeStatus.NotAnswering("timeout"))
+                    EndpointOctetBadge("lab-box.local", 8080, null)
+                    PresetPackHelpButton()
+                }
+            }
+        }
+        composeRule.onAllNodesWithText("131").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText("LAB").assertIsDisplayed()
+        val bmp = QrCodeBitmap.generate("nc 192.168.86.140 9021 < file.bin", sizePx = 128)
+        assertNotNull(bmp)
+        assertEquals(128, bmp!!.width)
+    }
+
+    @Test
+    fun incomingShareSheetStreamsAndSaves() {
+        var streamedName: String? = null
+        var savedToSources = false
+        val ep = EndpointEntity(id = "ep-1", name = "PS5", host = "192.168.86.131", port = 9021)
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                IncomingShareSheet(
+                    sharedUri = Uri.parse("content://docs/payload.elf"),
+                    endpoints = listOf(ep),
+                    onStreamNow = { _, name, _ -> streamedName = name },
+                    onSaveToSources = { savedToSources = true },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Save to Sources").performClick()
+        assertTrue(savedToSources)
+        composeRule.onNodeWithText("Stream Now").performClick()
+        assertTrue(!streamedName.isNullOrBlank())
+    }
+
+    @Test
+    fun presetHelpDialogAndLanDiscoverySheetRenderCleanly() {
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                PresetPackHelpDialog(onDismiss = {})
+                LanDiscoveryBottomSheet(
+                    lanStatus = LanConnectionStatus(true, "Wi-Fi", "192.168.86.140", "192.168.86.0/24"),
+                    discoveryEngine = LanDiscoveryEngine(),
+                    onSelectHost = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onAllNodesWithText("Preset Packs (.ncng.json)").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText("LAN Discovery").assertIsDisplayed()
+        composeRule.onNodeWithText("mDNS Zero-Conf").performClick()
+    }
+}

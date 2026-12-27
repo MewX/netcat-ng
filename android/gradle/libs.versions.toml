@@ -13,9 +13,10 @@ coroutines = "1.11.0"
 serializationJson = "1.13.0"
 zxingCore = "3.6.0"
 junit4 = "4.13.2"
+androidxTestCore = "1.7.0"
 androidxJunit = "1.3.0"
 espresso = "3.7.0"
-robolectric = "4.15.1"
+robolectric = "4.18.1"
 
 [libraries]
 # Compose BOM (includes Material 3 Expressive 1.5.0, Foundation 1.13.1, Icons 1.7.8)
@@ -54,7 +55,8 @@ zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCo
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit4" }
-androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxJunit" }
+androidx-test-core-ktx = { group = "androidx.test", name = "core-ktx", version.ref = "androidxTestCore" }
+androidx-junit = { group = "androidx.test.ext", name = "junit-ktx", version.ref = "androidxJunit" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 

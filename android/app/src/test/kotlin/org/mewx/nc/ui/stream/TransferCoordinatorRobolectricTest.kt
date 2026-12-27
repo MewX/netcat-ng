@@ -1,0 +1,367 @@
+package org.mewx.nc.ui.stream
+
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mewx.nc.data.NetcatRepository
+import org.mewx.nc.data.UpdateCheckOutcome
+import org.mewx.nc.data.db.BinarySourceEntity
+import org.mewx.nc.data.db.BinarySourceKind
+import org.mewx.nc.data.db.EndpointEntity
+import org.mewx.nc.data.db.FlowEntity
+import org.mewx.nc.data.db.FlowStepEntity
+import org.mewx.nc.data.db.FlowStepType
+import org.mewx.nc.data.db.FlowWithSteps
+import org.mewx.nc.engine.DownloadedBlob
+import org.mewx.nc.engine.FlowRunner
+import org.mewx.nc.engine.GithubAssetInfo
+import org.mewx.nc.engine.GithubReleaseResult
+import org.mewx.nc.engine.GithubReleaseSummary
+import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.engine.RawTcpFileSender
+import org.mewx.nc.engine.RemoteSourceFetcher
+import org.mewx.nc.engine.RemoteStreamHandle
+import org.mewx.nc.service.TransferForegroundService
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class TransferCoordinatorRobolectricTest {
+
+    private lateinit var context: Context
+    private lateinit var repository: NetcatRepository
+    private lateinit var fakeFetcher: FakeCoordinatorFetcher
+    private lateinit var coordinator: TransferCoordinator
+
+    private class FakeCoordinatorFetcher : RemoteSourceFetcher {
+        var latestTag = "v1.8"
+        var payloadBytes = "ELF_V1_8_BINARY_DATA".toByteArray()
+        var redirectedRepo: String? = null
+        var releases: List<GithubReleaseSummary> = emptyList()
+
+        private fun currentAsset(): GithubAssetInfo = GithubAssetInfo(
+            name = "tool-$latestTag.elf",
+            downloadUrl = "https://github.com/${redirectedRepo ?: "owner/tool"}/releases/download/$latestTag/tool-$latestTag.elf",
+            size = payloadBytes.size.toLong(),
+            updatedAt = "2026-12-27T00:00:00Z",
+            digest = "sha256:${HexCodec.sha256Hex(payloadBytes)}"
+        )
+
+        override suspend fun fetchLatestGithubRelease(
+            ownerRepo: String,
+            assetPattern: String,
+            etag: String?
+        ): GithubReleaseResult {
+            val asset = currentAsset()
+            return GithubReleaseResult.Release(
+                repo = ownerRepo,
+                tagName = latestTag,
+                releaseName = "Release $latestTag",
+                htmlUrl = "https://github.com/${redirectedRepo ?: ownerRepo}/releases/tag/$latestTag",
+                publishedAt = "2026-12-27T00:00:00Z",
+                etag = "etag-$latestTag",
+                matchingAssets = listOf(asset),
+                allAssets = listOf(asset),
+                canonicalRepo = redirectedRepo ?: ownerRepo
+            )
+        }
+
+        override suspend fun listGithubReleases(
+            ownerRepo: String,
+            assetPattern: String,
+            perPage: Int
+        ): List<GithubReleaseSummary> {
+            if (releases.isNotEmpty()) return releases
+            val asset = currentAsset()
+            return listOf(
+                GithubReleaseSummary(
+                    repo = ownerRepo,
+                    tagName = latestTag,
+                    releaseName = "Release $latestTag",
+                    htmlUrl = "https://github.com/${redirectedRepo ?: ownerRepo}/releases/tag/$latestTag",
+                    publishedAt = "2026-12-27T00:00:00Z",
+                    prerelease = false,
+                    matchingAssets = listOf(asset),
+                    allAssets = listOf(asset),
+                    canonicalRepo = redirectedRepo ?: ownerRepo
+                )
+            )
+        }
+
+        override suspend fun openRemoteStream(url: String): RemoteStreamHandle =
+            RemoteStreamHandle(ByteArrayInputStream(payloadBytes), payloadBytes.size.toLong()) {}
+
+        override suspend fun downloadNonExecutableBlob(
+            downloadUrl: String,
+            destinationFile: File,
+            onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+        ): DownloadedBlob {
+            destinationFile.parentFile?.mkdirs()
+            destinationFile.writeBytes(payloadBytes)
+            onProgress(payloadBytes.size.toLong(), payloadBytes.size.toLong())
+            return DownloadedBlob(
+                file = destinationFile,
+                bytesDownloaded = payloadBytes.size.toLong(),
+                sha256Hex = HexCodec.sha256Hex(payloadBytes),
+                sourceUrl = downloadUrl
+            )
+        }
+    }
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        repository = NetcatRepository(context)
+        runBlocking { repository.clearHistory() }
+        fakeFetcher = FakeCoordinatorFetcher()
+        val sender = RawTcpFileSender()
+        coordinator = TransferCoordinator(
+            context = context,
+            repository = repository,
+            sender = sender,
+            remoteFetcher = fakeFetcher,
+            flowRunner = FlowRunner(sender)
+        )
+    }
+
+    @After
+    fun tearDown() {
+        coordinator.cancelActive()
+    }
+
+    @Test
+    fun downloadUpdateRollbackAndBatchCheckLifecycle() = runBlocking {
+        val source = BinarySourceEntity(
+            id = "src-tool",
+            name = "Tool ELF",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "owner/tool",
+            assetPattern = "*.elf"
+        )
+        repository.saveBinarySource(source)
+
+        // 1. Download single source without any endpoint
+        val dlResult = CompletableDeferred<Result<BinarySourceEntity>>()
+        coordinator.downloadSource(source) { dlResult.complete(it) }
+        val downloaded = withTimeout(5_000) { dlResult.await() }.getOrThrow()
+        assertEquals("v1.8", downloaded.activeVersionTag)
+        assertNotNull(downloaded.cachedBlobPath)
+        assertTrue(File(downloaded.cachedBlobPath!!).isFile)
+
+        // 2. Upstream releases v1.9 -> batch check detects 1 update without overwriting v1.8
+        fakeFetcher.latestTag = "v1.9"
+        fakeFetcher.payloadBytes = "ELF_V1_9_BINARY_DATA".toByteArray()
+        val oldAsset = GithubAssetInfo(
+            name = "tool-v1.8.elf",
+            downloadUrl = "https://github.com/owner/tool/releases/download/v1.8/tool-v1.8.elf",
+            size = downloaded.sizeBytes,
+            updatedAt = "2026-12-27T00:00:00Z",
+            digest = "sha256:${downloaded.sha256Hex}"
+        )
+        val newAsset = GithubAssetInfo(
+            name = "tool-v1.9.elf",
+            downloadUrl = "https://github.com/owner/tool/releases/download/v1.9/tool-v1.9.elf",
+            size = fakeFetcher.payloadBytes.size.toLong(),
+            updatedAt = "2026-12-28T00:00:00Z",
+            digest = "sha256:${HexCodec.sha256Hex(fakeFetcher.payloadBytes)}"
+        )
+        fakeFetcher.releases = listOf(
+            GithubReleaseSummary(
+                repo = "owner/tool",
+                tagName = "v1.9",
+                releaseName = "v1.9",
+                htmlUrl = "https://github.com/owner/tool/releases/tag/v1.9",
+                publishedAt = "2026-12-28T00:00:00Z",
+                prerelease = false,
+                matchingAssets = listOf(newAsset),
+                allAssets = listOf(newAsset),
+                canonicalRepo = "owner/tool"
+            ),
+            GithubReleaseSummary(
+                repo = "owner/tool",
+                tagName = "v1.8",
+                releaseName = "v1.8",
+                htmlUrl = "https://github.com/owner/tool/releases/tag/v1.8",
+                publishedAt = "2026-12-27T00:00:00Z",
+                prerelease = false,
+                matchingAssets = listOf(oldAsset),
+                allAssets = listOf(oldAsset),
+                canonicalRepo = "owner/tool"
+            )
+        )
+
+        val batchDone = CompletableDeferred<BatchUpdateSummary>()
+        coordinator.checkUpdatesBatch(listOf(downloaded)) { batchDone.complete(it) }
+        val summary = withTimeout(5_000) { batchDone.await() }
+        assertEquals(1, summary.checked)
+        assertEquals(1, summary.updatesFound)
+
+        val refreshed = repository.getBinarySource("src-tool")!!
+        assertEquals("v1.8", refreshed.activeVersionTag)
+        assertEquals("v1.9", refreshed.latestAvailableTag)
+        assertTrue(refreshed.hasPendingUpdate)
+
+        // 3. Apply pending update -> upgrades to v1.9 and retains v1.8 for rollback
+        val upgradeDone = CompletableDeferred<Result<BinarySourceEntity>>()
+        coordinator.applyPendingUpdate(refreshed) { upgradeDone.complete(it) }
+        val upgraded = withTimeout(5_000) { upgradeDone.await() }.getOrThrow()
+        assertEquals("v1.9", upgraded.activeVersionTag)
+        assertEquals("v1.8", upgraded.previousTag)
+
+        // 4. Rollback offline -> returns to v1.8
+        val rollbackDone = CompletableDeferred<Result<BinarySourceEntity>>()
+        coordinator.rollbackToPreviousVersion(upgraded) { rollbackDone.complete(it) }
+        val rolledBack = withTimeout(5_000) { rollbackDone.await() }.getOrThrow()
+        assertEquals("v1.8", rolledBack.activeVersionTag)
+
+        // 5. List releases for picker + repoint repository
+        val listed = coordinator.listReleasesForPicker("owner/tool").getOrThrow()
+        assertEquals(2, listed.size)
+
+        val repointDone = CompletableDeferred<Result<BinarySourceEntity>>()
+        coordinator.repointRepository(rolledBack, "mirror/tool") { repointDone.complete(it) }
+        val repointed = withTimeout(5_000) { repointDone.await() }.getOrThrow()
+        assertEquals("mirror/tool", repointed.uriOrUrl)
+
+        // 6. Batch download for a brand-new source
+        fakeFetcher.releases = emptyList()
+        val src2 = BinarySourceEntity(id = "src-two", name = "Two", kind = BinarySourceKind.GITHUB_RELEASE.name, uriOrUrl = "owner/two", assetPattern = "*.elf")
+        repository.saveBinarySource(src2)
+        val batchDl = CompletableDeferred<Pair<Int, Int>>()
+        coordinator.downloadSources(listOf(src2)) { ok, fail, _ -> batchDl.complete(ok to fail) }
+        assertEquals(1 to 0, withTimeout(5_000) { batchDl.await() })
+    }
+
+    @Test
+    fun sendBinarySourceAndRunFlowOverLoopbackTcp() = runBlocking {
+        // Prepare cached blob
+        val payload = "NETCAT_NG_LOOPBACK_TEST_PAYLOAD".toByteArray()
+        val blobFile = File(context.filesDir, "test_loopback.bin").apply { writeBytes(payload) }
+        val source = BinarySourceEntity(
+            id = "src-send",
+            name = "Loopback Payload",
+            kind = BinarySourceKind.HTTPS_URL.name,
+            uriOrUrl = "https://example.com/test.bin",
+            cachedBlobPath = blobFile.absolutePath,
+            sizeBytes = payload.size.toLong(),
+            sha256Hex = HexCodec.sha256Hex(payload)
+        )
+        repository.saveBinarySource(source)
+
+        // Spin up loopback TCP server that accepts 3 connections (sendBinarySource + WaitForPort + Flow SendStream)
+        ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")).use { server ->
+            val port = server.localPort
+            val receivedChunks = mutableListOf<ByteArray>()
+            val serverThread = Thread {
+                repeat(4) {
+                    runCatching {
+                        server.accept().use { sock ->
+                            sock.soTimeout = 1000
+                            val data = sock.getInputStream().readBytes()
+                            if (data.isNotEmpty()) {
+                                synchronized(receivedChunks) { receivedChunks += data }
+                                sock.getOutputStream().write("ACK_OK".toByteArray())
+                                sock.getOutputStream().flush()
+                            }
+                        }
+                    }
+                }
+            }.apply { start() }
+
+            val endpoint = EndpointEntity(
+                id = "ep-loop",
+                name = "Loopback",
+                host = "127.0.0.1",
+                port = port,
+                bindToWifiLan = false,
+                halfCloseOnEof = true,
+                readReplyTimeoutMs = 500
+            )
+            repository.saveEndpoint(endpoint)
+
+            // 1. Direct sendBinarySource
+            coordinator.sendBinarySource(endpoint, source)
+            val completedState = withTimeout(5_000) {
+                coordinator.state.first { it.phase == TransferPhase.COMPLETED || it.phase == TransferPhase.FAILED }
+            }
+            assertEquals(TransferPhase.COMPLETED, completedState.phase)
+            assertEquals("ACK_OK", completedState.replyPreviewUtf8)
+            assertEquals(HexCodec.sha256Hex(payload), completedState.sha256Hex)
+            coordinator.dismissBanner()
+            assertEquals(TransferPhase.IDLE, coordinator.state.value.phase)
+
+            // 2. Run Quick Flow (WaitForPort -> SendSource -> Delay(50ms) -> SendPacket)
+            val flowWithSteps = FlowWithSteps(
+                flow = FlowEntity(id = "fl-loop", name = "Loopback Flow"),
+                steps = listOf(
+                    FlowStepEntity(flowId = "fl-loop", stepOrder = 0, stepType = FlowStepType.WAIT_FOR_PORT.name, timeoutSec = 5),
+                    FlowStepEntity(flowId = "fl-loop", stepOrder = 1, stepType = FlowStepType.SEND_SOURCE.name, sourceId = "src-send"),
+                    FlowStepEntity(flowId = "fl-loop", stepOrder = 2, stepType = FlowStepType.DELAY_MS.name, durationMs = 50L),
+                    FlowStepEntity(flowId = "fl-loop", stepOrder = 3, stepType = FlowStepType.SEND_PACKET.name, packetPayload = "PING", packetFormat = "UTF8", packetProtocol = "TCP")
+                )
+            )
+            coordinator.runFlow(flowWithSteps, listOf(endpoint), listOf(source), fallbackEndpoint = endpoint)
+            val flowDone = withTimeout(5_000) {
+                coordinator.state.first { it.phase == TransferPhase.COMPLETED || it.phase == TransferPhase.FAILED }
+            }
+            assertEquals(TransferPhase.COMPLETED, flowDone.phase)
+
+            serverThread.join(2000)
+            assertTrue(receivedChunks.size >= 2)
+            assertEquals(2, repository.history.first().size)
+        }
+    }
+
+    @Test
+    fun transferForegroundServiceHandlesStartStopAndCancel() {
+        var cancelled = false
+        TransferForegroundService.cancelHandler = { cancelled = true }
+
+        val controller = Robolectric.buildService(TransferForegroundService::class.java).create()
+        val service = controller.get()
+        assertNull(service.onBind(null))
+
+        val startIntent = Intent(context, TransferForegroundService::class.java).apply {
+            action = "org.mewx.nc.action.UPDATE_TRANSFER"
+            putExtra("extra_title", "Streaming kstuff-ng")
+            putExtra("extra_detail", "50%")
+            putExtra("extra_progress", 50)
+        }
+        service.onStartCommand(startIntent, 0, 1)
+
+        val cancelIntent = Intent(context, TransferForegroundService::class.java).apply {
+            action = "org.mewx.nc.action.CANCEL_TRANSFER"
+        }
+        service.onStartCommand(cancelIntent, 0, 2)
+        assertTrue(cancelled)
+
+        val stopIntent = Intent(context, TransferForegroundService::class.java).apply {
+            action = "org.mewx.nc.action.STOP_TRANSFER"
+        }
+        service.onStartCommand(stopIntent, 0, 3)
+
+        TransferForegroundService.startOrUpdate(context, "Title", "Detail", 10)
+        TransferForegroundService.stop(context)
+        TransferForegroundService.cancelHandler = null
+        controller.destroy()
+    }
+}
