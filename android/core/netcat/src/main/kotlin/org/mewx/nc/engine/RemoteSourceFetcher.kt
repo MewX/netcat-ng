@@ -99,6 +99,11 @@ sealed interface GithubReleaseResult {
     data class NotModified(val etag: String?) : GithubReleaseResult
 }
 
+sealed interface TextDocumentResult {
+    data class Content(val text: String, val etag: String?) : TextDocumentResult
+    data class NotModified(val etag: String?) : TextDocumentResult
+}
+
 enum class RemoteSourceErrorKind {
     NOT_FOUND,
     DMCA_OR_LEGAL_BLOCK,
@@ -184,6 +189,16 @@ interface RemoteSourceFetcher {
     suspend fun fetchTextDocument(url: String, maxBytes: Long = 2L * 1024L * 1024L): String {
         throw UnsupportedOperationException("fetchTextDocument not implemented")
     }
+
+    /**
+     * Conditionally downloads a bounded UTF-8 text document using HTTP `If-None-Match` when [etag]
+     * is supplied, returning [TextDocumentResult.NotModified] on HTTP 304 without downloading body bytes.
+     */
+    suspend fun fetchTextDocumentConditional(
+        url: String,
+        etag: String? = null,
+        maxBytes: Long = 2L * 1024L * 1024L
+    ): TextDocumentResult = TextDocumentResult.Content(fetchTextDocument(url, maxBytes), etag = null)
 }
 
 open class DefaultRemoteSourceFetcher(
@@ -407,15 +422,32 @@ open class DefaultRemoteSourceFetcher(
         )
     }
 
-    override suspend fun fetchTextDocument(url: String, maxBytes: Long): String = withContext(Dispatchers.IO) {
+    override suspend fun fetchTextDocument(url: String, maxBytes: Long): String {
+        return when (val res = fetchTextDocumentConditional(url, etag = null, maxBytes = maxBytes)) {
+            is TextDocumentResult.Content -> res.text
+            is TextDocumentResult.NotModified -> throw IOException("Unexpected 304 Not Modified without ETag for $url")
+        }
+    }
+
+    override suspend fun fetchTextDocumentConditional(
+        url: String,
+        etag: String?,
+        maxBytes: Long
+    ): TextDocumentResult = withContext(Dispatchers.IO) {
         validateHttpsOrLoopbackUrl(url)
         require(maxBytes > 0L) { "maxBytes must be positive" }
         val conn = openConnectionWithRedirects(url, requireHttps = true) { c ->
             c.setRequestProperty("Accept", "application/json, text/plain, */*")
             c.setRequestProperty("Accept-Encoding", "identity")
+            if (!etag.isNullOrBlank()) {
+                c.setRequestProperty("If-None-Match", etag)
+            }
         }
         try {
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return@withContext TextDocumentResult.NotModified(conn.getHeaderField("ETag") ?: etag)
+            }
             if (code !in 200..299) {
                 throw buildHttpError(conn, code, url)
             }
@@ -447,7 +479,10 @@ open class DefaultRemoteSourceFetcher(
                     "Incomplete document from $url: expected $expectedContentLength bytes (Content-Length) but received $totalRead bytes"
                 )
             }
-            out.toByteArray().toString(Charsets.UTF_8)
+            TextDocumentResult.Content(
+                text = out.toByteArray().toString(Charsets.UTF_8),
+                etag = conn.getHeaderField("ETag")
+            )
         } finally {
             conn.disconnect()
         }

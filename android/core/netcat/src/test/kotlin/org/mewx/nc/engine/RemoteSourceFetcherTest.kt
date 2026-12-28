@@ -500,4 +500,71 @@ class RemoteSourceFetcherTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun fetchTextDocumentConditionalSupportsEtagAnd304NotModified() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val baseUrl = "http://127.0.0.1:${server.address.port}"
+        var currentEtag = "\"preset-v1\""
+        var currentBody = """{"schemaVersion":1,"packName":"Demo v1"}"""
+        val receivedIfNoneMatch = mutableListOf<String?>()
+
+        server.createContext("/pack.ncng.json") { ex ->
+            val inm = ex.requestHeaders.getFirst("If-None-Match")
+            receivedIfNoneMatch += inm
+            ex.responseHeaders.add("ETag", currentEtag)
+            if (inm == currentEtag) {
+                ex.sendResponseHeaders(304, -1L)
+                ex.responseBody.close()
+            } else {
+                val bytes = currentBody.toByteArray(Charsets.UTF_8)
+                ex.sendResponseHeaders(200, bytes.size.toLong())
+                ex.responseBody.use { it.write(bytes) }
+            }
+        }
+
+        server.start()
+        try {
+            val fetcher = DefaultRemoteSourceFetcher()
+
+            // 1. Initial fetch returns Content + ETag
+            val first = fetcher.fetchTextDocumentConditional("$baseUrl/pack.ncng.json")
+            assertTrue(first is TextDocumentResult.Content)
+            val firstContent = first as TextDocumentResult.Content
+            assertEquals(currentBody, firstContent.text)
+            assertEquals("\"preset-v1\"", firstContent.etag)
+            assertEquals(null, receivedIfNoneMatch.last())
+
+            // 2. Conditional fetch with matching ETag returns 304 NotModified
+            val second = fetcher.fetchTextDocumentConditional("$baseUrl/pack.ncng.json", etag = firstContent.etag)
+            assertTrue(second is TextDocumentResult.NotModified)
+            assertEquals("\"preset-v1\"", (second as TextDocumentResult.NotModified).etag)
+            assertEquals("\"preset-v1\"", receivedIfNoneMatch.last())
+
+            // 3. Server updates ETag + body -> returns fresh Content + new ETag
+            currentEtag = "\"preset-v2\""
+            currentBody = """{"schemaVersion":1,"packName":"Demo v2"}"""
+            val third = fetcher.fetchTextDocumentConditional("$baseUrl/pack.ncng.json", etag = firstContent.etag)
+            assertTrue(third is TextDocumentResult.Content)
+            val thirdContent = third as TextDocumentResult.Content
+            assertEquals(currentBody, thirdContent.text)
+            assertEquals("\"preset-v2\"", thirdContent.etag)
+
+            // 4. Default interface implementation delegates cleanly to fetchTextDocument
+            val minimalFetcher = object : RemoteSourceFetcher {
+                override suspend fun fetchLatestGithubRelease(ownerRepo: String, assetPattern: String, etag: String?) =
+                    GithubReleaseResult.NotModified(null)
+                override suspend fun downloadNonExecutableBlob(url: String, destinationFile: File, onProgress: (Long, Long) -> Unit) =
+                    throw UnsupportedOperationException()
+                override suspend fun openRemoteStream(url: String) = throw UnsupportedOperationException()
+                override suspend fun fetchTextDocument(url: String, maxBytes: Long) = """{"schemaVersion":1,"packName":"Fallback"}"""
+            }
+            val fallback = minimalFetcher.fetchTextDocumentConditional("https://example.com/a.ncng.json", etag = "\"old\"")
+            assertTrue(fallback is TextDocumentResult.Content)
+            assertEquals("""{"schemaVersion":1,"packName":"Fallback"}""", (fallback as TextDocumentResult.Content).text)
+            assertEquals(null, fallback.etag)
+        } finally {
+            server.stop(0)
+        }
+    }
 }
