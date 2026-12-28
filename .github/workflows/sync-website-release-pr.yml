@@ -1,0 +1,183 @@
+# ==============================================================================
+# Automated GitHub Release -> Website Release Manifest PR (`main`)
+# ==============================================================================
+# Whenever a non-draft, non-prerelease GitHub Release is published or updated
+# with `netcat-ng-foss-release.v<versionName>.<versionCode>.apk`, this workflow:
+#   1. Runs offline self-tests for `scripts/sync_website_release.py`.
+#   2. Downloads the APK anonymously over public HTTPS and verifies signature,
+#      package ID (`org.mewx.nc`), versionCode, versionName, and SHA-256.
+#   3. Updates `website/public/latest-release.json` (with downgrade protection).
+#   4. Runs the exact Cloudflare Pages Astro build (`npm ci && npm run build`)
+#      to guarantee zero broken routes or JSON schema regressions.
+#   5. Opens (or updates) a clean Pull Request into `main` for 1-click merge ->
+#      automatic Cloudflare Pages deployment to https://nc.mewx.org.
+#
+# One-Time GitHub Repository Setting Required:
+#   Settings -> Actions -> General -> Workflow permissions:
+#   Enable "Allow GitHub Actions to create and approve pull requests".
+# ==============================================================================
+
+name: Sync Website Release PR
+
+on:
+  release:
+    types: [published, released, edited]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag (e.g. v1.0.1). Leave blank for latest release."
+        required: false
+        default: ""
+        type: string
+      allow_prerelease:
+        description: "Allow syncing a pre-release"
+        required: false
+        default: false
+        type: boolean
+      allow_rollback:
+        description: "Allow downgrading website/public/latest-release.json to a lower versionCode"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-website-release-pr
+  cancel-in-progress: false
+
+jobs:
+  sync-website-release-pr:
+    name: Verify Release APK & Open Website PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: website/package-lock.json
+
+      - name: Run release-sync script self-tests
+        run: python3 scripts/sync_website_release.py --self-test
+
+      - name: Verify release APK & update website/public/latest-release.json
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_ALLOW_PRERELEASE: ${{ inputs.allow_prerelease }}
+          INPUT_ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
+        run: |
+          set -euo pipefail
+          python3 scripts/sync_website_release.py \
+            --manifest website/public/latest-release.json \
+            --github-output "$GITHUB_OUTPUT" \
+            --pr-body-file "${RUNNER_TEMP}/website_release_pr.md"
+
+      - name: Record skip summary when no PR is needed
+        if: ${{ steps.sync.outputs.status != 'ready' }}
+        env:
+          SKIP_REASON: ${{ steps.sync.outputs.reason }}
+        run: |
+          {
+            echo "## Website Release PR Skipped"
+            echo ""
+            echo "$SKIP_REASON"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Cloudflare Pages Astro build (npm ci && npm run build)
+        if: ${{ steps.sync.outputs.status == 'ready' }}
+        working-directory: website
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          test -s dist/index.html
+          test -s dist/latest-release.json
+          grep -q "${{ steps.sync.outputs.tag }}" dist/index.html
+
+      - name: Create or update Pull Request into main
+        if: ${{ steps.sync.outputs.status == 'ready' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          BRANCH_NAME: ${{ steps.sync.outputs.branch_name }}
+          PR_TITLE: ${{ steps.sync.outputs.pr_title }}
+          PR_BODY_FILE: ${{ runner.temp }}/website_release_pr.md
+        run: |
+          set -euo pipefail
+
+          CHANGED_FILES=$(git status --porcelain)
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "[sync-website] website/public/latest-release.json is already up to date; no PR needed."
+            {
+              echo "## Website Release Manifest Already Up to Date"
+              echo ""
+              echo "No changes detected in \`website/public/latest-release.json\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          UNEXPECTED=$(git status --porcelain | awk '{print $2}' | grep -Ev '^website/public/latest-release\.json$' || true)
+          if [ -n "$UNEXPECTED" ]; then
+            echo "::error::Unexpected files modified: $UNEXPECTED"
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH_NAME"
+          git add website/public/latest-release.json
+          git commit -m "$PR_TITLE"
+          git push --force origin "HEAD:refs/heads/$BRANCH_NAME"
+
+          EXISTING_PR=$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$BRANCH_NAME" \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$PR_TITLE" \
+              --body-file "$PR_BODY_FILE"
+            PR_URL=$(gh pr view "$EXISTING_PR" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')
+            ACTION_LABEL="Updated existing PR #${EXISTING_PR}"
+          else
+            PR_URL=$(gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --base main \
+              --head "$BRANCH_NAME" \
+              --title "$PR_TITLE" \
+              --body-file "$PR_BODY_FILE")
+            ACTION_LABEL="Created Pull Request"
+          fi
+
+          echo "[sync-website] ${ACTION_LABEL}: ${PR_URL}"
+          {
+            echo "## ${ACTION_LABEL}"
+            echo ""
+            echo "- PR: ${PR_URL}"
+            echo "- Target branch: \`main\`"
+            echo "- Head branch: \`${BRANCH_NAME}\`"
+            echo ""
+            cat "$PR_BODY_FILE"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -158,8 +158,10 @@ jobs:
           cache: 'npm'
           cache-dependency-path: website/package-lock.json
 
-      - name: Verify preset packs are synced with FOSS catalog
-        run: python3 scripts/sync_preset_packs.py --check
+      - name: Verify preset packs & website release-sync script
+        run: |
+          python3 scripts/sync_preset_packs.py --check
+          python3 scripts/sync_website_release.py --self-test
 
       - name: Install dependencies & build static site
         working-directory: website
@@ -172,6 +174,7 @@ jobs:
           test -s website/dist/index.html
           test -s website/dist/presets/index.html
           test -s website/dist/privacy/index.html
+          test -s website/dist/latest-release.json
           test -s website/dist/presets/embedded-elf-demo.ncng.json
           test -s website/dist/presets/ps5-core.ncng.json
           test -s website/dist/presets/ps5-extended.ncng.json
