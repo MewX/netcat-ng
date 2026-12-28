@@ -425,4 +425,23 @@
     <string name="listen_keep_open">Rester en écoute (-k)</string>
     <string name="listen_reply_hint">Répondre au pair connecté / dernier UDP</string>
     <string name="listen_ipv6_label">IPv6 : %1$s</string>
+
+    <!-- Release Picker, Release Notes & Multi-Asset Selection -->
+    <string name="github_picker_edit_title">Modifier la source et la version</string>
+    <string name="github_picker_pinned_not_in_list">Épinglée actuellement : %1$s (version ancienne)</string>
+    <string name="github_picker_pinned_badge">Épinglée</string>
+    <string name="github_picker_previous_name_badge">Précédent</string>
+    <string name="github_picker_release_notes">Notes de version</string>
+    <string name="github_picker_show_more">Afficher tout</string>
+    <string name="github_picker_show_less">Réduire</string>
+    <string name="github_picker_multi_asset_notice">Cette version contient %1$d fichiers. Consultez les notes ci-dessus et sélectionnez la variante adaptée à votre cible.</string>
+    <string name="github_picker_consolidated_notice">La version %1$s a modifié le nom du fichier (auparavant %2$s). Vérifiez les notes avant de mettre à jour.</string>
+    <string name="github_picker_select_elf_asset">Choisir un fichier ELF</string>
+    <string name="github_picker_show_other_files">Afficher les autres fichiers (%1$d)</string>
+    <string name="github_picker_hide_other_files">Masquer les autres fichiers (%1$d)</string>
+    <string name="github_picker_select_file_cta">Sélectionner un fichier</string>
+    <string name="github_picker_pin_and_download">Épingler et télécharger</string>
+    <string name="action_rename_edit">Renommer / Modifier</string>
+    <string name="toast_source_metadata_saved">Modifications enregistrées pour %1$s</string>
+    <string name="toast_multiple_payloads_choose">%1$s propose plusieurs fichiers dans %2$s — veuillez choisir</string>
 </resources>

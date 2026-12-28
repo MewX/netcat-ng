@@ -430,4 +430,23 @@
     <string name="listen_keep_open">Keep listening (-k)</string>
     <string name="listen_reply_hint">Reply to connected peer / last UDP sender</string>
     <string name="listen_ipv6_label">IPv6: %1$s</string>
+
+    <!-- Release Picker, Release Notes & Multi-Asset Selection -->
+    <string name="github_picker_edit_title">Edit Source &amp; Release</string>
+    <string name="github_picker_pinned_not_in_list">Currently pinned: %1$s (older release)</string>
+    <string name="github_picker_pinned_badge">Pinned</string>
+    <string name="github_picker_previous_name_badge">Previous</string>
+    <string name="github_picker_release_notes">Release Notes</string>
+    <string name="github_picker_show_more">Show full notes</string>
+    <string name="github_picker_show_less">Collapse</string>
+    <string name="github_picker_multi_asset_notice">This release contains %1$d payload files. Review the release notes above and choose the exact build for your target.</string>
+    <string name="github_picker_consolidated_notice">Release %1$s changed payload file naming (previously %2$s). Review the release notes and confirm before updating.</string>
+    <string name="github_picker_select_elf_asset">Choose ELF File</string>
+    <string name="github_picker_show_other_files">Show other release files (%1$d)</string>
+    <string name="github_picker_hide_other_files">Hide other release files (%1$d)</string>
+    <string name="github_picker_select_file_cta">Select a file</string>
+    <string name="github_picker_pin_and_download">Pin &amp; Download</string>
+    <string name="action_rename_edit">Rename / Edit</string>
+    <string name="toast_source_metadata_saved">Saved changes to %1$s</string>
+    <string name="toast_multiple_payloads_choose">%1$s has multiple files in %2$s — please choose one</string>
 </resources>

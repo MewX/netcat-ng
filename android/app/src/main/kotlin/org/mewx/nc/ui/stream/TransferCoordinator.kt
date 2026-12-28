@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.mewx.nc.data.MultiplePayloadAssetsException
 import org.mewx.nc.data.NetcatRepository
 import org.mewx.nc.data.RemoteSourceVersionManager
 import org.mewx.nc.data.UpdateCheckOutcome
@@ -206,6 +207,7 @@ class TransferCoordinator(
      */
     fun downloadSources(
         sources: List<BinarySourceEntity>,
+        onAmbiguous: (MultiplePayloadAssetsException) -> Unit = {},
         onComplete: (succeeded: Int, failed: Int, firstError: String?) -> Unit = { _, _, _ -> }
     ) {
         val pending = sources
@@ -223,6 +225,7 @@ class TransferCoordinator(
             var succeeded = 0
             var failed = 0
             var firstError: String? = null
+            var firstAmbiguous: MultiplePayloadAssetsException? = null
             for (src in pending) {
                 _activeDownloads.update { it + (src.id to SourceDownloadProgress(src.id)) }
                 try {
@@ -236,13 +239,19 @@ class TransferCoordinator(
                     if (res.isSuccess) {
                         succeeded++
                     } else {
-                        failed++
-                        if (firstError == null) firstError = res.exceptionOrNull()?.message
+                        val err = res.exceptionOrNull()
+                        if (err is MultiplePayloadAssetsException) {
+                            if (firstAmbiguous == null) firstAmbiguous = err
+                        } else {
+                            failed++
+                            if (firstError == null) firstError = err?.message
+                        }
                     }
                 } finally {
                     _activeDownloads.update { it - src.id }
                 }
             }
+            firstAmbiguous?.let { onAmbiguous(it) }
             onComplete(succeeded, failed, firstError)
         }
     }
@@ -395,6 +404,22 @@ class TransferCoordinator(
     ) {
         scope.launch {
             val result = runCatching { versionManager.repointRepository(source, newRepoInput) }
+            onResult(result)
+        }
+    }
+
+    /**
+     * Non-destructively updates a source's display name and/or repository URL while preserving
+     * any pinned local binary untouched.
+     */
+    fun updateSourceMetadata(
+        source: BinarySourceEntity,
+        newName: String? = null,
+        newRepoInput: String? = null,
+        onResult: (Result<BinarySourceEntity>) -> Unit = {}
+    ) {
+        scope.launch {
+            val result = runCatching { versionManager.updateSourceMetadata(source, newName, newRepoInput) }
             onResult(result)
         }
     }

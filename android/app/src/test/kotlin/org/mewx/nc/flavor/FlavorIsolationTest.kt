@@ -33,11 +33,11 @@ class FlavorIsolationTest {
                 ps5Core.remoteSources.none { it.id == "ps5-ps5upload" }
             )
             assertEquals("ps5-kstuff-ng", ps5Core.remoteSources[0].id)
-            assertEquals("kstuff.elf", ps5Core.remoteSources[0].assetPattern)
+            assertEquals("*kstuff*.elf", ps5Core.remoteSources[0].assetPattern)
             assertEquals("ps5-shadowmountplus", ps5Core.remoteSources[1].id)
-            assertEquals(
-                "kstuff-14xx.elf",
-                ps5Core.remoteSources.firstOrNull { it.id == "ps5-kstuff-ng-14xx" }?.assetPattern
+            assertTrue(
+                "kstuff-ng should be a single unified entry (multi-ELF releases prompt interactively)",
+                ps5Core.remoteSources.none { it.id == "ps5-kstuff-ng-14xx" }
             )
             assertEquals(
                 "ftpsrv-ps5.elf",

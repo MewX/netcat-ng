@@ -425,4 +425,23 @@
     <string name="listen_keep_open">Weiter lauschen (-k)</string>
     <string name="listen_reply_hint">Antwort an Peer / letzten UDP-Absender</string>
     <string name="listen_ipv6_label">IPv6: %1$s</string>
+
+    <!-- Release Picker, Release Notes & Multi-Asset Selection -->
+    <string name="github_picker_edit_title">Quelle &amp; Release bearbeiten</string>
+    <string name="github_picker_pinned_not_in_list">Aktuell angeheftet: %1$s (älteres Release)</string>
+    <string name="github_picker_pinned_badge">Angeheftet</string>
+    <string name="github_picker_previous_name_badge">Vorherig</string>
+    <string name="github_picker_release_notes">Versionshinweise</string>
+    <string name="github_picker_show_more">Vollständige Hinweise</string>
+    <string name="github_picker_show_less">Einklappen</string>
+    <string name="github_picker_multi_asset_notice">Dieses Release enthält %1$d Dateien. Prüfen Sie die Versionshinweise oben und wählen Sie den passenden Build für Ihr Zielgerät.</string>
+    <string name="github_picker_consolidated_notice">Release %1$s hat die Dateibenennung geändert (zuvor %2$s). Prüfen Sie die Hinweise vor dem Aktualisieren.</string>
+    <string name="github_picker_select_elf_asset">ELF-Datei auswählen</string>
+    <string name="github_picker_show_other_files">Weitere Release-Dateien anzeigen (%1$d)</string>
+    <string name="github_picker_hide_other_files">Weitere Release-Dateien ausblenden (%1$d)</string>
+    <string name="github_picker_select_file_cta">Datei auswählen</string>
+    <string name="github_picker_pin_and_download">Anheften &amp; Laden</string>
+    <string name="action_rename_edit">Umbenennen / Bearbeiten</string>
+    <string name="toast_source_metadata_saved">Änderungen an %1$s gespeichert</string>
+    <string name="toast_multiple_payloads_choose">%1$s enthält mehrere Dateien in %2$s — bitte auswählen</string>
 </resources>

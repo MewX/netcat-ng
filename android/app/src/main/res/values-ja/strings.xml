@@ -425,4 +425,23 @@
     <string name="listen_keep_open">待機を継続 (-k)</string>
     <string name="listen_reply_hint">接続中ピア / 直前のUDP送信元へ返信</string>
     <string name="listen_ipv6_label">IPv6: %1$s</string>
+
+    <!-- Release Picker, Release Notes & Multi-Asset Selection -->
+    <string name="github_picker_edit_title">ソースとバージョンを編集</string>
+    <string name="github_picker_pinned_not_in_list">現在の固定バージョン: %1$s（古いリリース）</string>
+    <string name="github_picker_pinned_badge">固定中</string>
+    <string name="github_picker_previous_name_badge">前回</string>
+    <string name="github_picker_release_notes">リリースノート</string>
+    <string name="github_picker_show_more">全文を表示</string>
+    <string name="github_picker_show_less">折りたたむ</string>
+    <string name="github_picker_multi_asset_notice">このリリースには %1$d 個のファイルが含まれています。上のリリースノートを確認し、対象機器に合うビルドを選択してください。</string>
+    <string name="github_picker_consolidated_notice">リリース %1$s でファイル名が変更されました（以前: %2$s）。リリースノートを確認してから更新してください。</string>
+    <string name="github_picker_select_elf_asset">ELF ファイルを選択</string>
+    <string name="github_picker_show_other_files">その他のリリースファイルを表示 (%1$d)</string>
+    <string name="github_picker_hide_other_files">その他のリリースファイルを隠す (%1$d)</string>
+    <string name="github_picker_select_file_cta">ファイルを選択してください</string>
+    <string name="github_picker_pin_and_download">固定してダウンロード</string>
+    <string name="action_rename_edit">名前変更 / 編集</string>
+    <string name="toast_source_metadata_saved">%1$s の変更を保存しました</string>
+    <string name="toast_multiple_payloads_choose">%1$s (%2$s) には複数のファイルがあります。選択してください</string>
 </resources>

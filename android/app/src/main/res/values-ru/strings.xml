@@ -425,4 +425,23 @@
     <string name="listen_keep_open">Продолжать слушать (-k)</string>
     <string name="listen_reply_hint">Ответить подключённому пиру / последнему UDP</string>
     <string name="listen_ipv6_label">IPv6: %1$s</string>
+
+    <!-- Release Picker, Release Notes & Multi-Asset Selection -->
+    <string name="github_picker_edit_title">Изменить источник и релиз</string>
+    <string name="github_picker_pinned_not_in_list">Закреплено сейчас: %1$s (старый релиз)</string>
+    <string name="github_picker_pinned_badge">Закреплено</string>
+    <string name="github_picker_previous_name_badge">Прежний</string>
+    <string name="github_picker_release_notes">Примечания к релизу</string>
+    <string name="github_picker_show_more">Показать полностью</string>
+    <string name="github_picker_show_less">Свернуть</string>
+    <string name="github_picker_multi_asset_notice">В этом релизе %1$d файлов. Изучите примечания выше и выберите нужную сборку для вашего устройства.</string>
+    <string name="github_picker_consolidated_notice">В релизе %1$s изменилось имя файла (ранее %2$s). Проверьте примечания перед обновлением.</string>
+    <string name="github_picker_select_elf_asset">Выберите ELF-файл</string>
+    <string name="github_picker_show_other_files">Показать остальные файлы (%1$d)</string>
+    <string name="github_picker_hide_other_files">Скрыть остальные файлы (%1$d)</string>
+    <string name="github_picker_select_file_cta">Выберите файл</string>
+    <string name="github_picker_pin_and_download">Закрепить и скачать</string>
+    <string name="action_rename_edit">Переименовать / Изменить</string>
+    <string name="toast_source_metadata_saved">Изменения для %1$s сохранены</string>
+    <string name="toast_multiple_payloads_choose">В %1$s (%2$s) несколько файлов — выберите нужный</string>
 </resources>

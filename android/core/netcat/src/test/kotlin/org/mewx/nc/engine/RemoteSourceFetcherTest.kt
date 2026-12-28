@@ -443,4 +443,59 @@ class RemoteSourceFetcherTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun parsesReleaseNotesBodyAndClassifiesRunnableAssets() = runBlocking {
+        assertTrue(DefaultRemoteSourceFetcher.isElfAsset("kstuff.elf"))
+        assertTrue(DefaultRemoteSourceFetcher.isElfAsset("KSTUFF.ELF"))
+        assertFalse(DefaultRemoteSourceFetcher.isElfAsset("kstuff.elf.sha256"))
+        assertTrue(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("etaHEN-2.5B.bin"))
+        assertFalse(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("archive.zip"))
+        assertFalse(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("SHA256SUMS.txt"))
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val baseUrl = "http://127.0.0.1:${server.address.port}"
+        val listJson = """
+            [
+              {
+                "tag_name": "v1.06",
+                "name": "v1.06",
+                "body": "## Pick your build\n| FW | File |\n|---|---|\n| 13.60 | `kstuff.elf` |",
+                "html_url": "https://github.com/demo/app/releases/tag/v1.06",
+                "published_at": "2026-12-27T00:00:00Z",
+                "prerelease": false,
+                "draft": false,
+                "assets": [
+                  { "name": "app.elf", "browser_download_url": "$baseUrl/app.elf", "size": 128 }
+                ]
+              },
+              {
+                "tag_name": "v1.05",
+                "name": "v1.05",
+                "body": null,
+                "html_url": "https://github.com/demo/app/releases/tag/v1.05",
+                "published_at": "2026-12-01T00:00:00Z",
+                "prerelease": false,
+                "draft": false,
+                "assets": []
+              }
+            ]
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        server.createContext("/repos/demo/app/releases") { ex ->
+            ex.sendResponseHeaders(200, listJson.size.toLong())
+            ex.responseBody.use { it.write(listJson) }
+        }
+        server.start()
+        try {
+            val fetcher = DefaultRemoteSourceFetcher(githubApiBaseUrl = baseUrl)
+            val list = fetcher.listGithubReleases("demo/app", assetPattern = "*")
+            assertEquals(2, list.size)
+            assertTrue(list[0].releaseNotes.contains("Pick your build"))
+            assertTrue(list[0].releaseNotes.contains("kstuff.elf"))
+            assertEquals("", list[1].releaseNotes)
+        } finally {
+            server.stop(0)
+        }
+    }
 }

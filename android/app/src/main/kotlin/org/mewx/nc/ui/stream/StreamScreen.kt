@@ -130,7 +130,9 @@ import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
 import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
+import org.mewx.nc.data.AssetSelectionPromptReason
 import org.mewx.nc.data.BinarySourceLifecycleState
+import org.mewx.nc.data.MultiplePayloadAssetsException
 import org.mewx.nc.data.NetcatRepository
 import org.mewx.nc.data.RemoteSourceVersionManager
 import org.mewx.nc.data.UpdateCheckOutcome
@@ -147,6 +149,7 @@ import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.DefaultRemoteSourceFetcher
+import org.mewx.nc.engine.GithubReleaseSummary
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.IpAddressFamily
 import org.mewx.nc.engine.NetcatCommandFormatter
@@ -211,6 +214,10 @@ fun StreamScreen(
     var showCommunityPresetSheet by remember { mutableStateOf(false) }
     var showGithubPickerSheet by remember { mutableStateOf(false) }
     var githubPickerTargetSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
+    var githubPickerPreloadedReleases by remember { mutableStateOf<List<GithubReleaseSummary>?>(null) }
+    var githubPickerFocusTag by remember { mutableStateOf<String?>(null) }
+    var githubPickerPromptReason by remember { mutableStateOf<AssetSelectionPromptReason?>(null) }
+    var editingSimpleSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
     var showHttpsDialog by remember { mutableStateOf(false) }
     var showFlowEditorSheet by remember { mutableStateOf(false) }
     var editingFlow by remember { mutableStateOf<FlowWithSteps?>(null) }
@@ -378,6 +385,35 @@ fun StreamScreen(
                 // are never hit with an extra socket right after a dropped/timed-out connection.
             }
             else -> Unit
+        }
+    }
+
+    fun resetGithubPickerState() {
+        showGithubPickerSheet = false
+        githubPickerTargetSource = null
+        githubPickerPreloadedReleases = null
+        githubPickerFocusTag = null
+        githubPickerPromptReason = null
+    }
+
+    fun openGithubPickerForAmbiguous(ex: MultiplePayloadAssetsException) {
+        versionDialogSourceId = null
+        githubPickerTargetSource = ex.source
+        githubPickerPreloadedReleases = ex.preloadedReleases
+        githubPickerFocusTag = ex.targetRelease.tagName
+        githubPickerPromptReason = ex.reason
+        showGithubPickerSheet = true
+    }
+
+    fun openUrlInBrowser(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            Toast.makeText(
+                context,
+                context.getString(R.string.preset_help_open_failed, url),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -723,14 +759,39 @@ fun StreamScreen(
                             )
                         },
                         onDownloadMissing = { missingSources ->
-                            container.transferCoordinator.downloadSources(missingSources) { ok, fail, firstErr ->
-                                scope.launch {
-                                    val msg = if (fail == 0) {
-                                        context.getString(R.string.toast_batch_download_done, ok)
-                                    } else {
-                                        context.getString(R.string.toast_refresh_failed, firstErr ?: "$fail failed")
+                            var openedPickerForAmbiguous = false
+                            container.transferCoordinator.downloadSources(
+                                sources = missingSources,
+                                onAmbiguous = { ex ->
+                                    openedPickerForAmbiguous = true
+                                    scope.launch {
+                                        openGithubPickerForAmbiguous(ex)
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(
+                                                R.string.toast_multiple_payloads_choose,
+                                                ex.source.name,
+                                                ex.targetRelease.tagName
+                                            ),
+                                            Toast.LENGTH_LONG
+                                        ).show()
                                     }
-                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            ) { ok, fail, firstErr ->
+                                scope.launch {
+                                    if (ok > 0 && fail == 0 && !openedPickerForAmbiguous) {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.toast_batch_download_done, ok),
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else if (fail > 0) {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.toast_refresh_failed, firstErr ?: "$fail failed"),
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                                 }
                             }
                         },
@@ -909,17 +970,27 @@ fun StreamScreen(
                         onDownload = {
                             container.transferCoordinator.downloadSource(source) { res ->
                                 scope.launch {
-                                    val msg = res.fold(
+                                    res.fold(
                                         onSuccess = {
-                                            context.getString(
+                                            val msg = context.getString(
                                                 R.string.toast_downloaded_ready,
                                                 it.name,
                                                 it.activeVersionTag ?: HexCodec.formatBytesReadable(it.sizeBytes)
                                             )
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                         },
-                                        onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
+                                        onFailure = { err ->
+                                            if (err is MultiplePayloadAssetsException) {
+                                                openGithubPickerForAmbiguous(err)
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
                                     )
-                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                 }
                             }
                         },
@@ -965,6 +1036,17 @@ fun StreamScreen(
                             }
                         },
                         onOpenVersionDialog = { versionDialogSourceId = source.id },
+                        onRenameOrEdit = {
+                            if (source.kindEnum() == BinarySourceKind.GITHUB_RELEASE) {
+                                githubPickerTargetSource = source
+                                githubPickerPreloadedReleases = null
+                                githubPickerFocusTag = null
+                                githubPickerPromptReason = null
+                                showGithubPickerSheet = true
+                            } else {
+                                editingSimpleSource = source
+                            }
+                        },
                         onCheckUpdate = {
                             Toast.makeText(context, context.getString(R.string.toast_checking_remote, source.uriOrUrl), Toast.LENGTH_SHORT).show()
                             container.transferCoordinator.checkForUpdate(source) { res ->
@@ -982,17 +1064,7 @@ fun StreamScreen(
                             cm.setPrimaryClip(ClipData.newPlainText("SHA-256", sha))
                             Toast.makeText(context, context.getString(R.string.toast_sha_copied), Toast.LENGTH_SHORT).show()
                         },
-                        onViewProject = { projectUrl ->
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(projectUrl)))
-                            }.onFailure {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.preset_help_open_failed, projectUrl),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        },
+                        onViewProject = { projectUrl -> openUrlInBrowser(projectUrl) },
                         onDelete = {
                             val affected = NetcatRepository.findFlowsReferencingSources(flows, setOf(source.id))
                             if (affected.isNotEmpty()) {
@@ -1069,6 +1141,9 @@ fun StreamScreen(
                     onClick = {
                         showAddMenuSheet = false
                         githubPickerTargetSource = null
+                        githubPickerPreloadedReleases = null
+                        githubPickerFocusTag = null
+                        githubPickerPromptReason = null
                         showGithubPickerSheet = true
                     }
                 )
@@ -1294,16 +1369,23 @@ fun StreamScreen(
         }
     }
 
-    // Visual GitHub / Forgejo Release & Asset Picker (Add New OR Switch Version on Existing Source)
+    // Visual GitHub / Forgejo Release & Asset Picker (Add New, Edit Metadata, Switch Version, or Multi-Asset Pick)
     if (showGithubPickerSheet) {
         val editing = githubPickerTargetSource
         GithubReleasePickerSheet(
             initialRepo = editing?.uriOrUrl.orEmpty(),
             initialDisplayName = editing?.name.orEmpty(),
-            autoFetchOnOpen = editing != null,
+            autoFetchOnOpen = editing != null && githubPickerPreloadedReleases.isNullOrEmpty(),
+            isEditing = editing != null,
+            initialPinnedTag = editing?.activeVersionTag,
+            initialResolvedFileName = editing?.resolvedFileName,
+            hasLocalCachedCopy = editing?.let { RemoteSourceVersionManager.hasUsableLocalCopy(it) } == true,
+            preloadedReleases = githubPickerPreloadedReleases,
+            initialFocusTag = githubPickerFocusTag,
+            promptReason = githubPickerPromptReason,
             onFetchReleases = { repoSpec -> container.transferCoordinator.listReleasesForPicker(repoSpec) },
             onPinSelection = { displayName, canonicalRepo, releaseTag, asset, pattern ->
-                showGithubPickerSheet = false
+                resetGithubPickerState()
                 val targetEntity = editing?.copy(
                     name = displayName,
                     uriOrUrl = canonicalRepo,
@@ -1339,12 +1421,68 @@ fun StreamScreen(
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                 }
-                githubPickerTargetSource = null
             },
-            onDismiss = {
-                showGithubPickerSheet = false
-                githubPickerTargetSource = null
-            }
+            onSaveMetadataOnly = { newName, newRepo ->
+                val target = editing
+                resetGithubPickerState()
+                if (target != null) {
+                    container.transferCoordinator.updateSourceMetadata(
+                        source = target,
+                        newName = newName,
+                        newRepoInput = newRepo
+                    ) { res ->
+                        scope.launch {
+                            res.fold(
+                                onSuccess = { updated ->
+                                    if (updated.name != target.name || updated.uriOrUrl != target.uriOrUrl) {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.toast_source_metadata_saved, updated.name),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            onOpenReleaseUrl = { url -> openUrlInBrowser(url) },
+            onCancel = { resetGithubPickerState() },
+            onDismiss = { resetGithubPickerState() }
+        )
+    }
+
+    val simpleToEdit = editingSimpleSource
+    if (simpleToEdit != null) {
+        EditSimpleSourceDialog(
+            source = simpleToEdit,
+            onSave = { newName, newUrl ->
+                editingSimpleSource = null
+                scope.launch {
+                    val updated = simpleToEdit.copy(
+                        name = newName,
+                        uriOrUrl = newUrl ?: simpleToEdit.uriOrUrl,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                    if (updated.name != simpleToEdit.name || updated.uriOrUrl != simpleToEdit.uriOrUrl) {
+                        container.repository.saveBinarySource(updated)
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_source_metadata_saved, updated.name),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
+            onCancel = { editingSimpleSource = null }
         )
     }
 
@@ -1371,13 +1509,23 @@ fun StreamScreen(
                 container.transferCoordinator.applyPendingUpdate(versionDialogSource) { res ->
                     scope.launch {
                         versionBusy = false
-                        val msg = res.fold(
+                        res.fold(
                             onSuccess = {
-                                context.getString(R.string.toast_version_pinned, it.name, it.activeVersionTag ?: "OK")
+                                val msg = context.getString(R.string.toast_version_pinned, it.name, it.activeVersionTag ?: "OK")
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             },
-                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
+                            onFailure = { err ->
+                                if (err is MultiplePayloadAssetsException) {
+                                    openGithubPickerForAmbiguous(err)
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
                         )
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                 }
             },
@@ -1427,6 +1575,9 @@ fun StreamScreen(
             },
             onBrowseAllReleases = {
                 githubPickerTargetSource = versionDialogSource
+                githubPickerPreloadedReleases = null
+                githubPickerFocusTag = null
+                githubPickerPromptReason = null
                 versionDialogSourceId = null
                 showGithubPickerSheet = true
             },
@@ -2542,6 +2693,7 @@ private fun BinarySourceCard(
     onDownload: () -> Unit,
     onSend: () -> Unit,
     onOpenVersionDialog: () -> Unit,
+    onRenameOrEdit: () -> Unit,
     onCheckUpdate: () -> Unit,
     onCopySha: (String) -> Unit,
     onViewProject: (String) -> Unit,
@@ -2688,6 +2840,20 @@ private fun BinarySourceCard(
                             onClick = { menuExpanded = true }
                         )
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_rename_edit)) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRenameOrEdit()
+                                }
+                            )
                             if (kind == BinarySourceKind.GITHUB_RELEASE) {
                                 val projectUrl = remember(source.uriOrUrl) {
                                     DefaultRemoteSourceFetcher.buildProjectUrl(source.uriOrUrl)
@@ -2915,6 +3081,92 @@ private fun AddHttpsSourceDialog(
             }) { Text(stringResource(R.string.action_add)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
+}
+
+@Composable
+private fun EditSimpleSourceDialog(
+    source: BinarySourceEntity,
+    onSave: (newName: String, newUrl: String?) -> Unit,
+    onCancel: () -> Unit
+) {
+    val isHttps = source.kindEnum() == BinarySourceKind.HTTPS_URL
+    var name by remember(source.id) { mutableStateOf(source.name) }
+    var url by remember(source.id) { mutableStateOf(source.uriOrUrl) }
+    var errorMsg by remember(source.id) { mutableStateOf<String?>(null) }
+
+    fun autoSaveIfValidAndChanged() {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            onCancel()
+            return
+        }
+        val cleanUrl = if (isHttps) {
+            runCatching {
+                DefaultRemoteSourceFetcher.validateDownloadUrl(url)
+                url.trim()
+            }.getOrNull()
+        } else {
+            null
+        }
+        val changed = cleanName != source.name.trim() || (cleanUrl != null && cleanUrl != source.uriOrUrl)
+        if (changed) {
+            onSave(cleanName, cleanUrl)
+        } else {
+            onCancel()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { autoSaveIfValidAndChanged() },
+        title = { Text(stringResource(R.string.action_rename_edit)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; errorMsg = null },
+                    label = { Text(stringResource(R.string.stream_display_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (isHttps) {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it; errorMsg = null },
+                        label = { Text(stringResource(R.string.stream_https_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                errorMsg?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    val cleanName = name.trim()
+                    if (isHttps) {
+                        val validUrl = runCatching {
+                            DefaultRemoteSourceFetcher.validateDownloadUrl(url)
+                            url.trim()
+                        }
+                        validUrl.fold(
+                            onSuccess = { onSave(cleanName, it) },
+                            onFailure = { errorMsg = it.message ?: "Invalid URL" }
+                        )
+                    } else {
+                        onSave(cleanName, null)
+                    }
+                }
+            ) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+        }
     )
 }
 

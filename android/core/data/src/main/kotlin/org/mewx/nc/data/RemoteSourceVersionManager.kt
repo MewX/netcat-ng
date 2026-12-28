@@ -54,6 +54,37 @@ class UpstreamUnavailableException(
     message: String
 ) : IOException(message)
 
+enum class AssetSelectionPromptReason {
+    /** Initial download (or unpinned release) offers multiple runnable payload files. */
+    INITIAL_MULTIPLE_ASSETS,
+    /** Upgrade target release introduced multiple or newly added payload variants (e.g. 1 -> N). */
+    UPGRADE_MULTIPLE_VARIANTS,
+    /** Upgrade target release consolidated or renamed the previously pinned filename (e.g. N -> 1). */
+    UPGRADE_ASSET_CONSOLIDATED
+}
+
+/**
+ * Thrown before downloading bytes whenever user confirmation is required to select an exact
+ * payload asset from a release (e.g., multiple `.elf` files in a release, a `1 -> N` upgrade
+ * adding firmware-specific builds, or an `N -> 1` consolidation removing the old variant name).
+ */
+class MultiplePayloadAssetsException(
+    val source: BinarySourceEntity,
+    val targetRelease: GithubReleaseSummary,
+    val preloadedReleases: List<GithubReleaseSummary>,
+    val candidateAssets: List<GithubAssetInfo>,
+    val reason: AssetSelectionPromptReason
+) : IOException(
+    when (reason) {
+        AssetSelectionPromptReason.INITIAL_MULTIPLE_ASSETS ->
+            "Release ${targetRelease.tagName} has ${candidateAssets.size} payload files — choose one explicitly."
+        AssetSelectionPromptReason.UPGRADE_MULTIPLE_VARIANTS ->
+            "Release ${targetRelease.tagName} includes ${candidateAssets.size} payload variants — review release notes and choose one."
+        AssetSelectionPromptReason.UPGRADE_ASSET_CONSOLIDATED ->
+            "Release ${targetRelease.tagName} changed payload file naming (${candidateAssets.firstOrNull()?.name ?: "new file"}) — confirm before updating."
+    }
+)
+
 enum class BinarySourceLifecycleState {
     /** Remote source with no usable local binary yet; must be downloaded before sending. */
     NOT_DOWNLOADED,
@@ -188,8 +219,8 @@ class RemoteSourceVersionManager(
             )
         }
 
-        val latestRel = pickNewestUsableRelease(releases, source.assetPattern)
-        val latestAsset = latestRel?.let { selectPreferredAsset(it.matchingAssets, it.allAssets, source.assetPattern) }
+        val latestRel = pickNewestUsableRelease(releases, source.assetPattern, currentPinnedTag = currentTag)
+        val latestAsset = latestRel?.let { selectAssetWithFallback(it, source.assetPattern) }
 
         // 1. Repository exists, but has zero public releases
         if (releases.isEmpty()) {
@@ -576,17 +607,30 @@ class RemoteSourceVersionManager(
                     return@runGuardingUpstreamHttp installed to File(installed.cachedBlobPath!!)
                 }
 
-                // 3) First-time download (unpinned preset): fetch latest ONCE, guard ownership transfer, then pin!
-                val relResult = fetcher.fetchLatestGithubRelease(source.uriOrUrl, source.assetPattern, etag = null)
-                val rel = relResult as? GithubReleaseResult.Release
-                    ?: throw IOException("Unable to resolve initial release for ${source.uriOrUrl}")
-                val canonical = rel.canonicalRepo.takeIf { it.isNotBlank() }
-                    ?: DefaultRemoteSourceFetcher.extractCanonicalRepo(
-                        htmlUrl = rel.htmlUrl,
-                        assetUrl = rel.allAssets.firstOrNull()?.downloadUrl
+                // 3) First-time download (unpinned preset): list releases once so we can guard ownership,
+                // inspect multi-ELF ambiguity, and pre-populate the Picker with release notes if needed!
+                var releases = fetcher.listGithubReleases(source.uriOrUrl, source.assetPattern, perPage = PICKER_RELEASE_PAGE_SIZE)
+                if (releases.isEmpty()) {
+                    val latestRes = fetcher.fetchLatestGithubRelease(source.uriOrUrl, source.assetPattern, etag = null)
+                    val latest = latestRes as? GithubReleaseResult.Release
+                        ?: throw IOException("Unable to resolve initial release for ${source.uriOrUrl}")
+                    releases = listOf(
+                        GithubReleaseSummary(
+                            repo = latest.repo,
+                            tagName = latest.tagName,
+                            releaseName = latest.releaseName,
+                            htmlUrl = latest.htmlUrl,
+                            publishedAt = latest.publishedAt,
+                            prerelease = false,
+                            matchingAssets = latest.matchingAssets,
+                            allAssets = latest.allAssets,
+                            canonicalRepo = latest.canonicalRepo,
+                            releaseNotes = latest.releaseNotes
+                        )
                     )
-                if (canonical != null && !DefaultRemoteSourceFetcher.isSameRepo(source.uriOrUrl, canonical)) {
-                    val outcome = markRepoTransferred(source, canonical, nowMs(), hasLocalCopy = false)
+                }
+                detectTransferredRepo(source.uriOrUrl, releases)?.let { transferredTo ->
+                    val outcome = markRepoTransferred(source, transferredTo, nowMs(), hasLocalCopy = false)
                     throw RepoOwnershipTransferredException(
                         configuredRepo = outcome.configuredRepo,
                         redirectedRepo = outcome.redirectedRepo,
@@ -594,7 +638,20 @@ class RemoteSourceVersionManager(
                         hasLocalCopy = false
                     )
                 }
-                val asset = selectPreferredAsset(rel.matchingAssets, rel.allAssets, source.assetPattern)
+                val rel = pickNewestUsableRelease(releases, source.assetPattern)
+                    ?: throw IOException("No public releases with downloadable assets found in ${source.uriOrUrl}")
+                val primaryCandidates = primarySelectableCandidates(rel, source.assetPattern)
+                if (primaryCandidates.size > 1) {
+                    throw MultiplePayloadAssetsException(
+                        source = source,
+                        targetRelease = rel,
+                        preloadedReleases = releases,
+                        candidateAssets = primaryCandidates,
+                        reason = AssetSelectionPromptReason.INITIAL_MULTIPLE_ASSETS
+                    )
+                }
+                val asset = primaryCandidates.firstOrNull()
+                    ?: selectAssetWithFallback(rel, source.assetPattern)
                     ?: throw IOException(
                         "No release asset matched '${source.assetPattern}' in ${rel.repo} (${rel.tagName})"
                     )
@@ -602,7 +659,7 @@ class RemoteSourceVersionManager(
                     source = source,
                     tagName = rel.tagName,
                     asset = asset,
-                    etag = rel.etag,
+                    updateAssetPattern = DefaultRemoteSourceFetcher.isRunnablePayloadAsset(asset.name),
                     onProgress = onProgress
                 )
                 installed to File(installed.cachedBlobPath!!)
@@ -700,8 +757,40 @@ class RemoteSourceVersionManager(
     }
 
     /**
+     * Non-destructively updates a source's display name and (optionally) its repository URL.
+     * Preserves any existing pinned local copy untouched so users can rename or switch forks
+     * without forcing a re-download.
+     */
+    suspend fun updateSourceMetadata(
+        source: BinarySourceEntity,
+        newName: String? = null,
+        newRepoInput: String? = null
+    ): BinarySourceEntity {
+        val cleanName = newName?.trim()?.takeIf { it.isNotBlank() } ?: source.name
+        val cleanRepo = newRepoInput?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanRepo != null && source.kindEnum() == BinarySourceKind.GITHUB_RELEASE) {
+            val normalized = DefaultRemoteSourceFetcher.normalizeOwnerRepo(cleanRepo)
+            if (!DefaultRemoteSourceFetcher.isSameRepo(source.uriOrUrl, normalized)) {
+                val repointed = repointRepository(source.copy(name = cleanName), normalized)
+                return repointed
+            }
+        }
+        if (cleanName == source.name) return source
+        val updated = source.copy(name = cleanName, updatedAtMs = nowMs())
+        persistSource(updated)
+        return updated
+    }
+
+    /**
      * Explicitly applies a pending update (`v1.8 -> v1.9`) OR accepts a same-tag re-upload (`v1.8` new hash).
      * Atomically preserves the old binary in `previous*` for 1-tap offline rollback; on failure, old copy is untouched.
+     *
+     * Guards upgrade transitions across single-ELF and multi-ELF releases:
+     * - `1 -> N` (or `N -> N` when new variants appear / pinned variant vanishes): throws
+     *   [MultiplePayloadAssetsException] so the user reviews release notes and explicitly chooses.
+     * - `N -> 1` (multi-variant consolidated back into a single renamed binary): throws
+     *   [MultiplePayloadAssetsException] with [AssetSelectionPromptReason.UPGRADE_ASSET_CONSOLIDATED]
+     *   so the user sees the consolidation notes and confirms the new filename.
      */
     suspend fun applyPendingUpdate(
         source: BinarySourceEntity,
@@ -713,14 +802,61 @@ class RemoteSourceVersionManager(
             ?: throw IllegalStateException("Missing download URL for pending update $targetTag")
         val targetFileName = source.latestAvailableFileName?.takeIf { it.isNotBlank() }
             ?: source.resolvedFileName.ifBlank { "asset.blob" }
-        val asset = GithubAssetInfo(
+
+        // For cross-tag GitHub upgrades (not same-tag re-upload), inspect the target & pinned
+        // release asset lists to catch 1 -> N splits, new variants, or N -> 1 consolidations!
+        val isCrossTagUpgrade = source.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
+            !source.isSameTagBinaryChanged &&
+            source.activeVersionTag != null &&
+            source.activeVersionTag != targetTag
+
+        var resolvedAsset = GithubAssetInfo(
             name = targetFileName,
             downloadUrl = targetUrl,
             size = source.latestAvailableSizeBytes,
             updatedAt = source.latestAvailableUpdatedAt.orEmpty(),
             digest = source.latestAvailableSha256Hex?.let { "sha256:$it" }
         )
-        return installSpecificRelease(source, targetTag, asset, onProgress = onProgress)
+
+        if (isCrossTagUpgrade) {
+            val releases = runCatching {
+                fetcher.listGithubReleases(source.uriOrUrl, source.assetPattern, perPage = PICKER_RELEASE_PAGE_SIZE)
+            }.getOrNull()
+            if (!releases.isNullOrEmpty()) {
+                detectTransferredRepo(source.uriOrUrl, releases)?.let { transferredTo ->
+                    val outcome = markRepoTransferred(source, transferredTo, nowMs(), hasLocalCopy = hasUsableLocalCopy(source))
+                    throw RepoOwnershipTransferredException(
+                        configuredRepo = outcome.configuredRepo,
+                        redirectedRepo = outcome.redirectedRepo,
+                        ownerChanged = outcome.ownerChanged,
+                        hasLocalCopy = outcome.hasLocalCopy
+                    )
+                }
+                val targetRel = releases.firstOrNull { it.tagName == targetTag }
+                val pinnedRel = releases.firstOrNull { it.tagName == source.activeVersionTag }
+                if (targetRel != null) {
+                    val promptReason = evaluateUpgradeAssetPrompt(source, pinnedRel, targetRel)
+                    if (promptReason != null) {
+                        val candidates = primarySelectableCandidates(targetRel, "*")
+                            .ifEmpty { targetRel.allAssets }
+                        throw MultiplePayloadAssetsException(
+                            source = source,
+                            targetRelease = targetRel,
+                            preloadedReleases = releases,
+                            candidateAssets = candidates,
+                            reason = promptReason
+                        )
+                    }
+                    // Refresh resolvedAsset from live release metadata (carries fresh digest & size)
+                    val matchedLive = selectAssetWithFallback(targetRel, source.assetPattern)
+                    if (matchedLive != null) {
+                        resolvedAsset = matchedLive
+                    }
+                }
+            }
+        }
+
+        return installSpecificRelease(source, targetTag, resolvedAsset, onProgress = onProgress)
     }
 
     /**
@@ -856,7 +992,7 @@ class RemoteSourceVersionManager(
     }
 
     suspend fun listReleasesForPicker(repoSpec: String): List<GithubReleaseSummary> =
-        fetcher.listGithubReleases(repoSpec, assetPattern = "*", perPage = 15)
+        fetcher.listGithubReleases(repoSpec, assetPattern = "*", perPage = PICKER_RELEASE_PAGE_SIZE)
 
     fun versionedFileFor(sourceId: String, tagName: String, fileName: String, sha256Hex: String? = null): File {
         val safeId = sanitizeSegment(sourceId, "src")
@@ -915,6 +1051,7 @@ class RemoteSourceVersionManager(
 
     companion object {
         private const val RELEASE_PAGE_SIZE = 20
+        private const val PICKER_RELEASE_PAGE_SIZE = 25
 
         fun hasUsableLocalCopy(source: BinarySourceEntity): Boolean {
             val path = source.cachedBlobPath ?: return false
@@ -1000,12 +1137,142 @@ class RemoteSourceVersionManager(
 
         fun pickNewestUsableRelease(
             releases: List<GithubReleaseSummary>,
-            assetPattern: String
+            assetPattern: String,
+            currentPinnedTag: String? = null
         ): GithubReleaseSummary? {
             if (releases.isEmpty()) return null
-            // Prefer newest stable release with a matching asset; fall back to prerelease if no stable matches
-            return releases.firstOrNull { !it.prerelease && selectPreferredAsset(it.matchingAssets, it.allAssets, assetPattern) != null }
+            // 1) Prefer newest stable release matching pattern, then prerelease matching pattern
+            val directMatch = releases.firstOrNull { !it.prerelease && selectPreferredAsset(it.matchingAssets, it.allAssets, assetPattern) != null }
                 ?: releases.firstOrNull { selectPreferredAsset(it.matchingAssets, it.allAssets, assetPattern) != null }
+
+            // 2) N -> 1 consolidation / asset rename fallback: if a newer release sits AHEAD of
+            // currentPinnedTag (or nothing matched the pattern at all) and ships runnable payload
+            // binaries compatible with the pattern's platform tag, surface it so updates aren't missed!
+            val newestRunnable = releases.firstOrNull {
+                !it.prerelease && hasCompatibleRunnableAssets(it, assetPattern)
+            } ?: releases.firstOrNull { hasCompatibleRunnableAssets(it, assetPattern) }
+
+            if (directMatch == null) return newestRunnable
+            if (currentPinnedTag != null && directMatch.tagName == currentPinnedTag && newestRunnable != null && newestRunnable.tagName != currentPinnedTag) {
+                val directIdx = releases.indexOf(directMatch)
+                val runnableIdx = releases.indexOf(newestRunnable)
+                if (runnableIdx in 0 until directIdx) {
+                    return newestRunnable
+                }
+            }
+            return directMatch
+        }
+
+        private fun hasCompatibleRunnableAssets(rel: GithubReleaseSummary, assetPattern: String): Boolean {
+            return rel.allAssets.any { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
+        }
+
+        /**
+         * Returns the primary runnable candidate assets to present for selection in [release]:
+         * - Prefer `.elf` assets matching [assetPattern] (if any `.elf` exists in the match set).
+         * - Otherwise runnable binaries (`.bin`/`.lua`/`.js`/`.jar`) matching [assetPattern].
+         * - Falls back to all `.elf` / runnable assets in [release] when [assetPattern] matched nothing
+         *   (e.g. `N -> 1` consolidation or renamed build).
+         */
+        fun primarySelectableCandidates(
+            release: GithubReleaseSummary,
+            assetPattern: String
+        ): List<GithubAssetInfo> {
+            val trimmed = assetPattern.trim()
+            val scoped = if (trimmed.isEmpty() || trimmed == "*") {
+                release.allAssets
+            } else {
+                release.matchingAssets.ifEmpty {
+                    release.allAssets.filter { DefaultRemoteSourceFetcher.matchesAssetPattern(it.name, trimmed) }
+                }.ifEmpty {
+                    release.allAssets
+                }
+            }
+            val elfs = scoped.filter { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
+            if (elfs.isNotEmpty()) return elfs
+            val runnable = scoped.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
+            if (runnable.isNotEmpty()) return runnable
+            return scoped
+        }
+
+        /**
+         * Selects the best asset matching [assetPattern], falling back to runnable payload assets
+         * when an `N -> 1` consolidation or filename rename causes [assetPattern] to match nothing.
+         */
+        fun selectAssetWithFallback(
+            release: GithubReleaseSummary,
+            assetPattern: String
+        ): GithubAssetInfo? {
+            return selectPreferredAsset(release.matchingAssets, release.allAssets, assetPattern)
+                ?: selectPreferredAsset(
+                    matching = release.allAssets.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) },
+                    all = release.allAssets,
+                    pattern = "*"
+                )
+        }
+
+        /**
+         * Determines whether upgrading [source] from [pinnedRel] to [targetRel] requires opening
+         * the interactive release/asset picker with release notes instead of silently downloading:
+         * - `1 -> N`: old release had <= 1 runnable payload, new release now ships >= 2.
+         * - `N -> N` with changed variants: new release added/changed runnable variant names or
+         *   dropped the user's pinned filename.
+         * - `N -> 1` (or single-file rename): pinned filename no longer matches [source.assetPattern]
+         *   and new release consolidated to a different filename.
+         */
+        fun evaluateUpgradeAssetPrompt(
+            source: BinarySourceEntity,
+            pinnedRel: GithubReleaseSummary?,
+            targetRel: GithubReleaseSummary
+        ): AssetSelectionPromptReason? {
+            val targetAllElfs = targetRel.allAssets.filter { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
+            val targetPrimary = if (targetAllElfs.isNotEmpty()) {
+                targetAllElfs
+            } else {
+                targetRel.allAssets.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
+            }
+            if (targetPrimary.isEmpty()) return null
+
+            val pinnedPrimary = pinnedRel?.let { rel ->
+                val elfs = rel.allAssets.filter { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
+                if (elfs.isNotEmpty()) elfs else rel.allAssets.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
+            }
+
+            val pinnedFile = source.resolvedFileName.trim()
+            val targetTemplates = targetPrimary.map {
+                DefaultRemoteSourceFetcher.suggestAssetPattern(it.name).lowercase()
+            }.toSet()
+            val pinnedTemplates = pinnedPrimary?.map {
+                DefaultRemoteSourceFetcher.suggestAssetPattern(it.name).lowercase()
+            }?.toSet()
+
+            // Case 1: Target release has multiple runnable payloads
+            if (targetPrimary.size > 1) {
+                // 1 -> N transition (old release only had 1 file, new release split into multiple!)
+                if (pinnedTemplates != null && pinnedTemplates.size <= 1) {
+                    return AssetSelectionPromptReason.UPGRADE_MULTIPLE_VARIANTS
+                }
+                // User's pinned filename vanished or pattern matches multiple targets
+                val exactStillPresent = pinnedFile.isNotBlank() && targetPrimary.any { it.name.equals(pinnedFile, ignoreCase = true) }
+                val patternMatchedPrimary = targetPrimary.filter { DefaultRemoteSourceFetcher.matchesAssetPattern(it.name, source.assetPattern) }
+                if (!exactStillPresent && patternMatchedPrimary.size != 1) {
+                    return AssetSelectionPromptReason.UPGRADE_MULTIPLE_VARIANTS
+                }
+                // N -> N where new variant templates were introduced (ignoring version-number bumps)
+                if (pinnedTemplates != null && (targetTemplates - pinnedTemplates).isNotEmpty()) {
+                    return AssetSelectionPromptReason.UPGRADE_MULTIPLE_VARIANTS
+                }
+                return null
+            }
+
+            // Case 2: Target release has exactly 1 runnable payload (check N -> 1 consolidation / rename)
+            val onlyAsset = targetPrimary.first()
+            val patternMatchesSingle = DefaultRemoteSourceFetcher.matchesAssetPattern(onlyAsset.name, source.assetPattern)
+            val sameAsPinned = pinnedFile.isNotBlank() && onlyAsset.name.equals(pinnedFile, ignoreCase = true)
+            if (!sameAsPinned && !patternMatchesSingle) {
+                return AssetSelectionPromptReason.UPGRADE_ASSET_CONSOLIDATED
+            }
+            return null
         }
 
         fun sanitizeSegment(raw: String, fallback: String): String {

@@ -425,4 +425,23 @@
     <string name="listen_keep_open">保持監聽 (-k)</string>
     <string name="listen_reply_hint">回覆目前連線端 / 最近 UDP 來源</string>
     <string name="listen_ipv6_label">IPv6：%1$s</string>
+
+    <!-- Release Picker, Release Notes & Multi-Asset Selection -->
+    <string name="github_picker_edit_title">編輯來源與版本</string>
+    <string name="github_picker_pinned_not_in_list">目前已固定：%1$s（較舊版本）</string>
+    <string name="github_picker_pinned_badge">已固定</string>
+    <string name="github_picker_previous_name_badge">原檔名</string>
+    <string name="github_picker_release_notes">版本說明 (Release Notes)</string>
+    <string name="github_picker_show_more">展開全文</string>
+    <string name="github_picker_show_less">收合</string>
+    <string name="github_picker_multi_asset_notice">此版本包含 %1$d 個可用檔案，請參考上方版本說明並手動選擇符合目標裝置的版本。</string>
+    <string name="github_picker_consolidated_notice">版本 %1$s 變更了檔案命名（原為 %2$s），請檢視上方版本說明後確認更新。</string>
+    <string name="github_picker_select_elf_asset">選擇 ELF 檔案</string>
+    <string name="github_picker_show_other_files">展開其他發佈檔案 (%1$d)</string>
+    <string name="github_picker_hide_other_files">收合其他發佈檔案 (%1$d)</string>
+    <string name="github_picker_select_file_cta">請先選擇檔案</string>
+    <string name="github_picker_pin_and_download">固定並下載</string>
+    <string name="action_rename_edit">重新命名 / 編輯</string>
+    <string name="toast_source_metadata_saved">已儲存對 %1$s 的變更</string>
+    <string name="toast_multiple_payloads_choose">%1$s 的 %2$s 包含多個檔案，請手動選擇</string>
 </resources>

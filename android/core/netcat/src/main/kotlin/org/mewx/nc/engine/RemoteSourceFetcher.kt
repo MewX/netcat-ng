@@ -45,6 +45,7 @@ data class GithubAssetInfo(
 internal data class GithubReleaseApiDto(
     @SerialName("tag_name") val tagName: String = "",
     val name: String = "",
+    val body: String? = null,
     val url: String = "",
     @SerialName("html_url") val htmlUrl: String = "",
     @SerialName("published_at") val publishedAt: String = "",
@@ -77,7 +78,8 @@ data class GithubReleaseSummary(
     val prerelease: Boolean,
     val matchingAssets: List<GithubAssetInfo>,
     val allAssets: List<GithubAssetInfo>,
-    val canonicalRepo: String = repo
+    val canonicalRepo: String = repo,
+    val releaseNotes: String = ""
 )
 
 sealed interface GithubReleaseResult {
@@ -90,7 +92,8 @@ sealed interface GithubReleaseResult {
         val etag: String?,
         val matchingAssets: List<GithubAssetInfo>,
         val allAssets: List<GithubAssetInfo>,
-        val canonicalRepo: String = repo
+        val canonicalRepo: String = repo,
+        val releaseNotes: String = ""
     ) : GithubReleaseResult
 
     data class NotModified(val etag: String?) : GithubReleaseResult
@@ -160,7 +163,8 @@ interface RemoteSourceFetcher {
                 prerelease = false,
                 matchingAssets = latest.matchingAssets,
                 allAssets = latest.allAssets,
-                canonicalRepo = latest.canonicalRepo
+                canonicalRepo = latest.canonicalRepo,
+                releaseNotes = latest.releaseNotes
             )
         )
         is GithubReleaseResult.NotModified -> emptyList()
@@ -215,7 +219,8 @@ open class DefaultRemoteSourceFetcher(
                 etag = null,
                 matchingAssets = chosen.matchingAssets,
                 allAssets = chosen.allAssets,
-                canonicalRepo = chosen.canonicalRepo
+                canonicalRepo = chosen.canonicalRepo,
+                releaseNotes = chosen.releaseNotes
             )
         }
 
@@ -248,7 +253,8 @@ open class DefaultRemoteSourceFetcher(
                     etag = null,
                     matchingAssets = first.matchingAssets,
                     allAssets = first.allAssets,
-                    canonicalRepo = first.canonicalRepo
+                    canonicalRepo = first.canonicalRepo,
+                    releaseNotes = first.releaseNotes
                 )
             }
             if (code !in 200..299) {
@@ -268,7 +274,8 @@ open class DefaultRemoteSourceFetcher(
                 etag = conn.getHeaderField("ETag"),
                 matchingAssets = matched,
                 allAssets = dto.assets,
-                canonicalRepo = canonical
+                canonicalRepo = canonical,
+                releaseNotes = dto.body.orEmpty().trim()
             )
         } finally {
             conn.disconnect()
@@ -310,7 +317,8 @@ open class DefaultRemoteSourceFetcher(
                     prerelease = dto.prerelease,
                     matchingAssets = matched,
                     allAssets = dto.assets,
-                    canonicalRepo = canonical
+                    canonicalRepo = canonical,
+                    releaseNotes = dto.body.orEmpty().trim()
                 )
             }
         } finally {
@@ -507,7 +515,7 @@ open class DefaultRemoteSourceFetcher(
     companion object {
         private val OWNER_REPO_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
         private val SEGMENT_REGEX = Regex("^[A-Za-z0-9_.-]+$")
-        private val VERSION_IN_NAME_REGEX = Regex("(?<=[^A-Za-z0-9])v?\\d+(?:[._-]\\d+)+(?:-[A-Za-z0-9]+)?")
+        private val VERSION_IN_NAME_REGEX = Regex("(?<=^|[^A-Za-z0-9])v?\\d+(?:[._-]\\d+)+(?:-[A-Za-z0-9]+)?")
 
         fun parseRepoSpec(input: String): ParsedRepoSpec {
             val trimmed = input.trim().removeSuffix("/")
@@ -667,6 +675,16 @@ open class DefaultRemoteSourceFetcher(
             if (trimmed.isEmpty()) return "*"
             val replaced = VERSION_IN_NAME_REGEX.replace(trimmed, "*")
             return replaced.replace(Regex("\\*{2,}"), "*")
+        }
+
+        private val RUNNABLE_PAYLOAD_EXTENSIONS = listOf(".elf", ".bin", ".lua", ".js", ".jar")
+
+        fun isElfAsset(fileName: String): Boolean =
+            fileName.trim().endsWith(".elf", ignoreCase = true)
+
+        fun isRunnablePayloadAsset(fileName: String): Boolean {
+            val lower = fileName.trim().lowercase()
+            return RUNNABLE_PAYLOAD_EXTENSIONS.any { lower.endsWith(it) }
         }
 
         fun matchesAssetPattern(fileName: String, pattern: String): Boolean {

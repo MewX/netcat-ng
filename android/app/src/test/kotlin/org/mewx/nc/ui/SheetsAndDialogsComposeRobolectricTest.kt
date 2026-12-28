@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -115,6 +116,120 @@ class SheetsAndDialogsComposeRobolectricTest {
         composeRule.onNodeWithText("Pin & Add").assertIsEnabled().performClick()
         assertEquals("v1.9", pinnedTag)
         assertEquals("kstuff-ng.elf", pinnedAsset?.name)
+    }
+
+    @Test
+    fun githubReleasePickerForcesChoiceOnMultiElfShowsReleaseNotesAndHidesNonElfByDefault() {
+        var pinnedAsset: GithubAssetInfo? = null
+        val elf14xx = GithubAssetInfo(
+            name = "tool-14xx.elf",
+            downloadUrl = "https://example.com/v1.06/tool-14xx.elf",
+            size = 2_173_752L
+        )
+        val elfBase = GithubAssetInfo(
+            name = "tool.elf",
+            downloadUrl = "https://example.com/v1.06/tool.elf",
+            size = 2_094_664L
+        )
+        val shaFile = GithubAssetInfo(
+            name = "tool.elf.sha256",
+            downloadUrl = "https://example.com/v1.06/tool.elf.sha256",
+            size = 77L
+        )
+        val releases = listOf(
+            GithubReleaseSummary(
+                repo = "demo/tool",
+                tagName = "v1.06",
+                releaseName = "v1.06",
+                htmlUrl = "https://github.com/demo/tool/releases/tag/v1.06",
+                publishedAt = "2026-12-28T00:00:00Z",
+                prerelease = false,
+                matchingAssets = listOf(elf14xx, elfBase),
+                allAssets = listOf(elf14xx, elfBase, shaFile),
+                canonicalRepo = "demo/tool",
+                releaseNotes = "## Pick your build\n| Target | File |\n|---|---|\n| Standard | `tool.elf` |\n| Alt | `tool-14xx.elf` |"
+            )
+        )
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                GithubReleasePickerSheet(
+                    initialRepo = "demo/tool",
+                    initialDisplayName = "Demo Tool",
+                    preloadedReleases = releases,
+                    onFetchReleases = { Result.success(releases) },
+                    onPinSelection = { _, _, _, chosen, _ -> pinnedAsset = chosen },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        // Release notes + multi-file notice are visible automatically; non-ELF `.sha256` is hidden by default
+        composeRule.onNodeWithText("Release Notes", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Pick your build", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("contains 2 payload files", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("tool.elf").assertIsDisplayed()
+        composeRule.onNodeWithText("tool-14xx.elf").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("tool.elf.sha256").fetchSemanticsNodes().isEmpty())
+
+        // Primary CTA MUST stay disabled until user explicitly selects one ELF
+        composeRule.onNodeWithText("Select a file").assertIsNotEnabled()
+
+        // Expanding "Other release files" reveals `.sha256`
+        composeRule.onNodeWithText("Show other release files (1)").performScrollTo().performClick()
+        composeRule.onNodeWithText("tool.elf.sha256").performScrollTo().assertIsDisplayed()
+
+        // Selecting `tool.elf` unlocks the CTA and pins the exact chosen file
+        composeRule.onNodeWithText("tool.elf").performScrollTo().performClick()
+        composeRule.onNodeWithText("Pin & Add").assertIsEnabled().performClick()
+        assertEquals("tool.elf", pinnedAsset?.name)
+    }
+
+    @Test
+    fun githubReleasePickerAutoSelectsPinnedVersionSupportsMetadataSaveAndExplicitCancel() {
+        var savedName: String? = null
+        var pinCalls = 0
+        var cancelCalls = 0
+
+        val v106Elf = GithubAssetInfo("tool.elf", "https://example.com/v1.06/tool.elf", 2000L)
+        val v105Elf = GithubAssetInfo("tool.elf", "https://example.com/v1.05/tool.elf", 1900L)
+        val releases = listOf(
+            GithubReleaseSummary("demo/tool", "v1.06", "v1.06", "", "2026-12-28T00:00:00Z", false, listOf(v106Elf), listOf(v106Elf)),
+            GithubReleaseSummary("demo/tool", "v1.05", "v1.05", "", "2026-12-01T00:00:00Z", false, listOf(v105Elf), listOf(v105Elf))
+        )
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                GithubReleasePickerSheet(
+                    initialRepo = "demo/tool",
+                    initialDisplayName = "Original Name",
+                    isEditing = true,
+                    initialPinnedTag = "v1.05",
+                    initialResolvedFileName = "tool.elf",
+                    hasLocalCachedCopy = true,
+                    preloadedReleases = releases,
+                    onFetchReleases = { Result.success(releases) },
+                    onPinSelection = { _, _, _, _, _ -> pinCalls++ },
+                    onSaveMetadataOnly = { name, _ -> savedName = name },
+                    onCancel = { cancelCalls++ },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        // Auto-selects pinned v1.05 + tool.elf (shows Pinned badge, CTA is "Done" with no re-download)
+        composeRule.onNodeWithText("Pinned").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").assertIsEnabled()
+
+        // Rename Display Name ONLY -> CTA switches to "Save", saving without re-downloading!
+        composeRule.onNodeWithText("Original Name").performTextReplacement("Renamed Tool")
+        composeRule.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals("Renamed Tool", savedName)
+        assertEquals(0, pinCalls)
+
+        // Explicit Cancel button works cleanly
+        composeRule.onNodeWithText("Cancel").assertIsEnabled().performClick()
+        assertEquals(1, cancelCalls)
     }
 
     @Test

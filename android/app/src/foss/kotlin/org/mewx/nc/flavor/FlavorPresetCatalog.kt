@@ -33,7 +33,7 @@ object FlavorPresetCatalog {
               "kind": "GITHUB_RELEASE",
               "tag": "PS5 ELF",
               "repo": "EchoStretch/kstuff-ng",
-              "assetPattern": "kstuff.elf"
+              "assetPattern": "*kstuff*.elf"
             },
             {
               "id": "ps5-shadowmountplus",
@@ -66,14 +66,6 @@ object FlavorPresetCatalog {
               "tag": "PS5 ELF",
               "repo": "drakmor/kstuff-lite",
               "assetPattern": "kstuff.elf"
-            },
-            {
-              "id": "ps5-kstuff-ng-14xx",
-              "name": "kstuff-ng (FW 14.xx only)",
-              "kind": "GITHUB_RELEASE",
-              "tag": "PS5 ELF",
-              "repo": "EchoStretch/kstuff-ng",
-              "assetPattern": "kstuff-14xx.elf"
             },
             {
               "id": "ps5-etahen",

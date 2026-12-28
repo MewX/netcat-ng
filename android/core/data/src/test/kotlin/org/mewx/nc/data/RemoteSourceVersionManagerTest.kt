@@ -793,4 +793,147 @@ class RemoteSourceVersionManagerTest {
         )
         assertEquals("ps5-fg-ng-1.0.0.elf", mixedPick?.name)
     }
+
+    @Test
+    fun handlesMultiElfInitialDownloadAndSingleMultiUpgradeTransitions() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ncng-multi-elf-test").toFile()
+        try {
+            val v105Bytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 5)
+            val v106StdBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 6, 0)
+            val v106AltBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 6, 1)
+            val v107StdBytes = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 7, 0)
+
+            val fetcher = FakeFetcher().apply {
+                blobsByUrl["https://dl.test/v1.05/app.elf"] = v105Bytes
+                blobsByUrl["https://dl.test/v1.06/app.elf"] = v106StdBytes
+                blobsByUrl["https://dl.test/v1.06/app-14xx.elf"] = v106AltBytes
+                blobsByUrl["https://dl.test/v1.07/app.elf"] = v107StdBytes
+            }
+            var saved: BinarySourceEntity? = null
+            val manager = RemoteSourceVersionManager(tmpDir, fetcher, persistSource = { saved = it })
+
+            val v105Asset = GithubAssetInfo("app.elf", "https://dl.test/v1.05/app.elf", v105Bytes.size.toLong())
+            val v106Std = GithubAssetInfo("app.elf", "https://dl.test/v1.06/app.elf", v106StdBytes.size.toLong())
+            val v106Alt = GithubAssetInfo("app-14xx.elf", "https://dl.test/v1.06/app-14xx.elf", v106AltBytes.size.toLong())
+            val v106Sha = GithubAssetInfo("app.elf.sha256", "https://dl.test/v1.06/app.elf.sha256", 64)
+            val v107Std = GithubAssetInfo("app.elf", "https://dl.test/v1.07/app.elf", v107StdBytes.size.toLong())
+            val v107Alt = GithubAssetInfo("app-14xx.elf", "https://dl.test/v1.07/app-14xx.elf", v107StdBytes.size.toLong())
+            val v107Extra = GithubAssetInfo("app-15xx.elf", "https://dl.test/v1.07/app-15xx.elf", v107StdBytes.size.toLong())
+
+            fun rel(tag: String, assets: List<GithubAssetInfo>, notes: String = "") = GithubReleaseSummary(
+                repo = "demo/app",
+                tagName = tag,
+                releaseName = tag,
+                htmlUrl = "https://github.com/demo/app/releases/tag/$tag",
+                publishedAt = "2026-12-28T00:00:00Z",
+                prerelease = false,
+                matchingAssets = assets,
+                allAssets = assets,
+                canonicalRepo = "demo/app",
+                releaseNotes = notes
+            )
+
+            // 1) 0 -> N: Unpinned wildcard source on multi-ELF release MUST throw MultiplePayloadAssetsException (ZERO downloads)
+            val unpinned = BinarySourceEntity(
+                id = "src-multi",
+                name = "Demo App",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "demo/app",
+                assetPattern = "*app*.elf"
+            )
+            val rel106 = rel("v1.06", listOf(v106Alt, v106Std, v106Sha), notes = "Pick app.elf or app-14xx.elf")
+            val rel105 = rel("v1.05", listOf(v105Asset), notes = "Single ELF release")
+            fetcher.releasesList = listOf(rel106, rel105)
+
+            var initialPrompt: MultiplePayloadAssetsException? = null
+            try {
+                manager.ensurePinnedBlobReady(unpinned)
+            } catch (ex: MultiplePayloadAssetsException) {
+                initialPrompt = ex
+            }
+            assertEquals(AssetSelectionPromptReason.INITIAL_MULTIPLE_ASSETS, initialPrompt?.reason)
+            assertEquals(2, initialPrompt?.candidateAssets?.size)
+            assertEquals("v1.06", initialPrompt?.targetRelease?.tagName)
+            assertEquals(0, fetcher.downloadCallCount)
+
+            // 2) 1 -> N: Pinned on v1.05 (1 ELF) -> updating to v1.06 (2 ELFs) MUST prompt with UPGRADE_MULTIPLE_VARIANTS!
+            val pinned105 = manager.installSpecificRelease(unpinned, "v1.05", v105Asset, updateAssetPattern = true)
+            assertEquals("app.elf", pinned105.assetPattern)
+            val upd105To106 = manager.checkForUpdate(pinned105) as UpdateCheckOutcome.UpdateAvailable
+            assertEquals("v1.06", upd105To106.latestTag)
+
+            var splitPrompt: MultiplePayloadAssetsException? = null
+            try {
+                manager.applyPendingUpdate(upd105To106.updatedEntity)
+            } catch (ex: MultiplePayloadAssetsException) {
+                splitPrompt = ex
+            }
+            assertEquals(AssetSelectionPromptReason.UPGRADE_MULTIPLE_VARIANTS, splitPrompt?.reason)
+            assertEquals("v1.06", splitPrompt?.targetRelease?.tagName)
+            assertEquals(2, splitPrompt?.candidateAssets?.size)
+
+            // 3) N -> N (same variant set): Pinned on v1.06 app.elf -> v1.07 with SAME [app.elf, app-14xx.elf] upgrades directly!
+            val pinned106Std = manager.installSpecificRelease(pinned105, "v1.06", v106Std, updateAssetPattern = true)
+            val rel107Same = rel("v1.07", listOf(v107Alt, v107Std))
+            fetcher.releasesList = listOf(rel107Same, rel106)
+            val upd106To107 = manager.checkForUpdate(pinned106Std) as UpdateCheckOutcome.UpdateAvailable
+            val upgraded107 = manager.applyPendingUpdate(upd106To107.updatedEntity)
+            assertEquals("v1.07", upgraded107.pinnedTag)
+            assertEquals("app.elf", upgraded107.resolvedFileName)
+
+            // 4) N -> N+ (new variant added): v1.07 adds app-15xx.elf -> MUST prompt!
+            val rel107Expanded = rel("v1.07", listOf(v107Alt, v107Extra, v107Std))
+            fetcher.releasesList = listOf(rel107Expanded, rel106)
+            val upd106ToExpanded = manager.checkForUpdate(pinned106Std) as UpdateCheckOutcome.UpdateAvailable
+            var expandedPrompt: MultiplePayloadAssetsException? = null
+            try {
+                manager.applyPendingUpdate(upd106ToExpanded.updatedEntity)
+            } catch (ex: MultiplePayloadAssetsException) {
+                expandedPrompt = ex
+            }
+            assertEquals(AssetSelectionPromptReason.UPGRADE_MULTIPLE_VARIANTS, expandedPrompt?.reason)
+            assertEquals(3, expandedPrompt?.candidateAssets?.size)
+
+            // 5) N -> 1 (reverse consolidation): Pinned on v1.06 app-14xx.elf -> v1.07 merges back into ONLY [app.elf]!
+            val pinned106Alt = manager.installSpecificRelease(pinned105, "v1.06", v106Alt, updateAssetPattern = true)
+            assertEquals("app-14xx.elf", pinned106Alt.assetPattern)
+            val rel107Consolidated = GithubReleaseSummary(
+                repo = "demo/app",
+                tagName = "v1.07",
+                releaseName = "v1.07 Unified",
+                htmlUrl = "https://github.com/demo/app/releases/tag/v1.07",
+                publishedAt = "2026-12-28T00:00:00Z",
+                prerelease = false,
+                matchingAssets = emptyList(), // old pattern `app-14xx.elf` matches nothing!
+                allAssets = listOf(v107Std),
+                canonicalRepo = "demo/app",
+                releaseNotes = "Merged 14xx into unified app.elf"
+            )
+            fetcher.releasesList = listOf(rel107Consolidated, rel106)
+            val consolidatedCheck = manager.checkForUpdate(pinned106Alt)
+            assertTrue("Expected UpdateAvailable even when N -> 1 renamed asset", consolidatedCheck is UpdateCheckOutcome.UpdateAvailable)
+            val updConsolidated = consolidatedCheck as UpdateCheckOutcome.UpdateAvailable
+            assertEquals("v1.07", updConsolidated.latestTag)
+            assertEquals("app.elf", updConsolidated.latestFileName)
+
+            var consolidatedPrompt: MultiplePayloadAssetsException? = null
+            try {
+                manager.applyPendingUpdate(updConsolidated.updatedEntity)
+            } catch (ex: MultiplePayloadAssetsException) {
+                consolidatedPrompt = ex
+            }
+            assertEquals(AssetSelectionPromptReason.UPGRADE_ASSET_CONSOLIDATED, consolidatedPrompt?.reason)
+            assertEquals(listOf("app.elf"), consolidatedPrompt?.candidateAssets?.map { it.name })
+
+            // 6) Non-destructive metadata update preserves pinned local file intact
+            val renamed = manager.updateSourceMetadata(pinned106Alt, newName = "My Custom App", newRepoInput = "fork/app")
+            assertEquals("My Custom App", renamed.name)
+            assertEquals("fork/app", renamed.uriOrUrl)
+            assertEquals("v1.06", renamed.pinnedTag)
+            assertEquals(pinned106Alt.cachedBlobPath, renamed.cachedBlobPath)
+            assertEquals("My Custom App", saved?.name)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }
