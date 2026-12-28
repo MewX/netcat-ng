@@ -22,8 +22,8 @@ android {
         applicationId = "org.mewx.nc"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -49,7 +49,6 @@ android {
         }
         create("foss") {
             dimension = "distribution"
-            versionNameSuffix = "-foss"
             buildConfigField("boolean", "IS_FOSS_FLAVOR", "true")
         }
     }
@@ -72,6 +71,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            vcsInfo {
+                include = false
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -79,7 +81,7 @@ android {
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                null
             }
         }
         debug {
@@ -96,6 +98,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    dependenciesInfo {
+        // Strip Google-encrypted DEPENDENCY_INFO_BLOCK from APKs (required for F-Droid
+        // reproducible builds), while keeping Google Play AAB bundle metadata untouched.
+        includeInApk = false
+        includeInBundle = true
     }
 
     packaging {
