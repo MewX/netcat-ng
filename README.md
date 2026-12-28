@@ -9,6 +9,8 @@
 </p>
 
 <p align="center">
+  <a href="https://play.google.com/store/apps/details?id=org.mewx.nc"><img src="https://img.shields.io/badge/Google_Play-Netcat_NG-01875F.svg?logo=googleplay&logoColor=white" alt="Get it on Google Play" /></a>
+  <a href="https://github.com/MewX/netcat-ng/releases/latest"><img src="https://img.shields.io/github/v/release/MewX/netcat-ng?color=1240BF&label=Release" alt="Latest GitHub Release" /></a>
   <a href="https://github.com/MewX/netcat-ng/actions/workflows/ci.yml"><img src="https://github.com/MewX/netcat-ng/actions/workflows/ci.yml/badge.svg" alt="Android CI" /></a>
   <a href="https://coveralls.io/github/MewX/netcat-ng?branch=main"><img src="https://img.shields.io/coverallsCoverage/github/MewX/netcat-ng?branch=main&color=brightgreen&logo=Coveralls&logoColor=white" alt="Coverage Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-1240BF.svg" alt="License: Apache-2.0" /></a>
@@ -18,7 +20,10 @@
 </p>
 
 <p align="center">
-  Website: <a href="https://nc.mewx.org"><strong>nc.mewx.org</strong></a> · Package ID: <code>org.mewx.nc</code> · 100% Pure Kotlin &amp; Jetpack Compose · Zero Servers · Zero Telemetry
+  <a href="https://play.google.com/store/apps/details?id=org.mewx.nc"><strong>Google Play</strong></a> ·
+  <a href="https://github.com/MewX/netcat-ng/releases/latest"><strong>GitHub Releases (FOSS APK)</strong></a> ·
+  <a href="https://nc.mewx.org"><strong>nc.mewx.org</strong></a> ·
+  Package ID: <code>org.mewx.nc</code> · Zero Servers · Zero Telemetry
 </p>
 
 ---
@@ -50,8 +55,8 @@ Both editions share the exact same `applicationId` (`org.mewx.nc`), R8 optimizat
 
 | Edition | Distribution | Out-of-the-Box State | Preset Packs & Remote Sources |
 | :--- | :--- | :--- | :--- |
-| **`play`** | Google Play Store | Strictly neutral & blank (`android/app/src/play/`) | Bring your own local SAF files, public GitHub/Forgejo/HTTPS URLs, or import `.ncng.json` packs via Clipboard Paste, HTTPS URL, or File (with Cherry-Pick) |
-| **`foss`** | GitHub Releases (`netcat-ng-foss-release.v*.apk`) | Source-isolated community catalog (`android/app/src/foss/`) | Everything in `play`, plus optional built-in **PS5 / PS4** & community ELF repository presets (`kstuff-ng`, `ShadowMount+`, `ftpsrv`, etc. via `Pick Repos…` / `Load All`) |
+| **`play`** | [Google Play Store](https://play.google.com/store/apps/details?id=org.mewx.nc) | Strictly neutral & blank (`android/app/src/play/`) | Bring your own local SAF files, public GitHub/Forgejo/HTTPS URLs, or import `.ncng.json` packs via Clipboard Paste, HTTPS URL, or File (with Cherry-Pick) |
+| **`foss`** | [GitHub Releases](https://github.com/MewX/netcat-ng/releases/latest) (`netcat-ng-foss-release.v*.apk`) | Source-isolated community catalog (`android/app/src/foss/`) | Everything in `play`, plus optional built-in **PS5 / PS4** & community ELF repository presets (`kstuff-ng`, `ShadowMount+`, `ftpsrv`, etc. via `Pick Repos…` / `Load All`) |
 
 ---
 
@@ -147,7 +152,8 @@ Netcat NG uses a clean 4-module architecture under `android/` with `:core:netcat
 netcat-ng/
 ├── .github/workflows/
 │   ├── ci.yml                              # Unit/Robolectric tests, JaCoCo + Coveralls, play/foss R8 builds, preset sync, i18n & Play gates
-│   └── release.yml                         # Tagged GitHub Releases (netcat-ng-foss-release.v*.apk + Play AAB artifact + R8 mappings + SHA-256)
+│   ├── release.yml                         # Tagged release verification (and optional CI-signed build when keystore secrets are configured)
+│   └── sync-website-release-pr.yml         # Verifies published GitHub Release APK & opens PR updating website/public/latest-release.json
 ├── branding/                               # [branding/README.md] Master SVG logos, Play 512px icon, 1024x500 Feature Graphic & Pixel 8 screenshots
 ├── docs/                                   # [docs/README.md] Architecture, MD3E design system, milestones, preset schema & release checklist
 ├── presets/                                # [presets/README.md] Synced .ncng.json v1 preset packs (ps5-core, ps5-extended, ps4-community, embedded-elf-demo)

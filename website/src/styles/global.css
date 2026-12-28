@@ -498,6 +498,35 @@ pre,
   box-shadow: 0 0 12px #00e8ba;
 }
 
+.hero-ver-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 232, 186, 0.18);
+  border: 1px solid rgba(0, 232, 186, 0.42);
+  color: #a8ffeb;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.release-meta-pill {
+  margin-top: 16px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--nc-surface-container-low);
+  border: 1px solid var(--nc-border);
+  font-size: 0.78rem;
+  color: var(--nc-ink-muted);
+}
+
+.release-meta-pill strong {
+  color: var(--nc-primary);
+}
+
 .hero-title {
   margin: 0 0 18px;
   font-size: clamp(2.15rem, 4.2vw, 3.45rem);

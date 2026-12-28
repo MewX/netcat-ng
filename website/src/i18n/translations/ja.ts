@@ -18,7 +18,7 @@ export const ja: TranslationDict = {
   'hero.desc':
     '組み込みボード・ホームラボ・自作ソフト対応コンソール（PS5 / PS4）へ BIN/ELF ファイルを送信。マルチステップ TCP/UDP フロー、nc -l 受信、UTF-8 / HEX ソケット端末を純粋な Kotlin と Material Design 3 Expressive で構築。',
   'hero.cta.github': 'GitHub からダウンロード',
-  'hero.cta.play': 'Google Play（近日公開）',
+  'hero.cta.play': 'Google Play で入手',
   'hero.cta.presets': 'プリセットガイド',
   'hero.trust.local': '100% ローカル処理',
   'hero.trust.noTelemetry': '解析・広告ゼロ',
@@ -91,6 +91,10 @@ export const ja: TranslationDict = {
   'editions.foss.b2': 'PS5 / PS4 やコミュニティ ELF プリセット（kstuff-ng、ShadowMount+、ftpsrv 等）を Pick Repos… / Load All で選択導入',
   'editions.foss.b3':
     '監査可能な Apache-2.0 オープンソース、自動テストカバレッジ 75% 以上',
+
+  'editions.foss.latest': '最新',
+  'editions.foss.downloadApk': 'APK をダウンロード',
+  'editions.foss.allReleases': 'リリースノート',
 
   'presets.eyebrow': 'スキーマ v1 · ポータブル設定',
   'presets.title': 'プリセットパック (.ncng.json) ガイド & ビルダー',

@@ -18,7 +18,7 @@ export const ru: TranslationDict = {
   'hero.desc':
     'Передавайте BIN/ELF файлы на встроенные платы, домашние серверы или homebrew-консоли (PS5 / PS4), запускайте цепочки TCP/UDP, принимайте через nc -l и работайте в живом UTF-8 и HEX терминале — на чистом Kotlin и Material Design 3 Expressive.',
   'hero.cta.github': 'Скачать на GitHub',
-  'hero.cta.play': 'Google Play (Скоро)',
+  'hero.cta.play': 'Скачать в Google Play',
   'hero.cta.presets': 'Гид по пресетам',
   'hero.trust.local': '100% на устройстве',
   'hero.trust.noTelemetry': 'Без телеметрии и рекламы',
@@ -91,6 +91,10 @@ export const ru: TranslationDict = {
   'editions.foss.b2': 'Опциональные пресеты PS5 / PS4 и сообщества ELF (kstuff-ng, ShadowMount+, ftpsrv и др.) через Pick Repos… или Load All',
   'editions.foss.b3':
     '100% открытый исходный код Apache-2.0 с покрытием автотестами более 75%',
+
+  'editions.foss.latest': 'Последняя',
+  'editions.foss.downloadApk': 'Скачать APK',
+  'editions.foss.allReleases': 'Список изменений',
 
   'presets.eyebrow': 'Схема v1 · Переносимая конфигурация',
   'presets.title': 'Руководство и конструктор пресетов (.ncng.json)',

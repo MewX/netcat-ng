@@ -18,7 +18,7 @@ export const en = {
   'hero.desc':
     'Stream local BIN/ELF files to embedded boards, homelabs, or homebrew consoles (PS5 / PS4), run multi-step TCP/UDP flows, listen with nc -l, and inspect live UTF-8 & HEX sockets over Wi-Fi LAN — crafted in pure Kotlin & Material Design 3 Expressive.',
   'hero.cta.github': 'Download on GitHub',
-  'hero.cta.play': 'Google Play (Coming Soon)',
+  'hero.cta.play': 'Get it on Google Play',
   'hero.cta.presets': 'Preset Pack Guide',
   'hero.trust.local': '100% On-Device',
   'hero.trust.noTelemetry': 'Zero Telemetry & Ads',
@@ -96,6 +96,10 @@ export const en = {
     '100% auditable Apache-2.0 source code with 75%+ automated test coverage',
 
   // Presets Page
+  'editions.foss.latest': 'Latest',
+  'editions.foss.downloadApk': 'Download APK',
+  'editions.foss.allReleases': 'Release Notes',
+
   'presets.eyebrow': 'Schema v1 · Portable Configuration',
   'presets.title': 'Preset Packs (.ncng.json) Guide & Builder',
   'presets.subtitle':

@@ -18,7 +18,7 @@ export const zhCN: TranslationDict = {
   'hero.desc':
     '面向嵌入式开发板、Linux 家庭实验室与自制主机（PS5 / PS4）的局域网 BIN/ELF 传输与 Netcat 客户端 —— 支持多步 TCP/UDP 流水线、nc -l 监听与实时 UTF-8 / HEX 终端，采用纯 Kotlin 与 Material Design 3 Expressive 打造。',
   'hero.cta.github': '前往 GitHub 下载',
-  'hero.cta.play': 'Google Play（即将上架）',
+  'hero.cta.play': 'Google Play 下载',
   'hero.cta.presets': '预设包文档与生成器',
   'hero.trust.local': '100% 本地运行',
   'hero.trust.noTelemetry': '零遥测与广告',
@@ -91,6 +91,10 @@ export const zhCN: TranslationDict = {
   'editions.foss.b2': '内置可选 PS5 / PS4 与社区 ELF 预设包（kstuff-ng、ShadowMount+、ftpsrv 等），支持 Pick Repos… 按需勾选或 Load All',
   'editions.foss.b3':
     '100% 可审计的 Apache-2.0 开源代码，自动化测试覆盖率超 75%',
+
+  'editions.foss.latest': '最新版本',
+  'editions.foss.downloadApk': '下载 APK',
+  'editions.foss.allReleases': '发布说明',
 
   'presets.eyebrow': 'Schema v1 · 便携配置文件',
   'presets.title': '预设包 (.ncng.json) 说明文档与在线生成器',

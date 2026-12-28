@@ -18,7 +18,7 @@ export const de: TranslationDict = {
   'hero.desc':
     'Streame lokale BIN/ELF-Dateien an Embedded-Boards, Homelabs oder Homebrew-Konsolen (PS5 / PS4), führe TCP/UDP-Flows aus, empfange per nc -l und analysiere UTF-8- & HEX-Sockets im WLAN — in reinem Kotlin & Material Design 3 Expressive.',
   'hero.cta.github': 'Auf GitHub laden',
-  'hero.cta.play': 'Google Play (Bald verfügbar)',
+  'hero.cta.play': 'Bei Google Play',
   'hero.cta.presets': 'Preset-Leitfaden',
   'hero.trust.local': '100% Lokal',
   'hero.trust.noTelemetry': 'Keine Telemetrie & Werbung',
@@ -91,6 +91,10 @@ export const de: TranslationDict = {
   'editions.foss.b2': 'Optionale PS5- / PS4- & Community-ELF-Presets (kstuff-ng, ShadowMount+, ftpsrv usw.) via Pick Repos… oder Load All',
   'editions.foss.b3':
     '100 % prüfbarer Apache-2.0-Quellcode mit über 75 % automatisierter Testabdeckung',
+
+  'editions.foss.latest': 'Aktuell',
+  'editions.foss.downloadApk': 'APK herunterladen',
+  'editions.foss.allReleases': 'Release-Hinweise',
 
   'presets.eyebrow': 'Schema v1 · Portable Konfiguration',
   'presets.title': 'Preset-Pakete (.ncng.json) Leitfaden & Generator',

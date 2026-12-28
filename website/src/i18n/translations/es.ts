@@ -18,7 +18,7 @@ export const es: TranslationDict = {
   'hero.desc':
     'Envía archivos BIN/ELF a placas embebidas, homelabs o consolas homebrew (PS5 / PS4), ejecuta flujos TCP/UDP encadenados, escucha con nc -l e inspecciona sockets UTF-8 y HEX por Wi-Fi LAN — en Kotlin puro y Material Design 3 Expressive.',
   'hero.cta.github': 'Descargar en GitHub',
-  'hero.cta.play': 'Google Play (Próximamente)',
+  'hero.cta.play': 'Disponible en Google Play',
   'hero.cta.presets': 'Guía de Presets',
   'hero.trust.local': '100% Local',
   'hero.trust.noTelemetry': 'Sin Telemetría ni Anuncios',
@@ -91,6 +91,10 @@ export const es: TranslationDict = {
   'editions.foss.b2': 'Paquetes opcionales de PS5 / PS4 y comunidad ELF (kstuff-ng, ShadowMount+, ftpsrv, etc.) vía Pick Repos… o Load All',
   'editions.foss.b3':
     'Código fuente Apache-2.0 100 % auditable con más del 75 % de cobertura de pruebas',
+
+  'editions.foss.latest': 'Última',
+  'editions.foss.downloadApk': 'Descargar APK',
+  'editions.foss.allReleases': 'Notas de versión',
 
   'presets.eyebrow': 'Esquema v1 · Configuración Portátil',
   'presets.title': 'Guía y Constructor de Presets (.ncng.json)',
