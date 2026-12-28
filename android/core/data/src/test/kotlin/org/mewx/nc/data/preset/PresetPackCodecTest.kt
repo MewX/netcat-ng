@@ -209,4 +209,213 @@ class PresetPackCodecTest {
         assertTrue(mapped.remoteSources.all { it.kindEnum() == BinarySourceKind.GITHUB_RELEASE })
         assertTrue(mapped.remoteSources.all { it.assetPattern.endsWith(".elf") })
     }
+
+    @Test
+    fun findMatchingSourceHandlesNarrowedPatternsResolvedFilenamesAndMultiVariantIsolation() {
+        val packA = PresetPackV1(
+            schemaVersion = 1,
+            packName = "Board A Pack",
+            remoteSources = listOf(
+                PresetRemoteSourceDto(
+                    id = "boarda-loader",
+                    name = "Loader",
+                    kind = "GITHUB_RELEASE",
+                    repo = "org/loader-ng",
+                    assetPattern = "*loader*.elf"
+                ),
+                PresetRemoteSourceDto(
+                    id = "boarda-bundle",
+                    name = "Bundle",
+                    kind = "GITHUB_RELEASE",
+                    repo = "org/bundle",
+                    assetPattern = "*bundle*"
+                ),
+                PresetRemoteSourceDto(
+                    id = "boarda-srv",
+                    name = "Srv (BoardA)",
+                    kind = "GITHUB_RELEASE",
+                    repo = "org/srv",
+                    assetPattern = "srv-boarda.elf"
+                )
+            )
+        )
+        val packB = PresetPackV1(
+            schemaVersion = 1,
+            packName = "Board B Pack",
+            remoteSources = listOf(
+                PresetRemoteSourceDto(
+                    id = "boardb-srv",
+                    name = "Srv (BoardB)",
+                    kind = "GITHUB_RELEASE",
+                    repo = "org/srv",
+                    assetPattern = "*srv-boardb*.elf"
+                )
+            )
+        )
+
+        // Manual GitHub additions produce random UUIDs and concrete filenames/templates via suggestAssetPattern
+        val manualLoader = BinarySourceEntity(
+            id = "remote-uuid-1",
+            name = "loader-ng",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "org/loader-ng",
+            assetPattern = "loader.elf",
+            resolvedFileName = "loader.elf"
+        )
+        val manualBundle = BinarySourceEntity(
+            id = "remote-uuid-2",
+            name = "bundle",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "org/bundle",
+            assetPattern = "bundle-*.bin",
+            resolvedFileName = "bundle-2.5.bin"
+        )
+        val manualSrvA = BinarySourceEntity(
+            id = "remote-uuid-3",
+            name = "srv",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "org/srv",
+            assetPattern = "srv-boarda.elf",
+            resolvedFileName = "srv-boarda.elf"
+        )
+        // Cleared-cache manual loader resets assetPattern -> "*" and resolvedFileName -> ""
+        val clearedManualLoader = manualLoader.copy(assetPattern = "*", resolvedFileName = "")
+        // Cleared-cache preset-imported boarda-srv keeps its explicit preset ID
+        val clearedPresetSrvA = BinarySourceEntity(
+            id = "boarda-srv",
+            name = "Srv (BoardA)",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "org/srv",
+            assetPattern = "*",
+            resolvedFileName = ""
+        )
+
+        val liveList = listOf(manualLoader, manualBundle, manualSrvA)
+        val matchA = PresetPackCodec.resolvePackLibraryMatch(
+            pack = packA,
+            endpoints = emptyList(),
+            sources = liveList,
+            flows = emptyList(),
+            macros = emptyList()
+        )
+        assertEquals(3, matchA.matchedSourceCount)
+        assertEquals(setOf("remote-uuid-1", "remote-uuid-2", "remote-uuid-3"), matchA.matchedSourceIds)
+
+        // Multi-variant safety: srv-boarda.elf MUST NOT match Board B's *srv-boardb*.elf!
+        val matchB = PresetPackCodec.resolvePackLibraryMatch(
+            pack = packB,
+            endpoints = emptyList(),
+            sources = liveList,
+            flows = emptyList(),
+            macros = emptyList()
+        )
+        assertEquals(0, matchB.matchedSourceCount)
+
+        // Cleared-cache manual loader still matches *loader*.elf via repo/name token check
+        assertEquals(
+            "remote-uuid-1",
+            PresetPackCodec.findMatchingSource(packA.remoteSources[0], listOf(clearedManualLoader))?.id
+        )
+        // Cleared-cache boarda-srv matches boarda-srv by exact ID, and MUST NOT match boardb-srv!
+        assertEquals(
+            "boarda-srv",
+            PresetPackCodec.findMatchingSource(packA.remoteSources[2], listOf(clearedPresetSrvA))?.id
+        )
+        assertEquals(
+            null,
+            PresetPackCodec.findMatchingSource(packB.remoteSources[0], listOf(clearedPresetSrvA))
+        )
+        // Cleared-cache manual srv (generic name) MUST NOT falsely match boardb-specific pattern
+        val clearedManualSrv = manualSrvA.copy(assetPattern = "*", resolvedFileName = "")
+        assertEquals(
+            null,
+            PresetPackCodec.findMatchingSource(packB.remoteSources[0], listOf(clearedManualSrv))
+        )
+    }
+
+    @Test
+    fun resolvePackLibraryMatchIgnoresStaleTrackedIdsAndFallsBackWhenPackIsNull() {
+        val pack = PresetPackV1(
+            schemaVersion = 1,
+            packName = "Trimmed Pack",
+            remoteSources = listOf(
+                PresetRemoteSourceDto(id = "src-keep", name = "Keep", kind = "GITHUB_RELEASE", repo = "demo/keep", assetPattern = "*.elf")
+            )
+        )
+        val liveSources = listOf(
+            BinarySourceEntity(id = "src-keep", name = "Keep", kind = BinarySourceKind.GITHUB_RELEASE.name, uriOrUrl = "demo/keep", assetPattern = "*.elf"),
+            BinarySourceEntity(id = "src-old-removed", name = "Old", kind = BinarySourceKind.GITHUB_RELEASE.name, uriOrUrl = "demo/old", assetPattern = "*.elf")
+        )
+
+        // Stale trackedSourceIds containing src-old-removed must NOT inflate count when pack decoded cleanly
+        val liveMatch = PresetPackCodec.resolvePackLibraryMatch(
+            pack = pack,
+            endpoints = emptyList(),
+            sources = liveSources,
+            flows = emptyList(),
+            macros = emptyList(),
+            trackedSourceIds = listOf("src-keep", "src-old-removed")
+        )
+        assertEquals(1, liveMatch.matchedSourceCount)
+        assertEquals(1, liveMatch.totalMatchedCount)
+        assertEquals(setOf("src-keep"), liveMatch.matchedSourceIds)
+
+        // Corrupt/null pack falls back to trackedSourceIds intersected with live library
+        val fallbackMatch = PresetPackCodec.resolvePackLibraryMatch(
+            pack = null,
+            endpoints = emptyList(),
+            sources = liveSources,
+            flows = emptyList(),
+            macros = emptyList(),
+            trackedSourceIds = listOf("src-keep", "src-deleted-forever")
+        )
+        assertEquals(1, fallbackMatch.matchedSourceCount)
+        assertEquals(setOf("src-keep"), fallbackMatch.matchedSourceIds)
+    }
+
+    @Test
+    fun diffPresetPacksDetectsAdditionsRemovalsMetadataAndIgnoresWhitespaceFormatting() {
+        val v1 = PresetPackV1(
+            schemaVersion = 1,
+            packName = "Lab Kit",
+            description = "Base",
+            remoteSources = listOf(
+                PresetRemoteSourceDto(id = "s1", name = "Tool 1", kind = "GITHUB_RELEASE", repo = "demo/one", assetPattern = "*.elf"),
+                PresetRemoteSourceDto(id = "s2", name = "Tool 2", kind = "GITHUB_RELEASE", repo = "demo/two", assetPattern = "*.elf")
+            )
+        )
+        val v1SameSemantics = v1.copy(
+            packName = "  Lab Kit  ",
+            remoteSources = listOf(
+                v1.remoteSources[0].copy(repo = "https://github.com/demo/one.git"),
+                v1.remoteSources[1]
+            )
+        )
+        val noDiff = PresetPackCodec.diffPresetPacks(v1, v1SameSemantics)
+        assertEquals(false, noDiff.hasChanges)
+        assertEquals(0, noDiff.totalAddedItems)
+
+        val v2AddedAndRemoved = v1.copy(
+            remoteSources = listOf(
+                v1.remoteSources[0],
+                PresetRemoteSourceDto(id = "s3", name = "Tool 3", kind = "GITHUB_RELEASE", repo = "demo/three", assetPattern = "*.elf"),
+                PresetRemoteSourceDto(id = "s4", name = "Tool 4", kind = "GITHUB_RELEASE", repo = "demo/four", assetPattern = "*.elf")
+            ),
+            flows = listOf(
+                PresetFlowDto(id = "f1", name = "Quick Run")
+            )
+        )
+        val diff = PresetPackCodec.diffPresetPacks(v1, v2AddedAndRemoved)
+        assertTrue(diff.hasChanges)
+        assertEquals(2, diff.addedSources)
+        assertEquals(1, diff.removedSources)
+        assertEquals(1, diff.addedFlows)
+        assertEquals(3, diff.totalAddedItems)
+
+        val v3MetaOnly = v1.copy(description = "Updated description")
+        val metaDiff = PresetPackCodec.diffPresetPacks(v1, v3MetaOnly)
+        assertTrue(metaDiff.hasChanges)
+        assertEquals(0, metaDiff.totalAddedItems)
+        assertTrue(metaDiff.metadataChanged)
+    }
 }

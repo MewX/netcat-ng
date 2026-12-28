@@ -23,6 +23,7 @@ import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
 import org.mewx.nc.data.preset.PresetPackCodec
+import org.mewx.nc.data.preset.PresetPackDiff
 import org.mewx.nc.data.preset.PresetPackV1
 import java.io.File
 import java.util.UUID
@@ -40,6 +41,18 @@ data class PresetImportSummary(
     val macrosCount: Int,
     val savedPackId: String? = null
 )
+
+sealed interface PresetSyncOutcome {
+    data class Updated(
+        val entity: SavedPresetPackEntity,
+        val pack: PresetPackV1,
+        val diff: PresetPackDiff
+    ) : PresetSyncOutcome
+
+    data class Unchanged(
+        val entity: SavedPresetPackEntity
+    ) : PresetSyncOutcome
+}
 
 class NetcatRepository(
     private val context: Context,
@@ -72,11 +85,15 @@ class NetcatRepository(
     suspend fun setAutoProbeTargetOnResume(enabled: Boolean) = prefs.setAutoProbeTargetOnResume(enabled)
     suspend fun setAutoCheckUpdatesDaily(enabled: Boolean) = prefs.setAutoCheckUpdatesDaily(enabled)
     suspend fun setLastAutoUpdateCheckMs(timestampMs: Long) = prefs.setLastAutoUpdateCheckMs(timestampMs)
+    suspend fun setLastPresetAutoSyncMs(timestampMs: Long) = prefs.setLastPresetAutoSyncMs(timestampMs)
 
     // Endpoints
     suspend fun saveEndpoint(endpoint: EndpointEntity) = db.endpointDao().upsert(endpoint)
     suspend fun updateEndpointRtt(id: String, rttMs: Long?) = db.endpointDao().updateRtt(id, rttMs)
-    suspend fun deleteEndpoint(id: String) = db.endpointDao().deleteById(id)
+    suspend fun deleteEndpoint(id: String) {
+        db.endpointDao().deleteById(id)
+        pruneTrackedIdsFromSavedPacks(removedEndpointIds = setOf(id))
+    }
 
     // Binary Sources
     suspend fun saveBinarySource(source: BinarySourceEntity) = db.binarySourceDao().upsert(source)
@@ -99,6 +116,7 @@ class NetcatRepository(
             RemoteSourceVersionManager.deleteLocalBlobsForSource(blobsRoot, sourceId)
         }
 
+        val removedFlowIds = mutableSetOf<String>()
         val allFlows = db.flowDao().getAllWithSteps()
         for (fws in allFlows) {
             val referencesDeleted = fws.steps.any {
@@ -108,10 +126,15 @@ class NetcatRepository(
             val reconciled = reconcileFlowStepsAfterSourceDeletion(fws.orderedSteps, idSet)
             if (reconciled == null) {
                 db.flowDao().deleteFlowById(fws.flow.id)
+                removedFlowIds += fws.flow.id
             } else {
                 db.flowDao().saveFlowWithSteps(fws.flow, reconciled)
             }
         }
+        pruneTrackedIdsFromSavedPacks(
+            removedSourceIds = idSet,
+            removedFlowIds = removedFlowIds
+        )
     }
 
     suspend fun getBinarySource(id: String): BinarySourceEntity? = db.binarySourceDao().getById(id)
@@ -142,11 +165,17 @@ class NetcatRepository(
     suspend fun saveFlow(flow: FlowEntity, steps: List<FlowStepEntity>) =
         db.flowDao().saveFlowWithSteps(flow, steps)
 
-    suspend fun deleteFlow(id: String) = db.flowDao().deleteFlowById(id)
+    suspend fun deleteFlow(id: String) {
+        db.flowDao().deleteFlowById(id)
+        pruneTrackedIdsFromSavedPacks(removedFlowIds = setOf(id))
+    }
 
     // Macros
     suspend fun saveMacro(macro: TerminalMacroEntity) = db.terminalMacroDao().upsert(macro)
-    suspend fun deleteMacro(id: String) = db.terminalMacroDao().deleteById(id)
+    suspend fun deleteMacro(id: String) {
+        db.terminalMacroDao().deleteById(id)
+        pruneTrackedIdsFromSavedPacks(removedMacroIds = setOf(id))
+    }
 
     // History
     suspend fun recordHistory(entry: TransferHistoryEntity): Long = db.transferHistoryDao().insert(entry)
@@ -159,7 +188,8 @@ class NetcatRepository(
         applyEnabledModules: Boolean = false,
         sourceUrl: String? = null,
         recordSavedPack: Boolean = true,
-        existingPackId: String? = null
+        existingPackId: String? = null,
+        etag: String? = null
     ): Result<PresetImportSummary> {
         val decoded = PresetPackCodec.decode(rawJson).getOrElse { return Result.failure(it) }
         return importPresetPack(
@@ -168,7 +198,8 @@ class NetcatRepository(
             rawJson = rawJson,
             sourceUrl = sourceUrl,
             recordSavedPack = recordSavedPack,
-            existingPackId = existingPackId
+            existingPackId = existingPackId,
+            etag = etag
         )
     }
 
@@ -178,7 +209,8 @@ class NetcatRepository(
         rawJson: String? = null,
         sourceUrl: String? = null,
         recordSavedPack: Boolean = true,
-        existingPackId: String? = null
+        existingPackId: String? = null,
+        etag: String? = null
     ): Result<PresetImportSummary> =
         runCatching {
             val mapped = PresetPackCodec.toEntities(pack)
@@ -201,7 +233,8 @@ class NetcatRepository(
                     importedFlowIds = merged.flowIds,
                     importedMacroIds = merged.macroIds,
                     sourceUrl = sourceUrl,
-                    existingPackId = existingPackId
+                    existingPackId = existingPackId,
+                    etag = etag
                 ).id
             } else {
                 null
@@ -215,6 +248,32 @@ class NetcatRepository(
                 savedPackId = savedId
             )
         }
+
+    /**
+     * Saves/subscribes a `.ncng.json` Preset Pack into the Preset Manager WITHOUT importing any
+     * endpoints, remote sources, flows, or macros into the user's live library. Users can browse
+     * and cherry-pick items later anytime while URL-subscribed packs auto-update silently.
+     */
+    suspend fun savePresetPackOnly(
+        fullPack: PresetPackV1,
+        fullRawJson: String,
+        sourceUrl: String? = null,
+        existingPackId: String? = null,
+        etag: String? = null
+    ): Result<SavedPresetPackEntity> = runCatching {
+        PresetPackCodec.validate(fullPack)
+        upsertSavedPresetPackRecord(
+            fullPack = fullPack,
+            fullRawJson = fullRawJson,
+            importedEndpointIds = emptyList(),
+            importedSourceIds = emptyList(),
+            importedFlowIds = emptyList(),
+            importedMacroIds = emptyList(),
+            sourceUrl = sourceUrl,
+            existingPackId = existingPackId,
+            etag = etag
+        )
+    }
 
     /**
      * Imports only the user-selected indices from [fullPack] while storing [fullRawJson] in the
@@ -231,21 +290,31 @@ class NetcatRepository(
         selectedMacroIndices: Set<Int>,
         sourceUrl: String? = null,
         existingPackId: String? = null,
-        applyEnabledModules: Boolean = false
+        applyEnabledModules: Boolean = false,
+        etag: String? = null
     ): Result<PresetImportSummary> = runCatching {
-        val subsetPack = PresetPackV1(
-            schemaVersion = fullPack.schemaVersion,
-            packName = fullPack.packName,
-            description = fullPack.description,
-            enableModules = fullPack.enableModules,
-            endpoints = fullPack.endpoints.filterIndexed { idx, _ -> idx in selectedEndpointIndices },
-            remoteSources = fullPack.remoteSources.filterIndexed { idx, _ -> idx in selectedSourceIndices },
-            flows = fullPack.flows.filterIndexed { idx, _ -> idx in selectedFlowIndices },
-            macros = fullPack.macros.filterIndexed { idx, _ -> idx in selectedMacroIndices }
-        )
-        val mapped = PresetPackCodec.toEntities(subsetPack)
-        val merged = mergeAndUpsertPresetEntities(mapped, fullPack = fullPack)
-        if (applyEnabledModules && fullPack.enableModules.isNotEmpty()) {
+        val hasAnySelection = selectedEndpointIndices.isNotEmpty() ||
+            selectedSourceIndices.isNotEmpty() ||
+            selectedFlowIndices.isNotEmpty() ||
+            selectedMacroIndices.isNotEmpty()
+        val merged = if (hasAnySelection) {
+            val subsetPack = PresetPackV1(
+                schemaVersion = fullPack.schemaVersion,
+                packName = fullPack.packName,
+                description = fullPack.description,
+                enableModules = fullPack.enableModules,
+                endpoints = fullPack.endpoints.filterIndexed { idx, _ -> idx in selectedEndpointIndices },
+                remoteSources = fullPack.remoteSources.filterIndexed { idx, _ -> idx in selectedSourceIndices },
+                flows = fullPack.flows.filterIndexed { idx, _ -> idx in selectedFlowIndices },
+                macros = fullPack.macros.filterIndexed { idx, _ -> idx in selectedMacroIndices }
+            )
+            val mapped = PresetPackCodec.toEntities(subsetPack)
+            mergeAndUpsertPresetEntities(mapped, fullPack = fullPack)
+        } else {
+            PresetPackCodec.validate(fullPack)
+            MergedPresetIds(emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        if (hasAnySelection && applyEnabledModules && fullPack.enableModules.isNotEmpty()) {
             val lowered = fullPack.enableModules.map { it.lowercase() }.toSet()
             prefs.setEnabledModules(
                 EnabledModules(
@@ -262,7 +331,8 @@ class NetcatRepository(
             importedFlowIds = merged.flowIds,
             importedMacroIds = merged.macroIds,
             sourceUrl = sourceUrl,
-            existingPackId = existingPackId
+            existingPackId = existingPackId,
+            etag = etag
         )
         PresetImportSummary(
             packName = fullPack.packName,
@@ -448,47 +518,165 @@ class NetcatRepository(
     }
 
     /**
-     * Updates a stored URL-subscribed preset pack with freshly downloaded JSON while keeping its
-     * tracked imported IDs intact.
+     * Updates a stored URL-subscribed preset pack with freshly downloaded JSON WITHOUT modifying
+     * any existing items in the user's live library (`binary_sources`, `endpoints`, `flows`,
+     * `terminal_macros`). Computes a semantic [PresetPackDiff] so unchanged JSON never triggers
+     * spurious update notices.
      */
     suspend fun updateSavedPresetPackFromRemote(
         packId: String,
-        rawJson: String
-    ): Result<Pair<SavedPresetPackEntity, PresetPackV1>> = runCatching {
+        rawJson: String,
+        etag: String? = null,
+        markUnreviewed: Boolean = false
+    ): Result<PresetSyncOutcome> = runCatching {
         val decoded = PresetPackCodec.decode(rawJson).getOrThrow()
         val existing = db.presetPackDao().getById(packId)
             ?: throw IllegalArgumentException("Saved preset pack '$packId' not found")
+        val previousPack = PresetPackCodec.decode(existing.rawJson).getOrNull()
+        val diff = if (previousPack != null) {
+            PresetPackCodec.diffPresetPacks(previousPack, decoded)
+        } else {
+            PresetPackDiff(
+                addedSources = decoded.remoteSources.size,
+                addedEndpoints = decoded.endpoints.size,
+                addedFlows = decoded.flows.size,
+                addedMacros = decoded.macros.size,
+                metadataChanged = true
+            )
+        }
+        val now = System.currentTimeMillis()
+        val nextEtag = etag?.takeIf { it.isNotBlank() } ?: existing.cachedEtag
+        if (!diff.hasChanges) {
+            val touched = existing.copy(
+                cachedEtag = nextEtag,
+                lastSyncedAtMs = now
+            )
+            db.presetPackDao().upsert(touched)
+            return@runCatching PresetSyncOutcome.Unchanged(touched)
+        }
         val updated = existing.copy(
             name = decoded.packName.trim(),
             description = decoded.description.trim(),
             rawJson = rawJson,
-            updatedAtMs = System.currentTimeMillis()
+            cachedEtag = nextEtag,
+            updatedAtMs = now,
+            lastSyncedAtMs = now,
+            pendingNewItemsCount = if (markUnreviewed) {
+                existing.pendingNewItemsCount + diff.totalAddedItems
+            } else {
+                0
+            },
+            hasUnreviewedUpdate = markUnreviewed
         )
         db.presetPackDao().upsert(updated)
-        updated to decoded
+        PresetSyncOutcome.Updated(updated, decoded, diff)
+    }
+
+    /** Records an HTTP 304 Not Modified response for a URL-subscribed preset pack. */
+    suspend fun recordPresetPackNotModified(packId: String, etag: String? = null) {
+        val existing = db.presetPackDao().getById(packId) ?: return
+        val nextEtag = etag?.takeIf { it.isNotBlank() } ?: existing.cachedEtag
+        db.presetPackDao().upsert(
+            existing.copy(
+                cachedEtag = nextEtag,
+                lastSyncedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /** Clears the unreviewed update badge once the user opens Pick / Apply on a preset pack. */
+    suspend fun markPresetPackReviewed(packId: String) {
+        val existing = db.presetPackDao().getById(packId) ?: return
+        if (!existing.hasUnreviewedUpdate && existing.pendingNewItemsCount == 0) return
+        db.presetPackDao().upsert(
+            existing.copy(
+                pendingNewItemsCount = 0,
+                hasUnreviewedUpdate = false
+            )
+        )
     }
 
     /**
-     * Removes a saved preset pack record and optionally deletes all endpoints, remote sources
-     * (including their persistent `pinned_blobs` directories), flows, and macros imported from it.
+     * Removes a saved preset pack record and optionally deletes all live library items matched to
+     * this preset pack (resolved via the exact same [PresetPackCodec.resolvePackLibraryMatch]
+     * engine shown on the preset card and delete confirmation dialog).
      */
     suspend fun deleteSavedPresetPack(packId: String, alsoDeleteImportedItems: Boolean) {
         val existing = db.presetPackDao().getById(packId) ?: return
         db.presetPackDao().deleteById(packId)
         if (!alsoDeleteImportedItems) return
 
-        val sourceIds = existing.sourceIdList()
-        if (sourceIds.isNotEmpty()) {
-            deleteBinarySources(sourceIds)
+        val decoded = PresetPackCodec.decode(existing.rawJson).getOrNull()
+        val match = PresetPackCodec.resolvePackLibraryMatch(
+            pack = decoded,
+            endpoints = db.endpointDao().getAll(),
+            sources = db.binarySourceDao().getAll(),
+            flows = db.flowDao().getAllWithSteps(),
+            macros = db.terminalMacroDao().getAll(),
+            trackedEndpointIds = existing.endpointIdList(),
+            trackedSourceIds = existing.sourceIdList(),
+            trackedFlowIds = existing.flowIdList(),
+            trackedMacroIds = existing.macroIdList()
+        )
+        if (match.matchedSourceIds.isNotEmpty()) {
+            deleteBinarySources(match.matchedSourceIds)
         }
-        for (flowId in existing.flowIdList()) {
+        for (flowId in match.matchedFlowIds) {
             deleteFlow(flowId)
         }
-        for (epId in existing.endpointIdList()) {
+        for (epId in match.matchedEndpointIds) {
             deleteEndpoint(epId)
         }
-        for (macroId in existing.macroIdList()) {
+        for (macroId in match.matchedMacroIds) {
             deleteMacro(macroId)
+        }
+    }
+
+    private suspend fun pruneTrackedIdsFromSavedPacks(
+        removedEndpointIds: Set<String> = emptySet(),
+        removedSourceIds: Set<String> = emptySet(),
+        removedFlowIds: Set<String> = emptySet(),
+        removedMacroIds: Set<String> = emptySet()
+    ) {
+        if (removedEndpointIds.isEmpty() && removedSourceIds.isEmpty() &&
+            removedFlowIds.isEmpty() && removedMacroIds.isEmpty()
+        ) {
+            return
+        }
+        val packs = db.presetPackDao().getAll()
+        for (pack in packs) {
+            val nextEp = if (removedEndpointIds.isNotEmpty()) {
+                SavedPresetPackEntity.joinIds(pack.endpointIdList().filterNot { it in removedEndpointIds })
+            } else {
+                pack.endpointIdsCsv
+            }
+            val nextSrc = if (removedSourceIds.isNotEmpty()) {
+                SavedPresetPackEntity.joinIds(pack.sourceIdList().filterNot { it in removedSourceIds })
+            } else {
+                pack.sourceIdsCsv
+            }
+            val nextFl = if (removedFlowIds.isNotEmpty()) {
+                SavedPresetPackEntity.joinIds(pack.flowIdList().filterNot { it in removedFlowIds })
+            } else {
+                pack.flowIdsCsv
+            }
+            val nextMc = if (removedMacroIds.isNotEmpty()) {
+                SavedPresetPackEntity.joinIds(pack.macroIdList().filterNot { it in removedMacroIds })
+            } else {
+                pack.macroIdsCsv
+            }
+            if (nextEp != pack.endpointIdsCsv || nextSrc != pack.sourceIdsCsv ||
+                nextFl != pack.flowIdsCsv || nextMc != pack.macroIdsCsv
+            ) {
+                db.presetPackDao().upsert(
+                    pack.copy(
+                        endpointIdsCsv = nextEp,
+                        sourceIdsCsv = nextSrc,
+                        flowIdsCsv = nextFl,
+                        macroIdsCsv = nextMc
+                    )
+                )
+            }
         }
     }
 
@@ -500,7 +688,8 @@ class NetcatRepository(
         importedFlowIds: List<String>,
         importedMacroIds: List<String>,
         sourceUrl: String?,
-        existingPackId: String?
+        existingPackId: String?,
+        etag: String? = null
     ): SavedPresetPackEntity {
         val normalizedUrl = sourceUrl?.trim()?.takeIf { it.isNotBlank() }
         val existing = when {
@@ -509,18 +698,24 @@ class NetcatRepository(
             else -> db.presetPackDao().findLocalByName(fullPack.packName.trim())
         }
         val now = System.currentTimeMillis()
+        val effectiveUrl = normalizedUrl ?: existing?.sourceUrl
         val entity = SavedPresetPackEntity(
             id = existing?.id ?: "pack-${UUID.randomUUID()}",
             name = fullPack.packName.trim(),
             description = fullPack.description.trim(),
-            sourceUrl = normalizedUrl ?: existing?.sourceUrl,
+            sourceUrl = effectiveUrl,
             rawJson = fullRawJson,
             endpointIdsCsv = SavedPresetPackEntity.joinIds((existing?.endpointIdList().orEmpty()) + importedEndpointIds),
             sourceIdsCsv = SavedPresetPackEntity.joinIds((existing?.sourceIdList().orEmpty()) + importedSourceIds),
             flowIdsCsv = SavedPresetPackEntity.joinIds((existing?.flowIdList().orEmpty()) + importedFlowIds),
             macroIdsCsv = SavedPresetPackEntity.joinIds((existing?.macroIdList().orEmpty()) + importedMacroIds),
             importedAtMs = existing?.importedAtMs ?: now,
-            updatedAtMs = now
+            updatedAtMs = now,
+            cachedEtag = etag?.takeIf { it.isNotBlank() } ?: existing?.cachedEtag,
+            autoUpdate = existing?.autoUpdate ?: true,
+            lastSyncedAtMs = if (effectiveUrl != null) now else (existing?.lastSyncedAtMs ?: 0L),
+            pendingNewItemsCount = 0,
+            hasUnreviewedUpdate = false
         )
         db.presetPackDao().upsert(entity)
         return entity

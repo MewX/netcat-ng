@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TransferHistoryEntity::class,
         SavedPresetPackEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class NetcatDatabase : RoomDatabase() {
@@ -89,6 +89,16 @@ abstract class NetcatDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE preset_packs ADD COLUMN cachedEtag TEXT")
+                db.execSQL("ALTER TABLE preset_packs ADD COLUMN autoUpdate INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE preset_packs ADD COLUMN lastSyncedAtMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE preset_packs ADD COLUMN pendingNewItemsCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE preset_packs ADD COLUMN hasUnreviewedUpdate INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): NetcatDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -96,7 +106,7 @@ abstract class NetcatDatabase : RoomDatabase() {
                     NetcatDatabase::class.java,
                     "netcat_ng.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

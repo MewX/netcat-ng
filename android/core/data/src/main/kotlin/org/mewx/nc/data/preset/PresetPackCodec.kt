@@ -86,6 +86,62 @@ data class MappedPresetEntities(
 )
 
 /**
+ * Live resolution of which items from a [PresetPackV1] currently exist in the user's Room library.
+ * Serves as the single source of truth across Preset cards, Cherry-Pick sheets, Delete dialogs,
+ * and cascade deletions so Stream tab and Hosts -> Presets never drift out of sync.
+ */
+data class PresetLibraryMatch(
+    val matchedEndpoints: List<EndpointEntity>,
+    val matchedSources: List<BinarySourceEntity>,
+    val matchedFlows: List<FlowWithSteps>,
+    val matchedMacros: List<TerminalMacroEntity>,
+    val packEndpointCount: Int,
+    val packSourceCount: Int,
+    val packFlowCount: Int,
+    val packMacroCount: Int
+) {
+    val matchedEndpointIds: Set<String> get() = matchedEndpoints.mapTo(LinkedHashSet()) { it.id }
+    val matchedSourceIds: Set<String> get() = matchedSources.mapTo(LinkedHashSet()) { it.id }
+    val matchedFlowIds: Set<String> get() = matchedFlows.mapTo(LinkedHashSet()) { it.flow.id }
+    val matchedMacroIds: Set<String> get() = matchedMacros.mapTo(LinkedHashSet()) { it.id }
+
+    val matchedEndpointCount: Int get() = matchedEndpoints.size
+    val matchedSourceCount: Int get() = matchedSources.size
+    val matchedFlowCount: Int get() = matchedFlows.size
+    val matchedMacroCount: Int get() = matchedMacros.size
+
+    val totalMatchedCount: Int
+        get() = matchedEndpoints.size + matchedSources.size + matchedFlows.size + matchedMacros.size
+
+    val totalPackCount: Int
+        get() = packEndpointCount + packSourceCount + packFlowCount + packMacroCount
+}
+
+/**
+ * Semantic diff between an older saved preset snapshot and a freshly fetched remote preset pack.
+ */
+data class PresetPackDiff(
+    val addedSources: Int = 0,
+    val removedSources: Int = 0,
+    val addedEndpoints: Int = 0,
+    val removedEndpoints: Int = 0,
+    val addedFlows: Int = 0,
+    val removedFlows: Int = 0,
+    val addedMacros: Int = 0,
+    val removedMacros: Int = 0,
+    val metadataChanged: Boolean = false
+) {
+    val totalAddedItems: Int
+        get() = addedSources + addedEndpoints + addedFlows + addedMacros
+
+    val totalRemovedItems: Int
+        get() = removedSources + removedEndpoints + removedFlows + removedMacros
+
+    val hasChanges: Boolean
+        get() = totalAddedItems > 0 || totalRemovedItems > 0 || metadataChanged
+}
+
+/**
  * Serializer, validator, and mapper for `.ncng.json` v1 Preset Packs.
  */
 object PresetPackCodec {
@@ -331,11 +387,12 @@ object PresetPackCodec {
         return when (kind) {
             BinarySourceKind.GITHUB_RELEASE -> {
                 val repo = dto.repo?.trim()?.takeIf { it.isNotBlank() } ?: return null
-                existing.firstOrNull { cur ->
-                    cur.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
-                        DefaultRemoteSourceFetcher.isSameRepo(cur.uriOrUrl, repo) &&
-                        cur.assetPattern.trim().ifBlank { "*" }.equals(targetPattern, ignoreCase = true)
-                }
+                findMatchingGithubSource(
+                    targetId = dto.id.trim(),
+                    repo = repo,
+                    targetPattern = targetPattern,
+                    existing = existing
+                )
             }
             BinarySourceKind.HTTPS_URL -> {
                 val url = dto.url?.trim()?.takeIf { it.isNotBlank() } ?: return null
@@ -356,17 +413,111 @@ object PresetPackCodec {
         val kind = incoming.kindEnum()
         val targetPattern = incoming.assetPattern.trim().ifBlank { "*" }
         return when (kind) {
-            BinarySourceKind.GITHUB_RELEASE -> existing.firstOrNull { cur ->
-                cur.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
-                    DefaultRemoteSourceFetcher.isSameRepo(cur.uriOrUrl, incoming.uriOrUrl) &&
-                    cur.assetPattern.trim().ifBlank { "*" }.equals(targetPattern, ignoreCase = true)
-            }
+            BinarySourceKind.GITHUB_RELEASE -> findMatchingGithubSource(
+                targetId = incoming.id.trim(),
+                repo = incoming.uriOrUrl,
+                targetPattern = targetPattern,
+                existing = existing
+            )
             BinarySourceKind.HTTPS_URL -> existing.firstOrNull { cur ->
                 cur.kindEnum() == BinarySourceKind.HTTPS_URL &&
                     cur.uriOrUrl.trim().equals(incoming.uriOrUrl.trim(), ignoreCase = true)
             }
             BinarySourceKind.LOCAL_SAF -> null
         }
+    }
+
+    /**
+     * Glob-aware GitHub/Forgejo source matcher that bridges preset wildcard patterns
+     * (e.g. `*tool*.elf`) with narrowed concrete patterns/filenames saved after manual picker
+     * additions or first downloads (e.g. `tool.elf`, `tool-*.bin`), while strictly preventing
+     * cross-variant false positives when a single repository publishes multiple distinct targets.
+     */
+    private fun findMatchingGithubSource(
+        targetId: String,
+        repo: String,
+        targetPattern: String,
+        existing: List<BinarySourceEntity>
+    ): BinarySourceEntity? {
+        val candidates = existing.filter { cur ->
+            cur.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
+                DefaultRemoteSourceFetcher.isSameRepo(cur.uriOrUrl, repo)
+        }
+        if (candidates.isEmpty()) return null
+
+        val dtoPattern = targetPattern.trim().ifBlank { "*" }
+
+        // 1. Exact case-insensitive pattern equality
+        candidates.firstOrNull { cur ->
+            cur.assetPattern.trim().ifBlank { "*" }.equals(dtoPattern, ignoreCase = true)
+        }?.let { return it }
+
+        // 2. Live resolved/downloaded filename matches the preset's glob pattern
+        candidates.firstOrNull { cur ->
+            cur.resolvedFileName.isNotBlank() &&
+                DefaultRemoteSourceFetcher.matchesAssetPattern(cur.resolvedFileName, dtoPattern)
+        }?.let { return it }
+
+        // 3. Narrowed pattern compatibility (e.g. `tool-*.bin` matches `*tool*`, or `tool.elf` matches `*tool*.elf`)
+        candidates.firstOrNull { cur ->
+            val curPattern = cur.assetPattern.trim().ifBlank { "*" }
+            !isGenericAssetPattern(curPattern) &&
+                DefaultRemoteSourceFetcher.matchesAssetPattern(curPattern, dtoPattern)
+        }?.let { return it }
+
+        if (!isGenericAssetPattern(dtoPattern)) {
+            candidates.firstOrNull { cur ->
+                val curPattern = cur.assetPattern.trim().ifBlank { "*" }
+                !isGenericAssetPattern(curPattern) &&
+                    DefaultRemoteSourceFetcher.matchesAssetPattern(dtoPattern, curPattern)
+            }?.let { return it }
+        }
+
+        // 4. Cleared-cache / unpinned generic (`*`) manual entry fallback with multi-variant guard
+        val requiredStemTokens = extractDistinctivePatternTokens(dtoPattern)
+        return candidates.firstOrNull { cur ->
+            val curPattern = cur.assetPattern.trim().ifBlank { "*" }
+            if (cur.resolvedFileName.isNotBlank() || curPattern != "*") return@firstOrNull false
+            // Never cross-match an entity that explicitly carries a different preset ID
+            if (targetId.isNotBlank() && !isAutoGeneratedSourceId(cur.id) && cur.id != targetId) {
+                return@firstOrNull false
+            }
+            if (isGenericAssetPattern(dtoPattern) || requiredStemTokens.isEmpty()) {
+                true
+            } else {
+                val haystack = "${cur.name} ${cur.tag} ${cur.uriOrUrl}".lowercase()
+                requiredStemTokens.all { token -> haystack.contains(token) }
+            }
+        }
+    }
+
+    private fun isGenericAssetPattern(pattern: String): Boolean {
+        val p = pattern.trim().lowercase()
+        return p.isEmpty() ||
+            p == "*" ||
+            DefaultRemoteSourceFetcher.KNOWN_PAYLOAD_EXTENSIONS.any { ext -> p == "*$ext" }
+    }
+
+    private fun isAutoGeneratedSourceId(id: String): Boolean {
+        val trimmed = id.trim()
+        return trimmed.startsWith("remote-") ||
+            trimmed.startsWith("https-") ||
+            trimmed.startsWith("saf-") ||
+            trimmed.startsWith("src-")
+    }
+
+    private fun extractDistinctivePatternTokens(pattern: String): List<String> {
+        var stem = pattern.trim().lowercase()
+        for (ext in DefaultRemoteSourceFetcher.KNOWN_PAYLOAD_EXTENSIONS) {
+            if (stem.endsWith(ext)) {
+                stem = stem.removeSuffix(ext)
+                break
+            }
+        }
+        return stem
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 2 }
+            .distinct()
     }
 
     fun findMatchingFlow(
@@ -418,9 +569,69 @@ object PresetPackCodec {
     }
 
     /**
-     * Counts how many distinct items belonging to [pack] (or previously tracked IDs from a saved
-     * preset record) currently exist in the user's live library, matching by both exact ID and
-     * canonical remote repo/URL/host/flow/macro identity so manually-added ELFs are recognized too.
+     * Resolves every item in [pack] that currently exists in the user's live library.
+     * When [pack] is non-null, matching is computed purely against [pack]'s current blueprint
+     * (never inflated by stale `tracked*Ids` removed from a refreshed pack); [tracked*Ids] are
+     * only consulted as a fallback if [pack] could not be decoded.
+     */
+    fun resolvePackLibraryMatch(
+        pack: PresetPackV1?,
+        endpoints: List<EndpointEntity>,
+        sources: List<BinarySourceEntity>,
+        flows: List<FlowWithSteps>,
+        macros: List<TerminalMacroEntity>,
+        trackedEndpointIds: Collection<String> = emptyList(),
+        trackedSourceIds: Collection<String> = emptyList(),
+        trackedFlowIds: Collection<String> = emptyList(),
+        trackedMacroIds: Collection<String> = emptyList()
+    ): PresetLibraryMatch {
+        if (pack != null) {
+            val matchedEp = LinkedHashMap<String, EndpointEntity>()
+            pack.endpoints.forEach { dto ->
+                findMatchingEndpoint(dto, endpoints)?.let { matchedEp.putIfAbsent(it.id, it) }
+            }
+            val matchedSrc = LinkedHashMap<String, BinarySourceEntity>()
+            pack.remoteSources.forEach { dto ->
+                findMatchingSource(dto, sources)?.let { matchedSrc.putIfAbsent(it.id, it) }
+            }
+            val matchedFl = LinkedHashMap<String, FlowWithSteps>()
+            pack.flows.forEach { dto ->
+                findMatchingFlow(dto, flows)?.let { matchedFl.putIfAbsent(it.flow.id, it) }
+            }
+            val matchedMc = LinkedHashMap<String, TerminalMacroEntity>()
+            pack.macros.forEach { dto ->
+                findMatchingMacro(dto, macros)?.let { matchedMc.putIfAbsent(it.id, it) }
+            }
+            return PresetLibraryMatch(
+                matchedEndpoints = matchedEp.values.toList(),
+                matchedSources = matchedSrc.values.toList(),
+                matchedFlows = matchedFl.values.toList(),
+                matchedMacros = matchedMc.values.toList(),
+                packEndpointCount = pack.endpoints.size,
+                packSourceCount = pack.remoteSources.size,
+                packFlowCount = pack.flows.size,
+                packMacroCount = pack.macros.size
+            )
+        }
+
+        val epSet = trackedEndpointIds.toSet()
+        val srcSet = trackedSourceIds.toSet()
+        val flowSet = trackedFlowIds.toSet()
+        val macroSet = trackedMacroIds.toSet()
+        return PresetLibraryMatch(
+            matchedEndpoints = endpoints.filter { it.id in epSet },
+            matchedSources = sources.filter { it.id in srcSet },
+            matchedFlows = flows.filter { it.flow.id in flowSet },
+            matchedMacros = macros.filter { it.id in macroSet },
+            packEndpointCount = 0,
+            packSourceCount = 0,
+            packFlowCount = 0,
+            packMacroCount = 0
+        )
+    }
+
+    /**
+     * Counts how many distinct items belonging to [pack] currently exist in the user's live library.
      */
     fun countPackItemsInLibrary(
         pack: PresetPackV1?,
@@ -432,32 +643,115 @@ object PresetPackCodec {
         trackedSourceIds: Collection<String> = emptyList(),
         trackedFlowIds: Collection<String> = emptyList(),
         trackedMacroIds: Collection<String> = emptyList()
-    ): Int {
-        val liveEpIds = endpoints.mapTo(HashSet()) { it.id }
-        val liveSrcIds = sources.mapTo(HashSet()) { it.id }
-        val liveFlowIds = flows.mapTo(HashSet()) { it.flow.id }
-        val liveMacroIds = macros.mapTo(HashSet()) { it.id }
+    ): Int = resolvePackLibraryMatch(
+        pack = pack,
+        endpoints = endpoints,
+        sources = sources,
+        flows = flows,
+        macros = macros,
+        trackedEndpointIds = trackedEndpointIds,
+        trackedSourceIds = trackedSourceIds,
+        trackedFlowIds = trackedFlowIds,
+        trackedMacroIds = trackedMacroIds
+    ).totalMatchedCount
 
-        val matchedEpIds = trackedEndpointIds.filterTo(HashSet()) { it in liveEpIds }
-        val matchedSrcIds = trackedSourceIds.filterTo(HashSet()) { it in liveSrcIds }
-        val matchedFlowIds = trackedFlowIds.filterTo(HashSet()) { it in liveFlowIds }
-        val matchedMacroIds = trackedMacroIds.filterTo(HashSet()) { it in liveMacroIds }
+    /**
+     * Computes a semantic diff between [oldPack] and [newPack], ignoring JSON formatting/whitespace
+     * differences so unchanged remote responses do not trigger false update badges.
+     */
+    fun diffPresetPacks(oldPack: PresetPackV1, newPack: PresetPackV1): PresetPackDiff {
+        fun epKey(dto: PresetEndpointDto): String =
+            dto.id.trim().lowercase().ifBlank { "${dto.host.trim().lowercase()}:${dto.port}" }
 
-        if (pack != null) {
-            pack.endpoints.forEach { dto ->
-                findMatchingEndpoint(dto, endpoints)?.let { matchedEpIds.add(it.id) }
-            }
-            pack.remoteSources.forEach { dto ->
-                findMatchingSource(dto, sources)?.let { matchedSrcIds.add(it.id) }
-            }
-            pack.flows.forEach { dto ->
-                findMatchingFlow(dto, flows)?.let { matchedFlowIds.add(it.flow.id) }
-            }
-            pack.macros.forEach { dto ->
-                findMatchingMacro(dto, macros)?.let { matchedMacroIds.add(it.id) }
+        fun srcKey(dto: PresetRemoteSourceDto): String {
+            val id = dto.id.trim().lowercase()
+            if (id.isNotBlank()) return "id:$id"
+            val kind = dto.kind.trim().uppercase()
+            return if (kind == "GITHUB_RELEASE") {
+                val normRepo = runCatching { DefaultRemoteSourceFetcher.normalizeOwnerRepo(dto.repo.orEmpty()) }
+                    .getOrDefault(dto.repo.orEmpty().trim())
+                    .lowercase()
+                "gh:$normRepo|${dto.assetPattern.trim().ifBlank { "*" }.lowercase()}"
+            } else {
+                "url:${dto.url.orEmpty().trim().lowercase()}"
             }
         }
 
-        return matchedEpIds.size + matchedSrcIds.size + matchedFlowIds.size + matchedMacroIds.size
+        fun flowKey(dto: PresetFlowDto): String =
+            dto.id.trim().lowercase().ifBlank { dto.name.trim().lowercase() }
+
+        fun macroKey(dto: PresetMacroDto): String =
+            dto.id.trim().lowercase().ifBlank { "${dto.label.trim().lowercase()}|${dto.format.uppercase()}|${dto.payload}" }
+
+        val oldEpKeys = oldPack.endpoints.mapTo(HashSet(), ::epKey)
+        val newEpKeys = newPack.endpoints.mapTo(HashSet(), ::epKey)
+        val oldSrcKeys = oldPack.remoteSources.mapTo(HashSet(), ::srcKey)
+        val newSrcKeys = newPack.remoteSources.mapTo(HashSet(), ::srcKey)
+        val oldFlowKeys = oldPack.flows.mapTo(HashSet(), ::flowKey)
+        val newFlowKeys = newPack.flows.mapTo(HashSet(), ::flowKey)
+        val oldMacroKeys = oldPack.macros.mapTo(HashSet(), ::macroKey)
+        val newMacroKeys = newPack.macros.mapTo(HashSet(), ::macroKey)
+
+        val metaChanged = normalizePackForDiff(oldPack) != normalizePackForDiff(newPack)
+
+        return PresetPackDiff(
+            addedSources = (newSrcKeys - oldSrcKeys).size,
+            removedSources = (oldSrcKeys - newSrcKeys).size,
+            addedEndpoints = (newEpKeys - oldEpKeys).size,
+            removedEndpoints = (oldEpKeys - newEpKeys).size,
+            addedFlows = (newFlowKeys - oldFlowKeys).size,
+            removedFlows = (oldFlowKeys - newFlowKeys).size,
+            addedMacros = (newMacroKeys - oldMacroKeys).size,
+            removedMacros = (oldMacroKeys - newMacroKeys).size,
+            metadataChanged = metaChanged
+        )
     }
+
+    private fun normalizePackForDiff(pack: PresetPackV1): PresetPackV1 = pack.copy(
+        packName = pack.packName.trim(),
+        description = pack.description.trim(),
+        enableModules = pack.enableModules.map { it.trim().lowercase() },
+        endpoints = pack.endpoints.map {
+            it.copy(id = it.id.trim(), name = it.name.trim(), host = it.host.trim())
+        },
+        remoteSources = pack.remoteSources.map {
+            val normRepo = it.repo?.trim()?.takeIf { r -> r.isNotBlank() }?.let { r ->
+                runCatching { DefaultRemoteSourceFetcher.normalizeOwnerRepo(r) }.getOrDefault(r)
+            }
+            it.copy(
+                id = it.id.trim(),
+                name = it.name.trim(),
+                kind = it.kind.trim().uppercase(),
+                tag = it.tag.trim(),
+                repo = normRepo,
+                url = it.url?.trim(),
+                assetPattern = it.assetPattern.trim().ifBlank { "*" },
+                pinnedTag = it.pinnedTag?.trim()?.takeIf { t -> t.isNotBlank() }
+            )
+        },
+        flows = pack.flows.map { fl ->
+            fl.copy(
+                id = fl.id.trim(),
+                name = fl.name.trim(),
+                description = fl.description.trim(),
+                steps = fl.steps.map { st ->
+                    st.copy(
+                        type = st.type.trim().uppercase(),
+                        endpointId = st.endpointId?.trim()?.takeIf { e -> e.isNotBlank() },
+                        sourceId = st.sourceId?.trim()?.takeIf { s -> s.isNotBlank() },
+                        format = st.format.trim().uppercase(),
+                        protocol = st.protocol.trim().uppercase()
+                    )
+                }
+            )
+        },
+        macros = pack.macros.map { m ->
+            m.copy(
+                id = m.id.trim(),
+                label = m.label.trim(),
+                format = m.format.trim().uppercase(),
+                lineEnding = m.lineEnding.trim().uppercase()
+            )
+        }
+    )
 }

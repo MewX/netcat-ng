@@ -230,7 +230,13 @@ data class SavedPresetPackEntity(
     val flowIdsCsv: String = "",
     val macroIdsCsv: String = "",
     val importedAtMs: Long = System.currentTimeMillis(),
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    // Auto-update metadata for URL-subscribed preset packs (Room v6)
+    val cachedEtag: String? = null,
+    val autoUpdate: Boolean = true,
+    val lastSyncedAtMs: Long = 0L,
+    val pendingNewItemsCount: Int = 0,
+    val hasUnreviewedUpdate: Boolean = false
 ) {
     val hasSourceUrl: Boolean
         get() = !sourceUrl.isNullOrBlank()

@@ -53,7 +53,8 @@ data class AppSettingsState(
     val defaultWaitForPortSec: Int = 0,
     val autoProbeTargetOnResume: Boolean = false,
     val autoCheckUpdatesDaily: Boolean = true,
-    val lastAutoUpdateCheckMs: Long = 0L
+    val lastAutoUpdateCheckMs: Long = 0L,
+    val lastPresetAutoSyncMs: Long = 0L
 )
 
 private val Context.netcatPrefsDataStore: DataStore<Preferences> by preferencesDataStore(name = "netcat_ng_prefs")
@@ -90,7 +91,8 @@ class AppPreferencesStore(context: Context) {
             defaultWaitForPortSec = prefs[KEY_DEFAULT_WAIT_PORT_SEC] ?: 0,
             autoProbeTargetOnResume = prefs[KEY_AUTO_PROBE_ON_RESUME] ?: false,
             autoCheckUpdatesDaily = prefs[KEY_AUTO_CHECK_UPDATES_DAILY] ?: true,
-            lastAutoUpdateCheckMs = prefs[KEY_LAST_AUTO_UPDATE_CHECK_MS] ?: 0L
+            lastAutoUpdateCheckMs = prefs[KEY_LAST_AUTO_UPDATE_CHECK_MS] ?: 0L,
+            lastPresetAutoSyncMs = prefs[KEY_LAST_PRESET_AUTO_SYNC_MS] ?: 0L
         )
     }
 
@@ -174,6 +176,10 @@ class AppPreferencesStore(context: Context) {
         dataStore.edit { it[KEY_LAST_AUTO_UPDATE_CHECK_MS] = timestampMs }
     }
 
+    suspend fun setLastPresetAutoSyncMs(timestampMs: Long) {
+        dataStore.edit { it[KEY_LAST_PRESET_AUTO_SYNC_MS] = timestampMs }
+    }
+
     companion object {
         const val DAILY_UPDATE_CHECK_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
 
@@ -186,6 +192,17 @@ class AppPreferencesStore(context: Context) {
             if (!enabled || !hasDownloadedGithubSources) return false
             if (lastCheckMs <= 0L) return true
             return (nowMs - lastCheckMs) >= DAILY_UPDATE_CHECK_INTERVAL_MS
+        }
+
+        fun shouldRunDailyPresetAutoSync(
+            enabled: Boolean,
+            lastSyncMs: Long,
+            nowMs: Long,
+            hasAutoUpdatablePresets: Boolean
+        ): Boolean {
+            if (!enabled || !hasAutoUpdatablePresets) return false
+            if (lastSyncMs <= 0L) return true
+            return (nowMs - lastSyncMs) >= DAILY_UPDATE_CHECK_INTERVAL_MS
         }
 
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
@@ -202,5 +219,6 @@ class AppPreferencesStore(context: Context) {
         private val KEY_AUTO_PROBE_ON_RESUME = booleanPreferencesKey("auto_probe_on_resume")
         private val KEY_AUTO_CHECK_UPDATES_DAILY = booleanPreferencesKey("auto_check_updates_daily")
         private val KEY_LAST_AUTO_UPDATE_CHECK_MS = longPreferencesKey("last_auto_update_check_ms")
+        private val KEY_LAST_PRESET_AUTO_SYNC_MS = longPreferencesKey("last_preset_auto_sync_ms")
     }
 }

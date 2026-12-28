@@ -88,6 +88,7 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
         repo.setAutoProbeTargetOnResume(true)
         repo.setAutoCheckUpdatesDaily(false)
         repo.setLastAutoUpdateCheckMs(123_456_789L)
+        repo.setLastPresetAutoSyncMs(987_654_321L)
 
         s = repo.settings.first()
         assertTrue(s.enabledModules.listenEnabled)
@@ -101,17 +102,24 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
         assertTrue(s.autoProbeTargetOnResume)
         assertFalse(s.autoCheckUpdatesDaily)
         assertEquals(123_456_789L, s.lastAutoUpdateCheckMs)
+        assertEquals(987_654_321L, s.lastPresetAutoSyncMs)
 
         repo.setSelectedEndpointId(null)
         assertNull(repo.settings.first().selectedEndpointId)
 
-        // Daily check gating edge cases
+        // Daily check gating edge cases (both GitHub sources & URL presets)
         val day = AppPreferencesStore.DAILY_UPDATE_CHECK_INTERVAL_MS
         assertFalse(AppPreferencesStore.shouldRunDailyAutoUpdateCheck(false, 0L, day * 2, true))
         assertFalse(AppPreferencesStore.shouldRunDailyAutoUpdateCheck(true, 0L, day * 2, false))
         assertTrue(AppPreferencesStore.shouldRunDailyAutoUpdateCheck(true, 0L, day * 2, true))
         assertFalse(AppPreferencesStore.shouldRunDailyAutoUpdateCheck(true, 1_000L, 1_000L + day - 1L, true))
         assertTrue(AppPreferencesStore.shouldRunDailyAutoUpdateCheck(true, 1_000L, 1_000L + day, true))
+
+        assertFalse(AppPreferencesStore.shouldRunDailyPresetAutoSync(false, 0L, day * 2, true))
+        assertFalse(AppPreferencesStore.shouldRunDailyPresetAutoSync(true, 0L, day * 2, false))
+        assertTrue(AppPreferencesStore.shouldRunDailyPresetAutoSync(true, 0L, day * 2, true))
+        assertFalse(AppPreferencesStore.shouldRunDailyPresetAutoSync(true, 1_000L, 1_000L + day - 1L, true))
+        assertTrue(AppPreferencesStore.shouldRunDailyPresetAutoSync(true, 1_000L, 1_000L + day, true))
     }
 
     @Test
@@ -275,11 +283,14 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
 
         // 3. Refresh from remote URL updates name/description/rawJson while keeping tracked IDs
         val rawPackV2 = rawPackV1.replace("Lab Bundle", "Lab Bundle v2")
-        val (refreshedEntity, refreshedDecoded) = repo.updateSavedPresetPackFromRemote(packId, rawPackV2).getOrThrow()
-        assertEquals("Lab Bundle v2", refreshedDecoded.packName)
-        assertEquals("Lab Bundle v2", refreshedEntity.name)
-        assertEquals(packUrl, refreshedEntity.sourceUrl)
-        assertEquals(setOf("src-one", "src-two"), refreshedEntity.sourceIdList().toSet())
+        val refreshOutcome = repo.updateSavedPresetPackFromRemote(packId, rawPackV2, etag = "\"v2\"").getOrThrow()
+        assertTrue(refreshOutcome is PresetSyncOutcome.Updated)
+        val refreshed = refreshOutcome as PresetSyncOutcome.Updated
+        assertEquals("Lab Bundle v2", refreshed.pack.packName)
+        assertEquals("Lab Bundle v2", refreshed.entity.name)
+        assertEquals(packUrl, refreshed.entity.sourceUrl)
+        assertEquals("\"v2\"", refreshed.entity.cachedEtag)
+        assertEquals(setOf("src-one", "src-two"), refreshed.entity.sourceIdList().toSet())
 
         // 4. Save current setup as a local preset snapshot
         val localSnapshot = repo.saveCurrentSetupAsPresetPack("My Snapshot", "Custom backup").getOrThrow()
@@ -406,5 +417,200 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
         val flowSteps = repo.flows.first().single().orderedSteps
         assertEquals("src-exact", flowSteps[0].sourceId)
         assertEquals("src-manual-uuid", flowSteps[1].sourceId)
+    }
+
+    @Test
+    fun savePresetPackOnlyRemoteSyncNeverMutatesLibraryAndDeletionStaysSynced() = runBlocking {
+        val packUrl = "https://nc.mewx.org/presets/demo-sub.ncng.json"
+        val rawV1 = """
+            {
+              "schemaVersion": 1,
+              "packName": "Subscribed Lab",
+              "description": "Initial catalog",
+              "remoteSources": [
+                { "id": "sub-one", "name": "Alpha", "kind": "GITHUB_RELEASE", "repo": "demo/alpha", "assetPattern": "*alpha*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val decodedV1 = PresetPackCodec.decode(rawV1).getOrThrow()
+
+        // 1. Pure save with ZERO items imported into Stream library
+        val saved = repo.savePresetPackOnly(
+            fullPack = decodedV1,
+            fullRawJson = rawV1,
+            sourceUrl = packUrl,
+            etag = "\"etag-1\""
+        ).getOrThrow()
+        assertEquals(packUrl, saved.sourceUrl)
+        assertEquals("\"etag-1\"", saved.cachedEtag)
+        assertTrue(saved.autoUpdate)
+        assertFalse(saved.hasUnreviewedUpdate)
+        assertEquals(0, saved.pendingNewItemsCount)
+        assertTrue(repo.binarySources.first().isEmpty())
+
+        // 2. User manually adds Alpha in Stream tab with a random UUID & concrete filename
+        repo.saveBinarySource(
+            BinarySourceEntity(
+                id = "remote-manual-alpha",
+                name = "My Custom Alpha",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "demo/alpha",
+                assetPattern = "alpha.elf",
+                resolvedFileName = "alpha.elf",
+                pinnedTag = "v1.0"
+            )
+        )
+        // Live match immediately sees 1/1 source in library!
+        val match1 = PresetPackCodec.resolvePackLibraryMatch(
+            pack = decodedV1,
+            endpoints = repo.endpoints.first(),
+            sources = repo.binarySources.first(),
+            flows = repo.flows.first(),
+            macros = repo.macros.first()
+        )
+        assertEquals(1, match1.matchedSourceCount)
+        assertEquals(setOf("remote-manual-alpha"), match1.matchedSourceIds)
+
+        // 3. Background silent auto-sync: identical content returns Unchanged
+        val unchanged = repo.updateSavedPresetPackFromRemote(
+            packId = saved.id,
+            rawJson = rawV1,
+            etag = "\"etag-1\"",
+            markUnreviewed = true
+        ).getOrThrow()
+        assertTrue(unchanged is PresetSyncOutcome.Unchanged)
+        assertFalse(repo.savedPresetPacks.first().single().hasUnreviewedUpdate)
+
+        // 4. Background silent auto-sync: upstream adds Beta & changes Alpha's name -> updates ONLY preset_packs, NEVER mutates Stream library!
+        val rawV2 = """
+            {
+              "schemaVersion": 1,
+              "packName": "Subscribed Lab",
+              "description": "Updated catalog",
+              "remoteSources": [
+                { "id": "sub-one", "name": "Alpha Renamed Upstream", "kind": "GITHUB_RELEASE", "repo": "demo/alpha", "assetPattern": "*alpha*.elf" },
+                { "id": "sub-two", "name": "Beta New", "kind": "GITHUB_RELEASE", "repo": "demo/beta", "assetPattern": "*beta*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val updatedRes = repo.updateSavedPresetPackFromRemote(
+            packId = saved.id,
+            rawJson = rawV2,
+            etag = "\"etag-2\"",
+            markUnreviewed = true
+        ).getOrThrow()
+        assertTrue(updatedRes is PresetSyncOutcome.Updated)
+        val upd = updatedRes as PresetSyncOutcome.Updated
+        assertEquals(1, upd.diff.addedSources)
+        assertEquals(1, upd.entity.pendingNewItemsCount)
+        assertTrue(upd.entity.hasUnreviewedUpdate)
+        assertEquals("\"etag-2\"", upd.entity.cachedEtag)
+
+        // Stream library MUST remain completely untouched (only 1 source, original name & pinnedTag preserved!)
+        val liveAfterSync = repo.binarySources.first()
+        assertEquals(1, liveAfterSync.size)
+        assertEquals("My Custom Alpha", liveAfterSync.single().name)
+        assertEquals("v1.0", liveAfterSync.single().pinnedTag)
+
+        // 5. HTTP 304 NotModified updates lastSyncedAtMs cleanly without touching hasUnreviewedUpdate
+        repo.recordPresetPackNotModified(saved.id, etag = "\"etag-2\"")
+        assertTrue(repo.savedPresetPacks.first().single().hasUnreviewedUpdate)
+
+        // 6. Opening Pick / Apply marks preset reviewed
+        repo.markPresetPackReviewed(saved.id)
+        val reviewed = repo.savedPresetPacks.first().single()
+        assertFalse(reviewed.hasUnreviewedUpdate)
+        assertEquals(0, reviewed.pendingNewItemsCount)
+
+        // 7. Deleting preset WITH items uses live resolvePackLibraryMatch -> deletes manually matched remote-manual-alpha too!
+        repo.deleteSavedPresetPack(saved.id, alsoDeleteImportedItems = true)
+        assertTrue(repo.savedPresetPacks.first().isEmpty())
+        assertTrue(repo.binarySources.first().isEmpty())
+    }
+
+    @Test
+    fun deletingLibraryItemsPrunesTrackedIdsFromSavedPresetPacks() = runBlocking {
+        val raw = """
+            {
+              "schemaVersion": 1,
+              "packName": "Prune Test Pack",
+              "endpoints": [{ "id": "ep-p", "name": "Host", "host": "192.168.1.9", "port": 9021 }],
+              "remoteSources": [{ "id": "src-p", "name": "Tool", "kind": "GITHUB_RELEASE", "repo": "demo/tool", "assetPattern": "*.elf" }],
+              "flows": [{ "id": "fl-p", "name": "Flow", "steps": [{ "type": "SEND_SOURCE", "sourceId": "src-p" }] }],
+              "macros": [{ "id": "mc-p", "label": "PING", "payload": "PING" }]
+            }
+        """.trimIndent()
+        repo.importPresetPackJson(raw).getOrThrow()
+        assertEquals(listOf("src-p"), repo.savedPresetPacks.first().single().sourceIdList())
+        assertEquals(listOf("fl-p"), repo.savedPresetPacks.first().single().flowIdList())
+
+        repo.deleteBinarySource("src-p")
+        val afterSrcDel = repo.savedPresetPacks.first().single()
+        assertTrue(afterSrcDel.sourceIdList().isEmpty())
+        assertTrue(afterSrcDel.flowIdList().isEmpty()) // Flow auto-deleted and pruned too
+
+        repo.deleteEndpoint("ep-p")
+        repo.deleteMacro("mc-p")
+        val afterAllDel = repo.savedPresetPacks.first().single()
+        assertTrue(afterAllDel.endpointIdList().isEmpty())
+        assertTrue(afterAllDel.macroIdList().isEmpty())
+    }
+
+    @Test
+    fun migration5To6PreservesSavedPresetPacksWithAutoUpdateDefaults() {
+        val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(
+            androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(null)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(5) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE `preset_packs` (
+                                `id` TEXT NOT NULL,
+                                `name` TEXT NOT NULL,
+                                `description` TEXT NOT NULL,
+                                `sourceUrl` TEXT,
+                                `rawJson` TEXT NOT NULL,
+                                `endpointIdsCsv` TEXT NOT NULL,
+                                `sourceIdsCsv` TEXT NOT NULL,
+                                `flowIdsCsv` TEXT NOT NULL,
+                                `macroIdsCsv` TEXT NOT NULL,
+                                `importedAtMs` INTEGER NOT NULL,
+                                `updatedAtMs` INTEGER NOT NULL,
+                                PRIMARY KEY(`id`)
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO `preset_packs` VALUES (
+                                'pack-legacy', 'Legacy Pack', 'Desc', 'https://nc.mewx.org/presets/demo.ncng.json',
+                                '{}', '', 's1', '', '', 1000, 2000
+                            )
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val supportDb = helper.writableDatabase
+            NetcatDatabase.MIGRATION_5_6.migrate(supportDb)
+            supportDb.query(
+                "SELECT id, cachedEtag, autoUpdate, lastSyncedAtMs, pendingNewItemsCount, hasUnreviewedUpdate FROM preset_packs WHERE id = 'pack-legacy'"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("pack-legacy", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+                assertEquals(1, cursor.getInt(2))
+                assertEquals(0L, cursor.getLong(3))
+                assertEquals(0, cursor.getInt(4))
+                assertEquals(0, cursor.getInt(5))
+            }
+        } finally {
+            helper.close()
+        }
     }
 }
