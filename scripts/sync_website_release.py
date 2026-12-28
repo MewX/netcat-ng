@@ -66,6 +66,15 @@ def format_mib(size_bytes: int) -> str:
     return f"{size_bytes / (1024 * 1024):.2f} MiB"
 
 
+def format_manifest_path(manifest_path: pathlib.Path, root: pathlib.Path = ROOT) -> str:
+    resolved_manifest = manifest_path.resolve()
+    resolved_root = root.resolve()
+    try:
+        return resolved_manifest.relative_to(resolved_root).as_posix()
+    except ValueError:
+        return str(manifest_path)
+
+
 def find_android_tool(tool_name: str) -> str | None:
     direct = shutil.which(tool_name)
     if direct:
@@ -284,6 +293,14 @@ def run_self_test() -> None:
     )
     assert m["versionCode"] == 6 and m["fossApk"]["sha256"] == "a" * 64
     assert m["playStoreUrl"] == DEFAULT_PLAY_URL
+
+    # Manifest path formatting handles relative, absolute, and out-of-repo paths
+    assert format_manifest_path(DEFAULT_MANIFEST) == "website/public/latest-release.json"
+    rel_manifest = pathlib.Path("website/public/latest-release.json")
+    assert format_manifest_path(rel_manifest, root=pathlib.Path.cwd()) == "website/public/latest-release.json"
+    outside_manifest = ROOT.parent / "__outside_latest_release__.json"
+    assert format_manifest_path(outside_manifest, root=ROOT) == str(outside_manifest)
+
     print("[PASS] sync_website_release.py self-tests passed.")
 
 
@@ -394,6 +411,7 @@ Updates [`website/public/latest-release.json`](website/public/latest-release.jso
 ```
 </details>
 """
+        args.pr_body_file.parent.mkdir(parents=True, exist_ok=True)
         args.pr_body_file.write_text(body, encoding="utf-8", newline="\n")
 
     write_github_outputs(
@@ -408,7 +426,10 @@ Updates [`website/public/latest-release.json`](website/public/latest-release.jso
             "pr_title": pr_title,
         },
     )
-    print(f"[READY] Updated {args.manifest.relative_to(ROOT)} -> {tag} ({format_mib(size_bytes)}, sha256={sha256_hex[:12]}...)")
+    print(
+        f"[READY] Updated {format_manifest_path(args.manifest)} -> {tag} "
+        f"({format_mib(size_bytes)}, sha256={sha256_hex[:12]}...)"
+    )
 
 
 if __name__ == "__main__":
