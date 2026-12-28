@@ -85,6 +85,7 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
         repo.setDarkMode(DarkModePreference.LIGHT)
         repo.setSelectedEndpointId("ep-42")
         repo.updateDefaultStreamOptions(bindWifi = false, halfClose = false, replyMs = 99_999, waitPortSec = 999)
+        repo.setAutoProbeTargetOnResume(true)
         repo.setAutoCheckUpdatesDaily(false)
         repo.setLastAutoUpdateCheckMs(123_456_789L)
 
@@ -97,6 +98,7 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
         assertFalse(s.defaultHalfCloseOnEof)
         assertEquals(30_000, s.defaultReadReplyMs) // clamped
         assertEquals(300, s.defaultWaitForPortSec) // clamped
+        assertTrue(s.autoProbeTargetOnResume)
         assertFalse(s.autoCheckUpdatesDaily)
         assertEquals(123_456_789L, s.lastAutoUpdateCheckMs)
 

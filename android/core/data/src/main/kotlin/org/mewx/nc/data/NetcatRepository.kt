@@ -69,6 +69,7 @@ class NetcatRepository(
     suspend fun setSelectedEndpointId(id: String?) = prefs.setSelectedEndpointId(id)
     suspend fun updateDefaultStreamOptions(bindWifi: Boolean, halfClose: Boolean, replyMs: Int, waitPortSec: Int) =
         prefs.updateDefaultStreamOptions(bindWifi, halfClose, replyMs, waitPortSec)
+    suspend fun setAutoProbeTargetOnResume(enabled: Boolean) = prefs.setAutoProbeTargetOnResume(enabled)
     suspend fun setAutoCheckUpdatesDaily(enabled: Boolean) = prefs.setAutoCheckUpdatesDaily(enabled)
     suspend fun setLastAutoUpdateCheckMs(timestampMs: Long) = prefs.setLastAutoUpdateCheckMs(timestampMs)
 

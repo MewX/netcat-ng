@@ -49,8 +49,9 @@ data class AppSettingsState(
     val selectedEndpointId: String? = null,
     val defaultBindToWifiLan: Boolean = true,
     val defaultHalfCloseOnEof: Boolean = true,
-    val defaultReadReplyMs: Int = 1_500,
+    val defaultReadReplyMs: Int = 0,
     val defaultWaitForPortSec: Int = 0,
+    val autoProbeTargetOnResume: Boolean = false,
     val autoCheckUpdatesDaily: Boolean = true,
     val lastAutoUpdateCheckMs: Long = 0L
 )
@@ -85,8 +86,9 @@ class AppPreferencesStore(context: Context) {
             selectedEndpointId = prefs[KEY_SELECTED_ENDPOINT_ID],
             defaultBindToWifiLan = prefs[KEY_DEFAULT_WIFI_BIND] ?: true,
             defaultHalfCloseOnEof = prefs[KEY_DEFAULT_HALF_CLOSE] ?: true,
-            defaultReadReplyMs = prefs[KEY_DEFAULT_READ_REPLY_MS] ?: 1_500,
+            defaultReadReplyMs = prefs[KEY_DEFAULT_READ_REPLY_MS] ?: 0,
             defaultWaitForPortSec = prefs[KEY_DEFAULT_WAIT_PORT_SEC] ?: 0,
+            autoProbeTargetOnResume = prefs[KEY_AUTO_PROBE_ON_RESUME] ?: false,
             autoCheckUpdatesDaily = prefs[KEY_AUTO_CHECK_UPDATES_DAILY] ?: true,
             lastAutoUpdateCheckMs = prefs[KEY_LAST_AUTO_UPDATE_CHECK_MS] ?: 0L
         )
@@ -160,6 +162,10 @@ class AppPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun setAutoProbeTargetOnResume(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTO_PROBE_ON_RESUME] = enabled }
+    }
+
     suspend fun setAutoCheckUpdatesDaily(enabled: Boolean) {
         dataStore.edit { it[KEY_AUTO_CHECK_UPDATES_DAILY] = enabled }
     }
@@ -193,6 +199,7 @@ class AppPreferencesStore(context: Context) {
         private val KEY_DEFAULT_HALF_CLOSE = booleanPreferencesKey("default_half_close")
         private val KEY_DEFAULT_READ_REPLY_MS = intPreferencesKey("default_read_reply_ms")
         private val KEY_DEFAULT_WAIT_PORT_SEC = intPreferencesKey("default_wait_port_sec")
+        private val KEY_AUTO_PROBE_ON_RESUME = booleanPreferencesKey("auto_probe_on_resume")
         private val KEY_AUTO_CHECK_UPDATES_DAILY = booleanPreferencesKey("auto_check_updates_daily")
         private val KEY_LAST_AUTO_UPDATE_CHECK_MS = longPreferencesKey("last_auto_update_check_ms")
     }

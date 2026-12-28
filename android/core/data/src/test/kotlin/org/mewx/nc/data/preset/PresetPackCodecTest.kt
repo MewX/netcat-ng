@@ -116,6 +116,8 @@ class PresetPackCodecTest {
         assertEquals(false, defaults.onboardingCompleted)
         assertEquals(true, defaults.defaultBindToWifiLan)
         assertEquals(true, defaults.defaultHalfCloseOnEof)
+        assertEquals(0, defaults.defaultReadReplyMs)
+        assertEquals(false, defaults.autoProbeTargetOnResume)
     }
 
     @Test

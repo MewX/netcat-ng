@@ -33,7 +33,7 @@ data class PresetEndpointDto(
     val port: Int,
     val bindToWifiLan: Boolean = true,
     val halfCloseOnEof: Boolean = true,
-    val readReplyTimeoutMs: Int = 1_500,
+    val readReplyTimeoutMs: Int = 0,
     val waitForPortTimeoutSec: Int = 0
 )
 
