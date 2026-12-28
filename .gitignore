@@ -16,6 +16,8 @@ captures/
 *.aab
 *.apk
 output-metadata.json
+/android/app/play/
+/android/app/foss/
 
 # IntelliJ
 *.iml
