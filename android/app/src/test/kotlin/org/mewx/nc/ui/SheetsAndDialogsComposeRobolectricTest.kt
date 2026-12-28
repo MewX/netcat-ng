@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -509,6 +510,20 @@ class SheetsAndDialogsComposeRobolectricTest {
             }
         }
         composeRule.onAllNodesWithText("Preset Packs (.ncng.json)").onFirst().assertIsDisplayed()
+        val docsIconBounds = composeRule.onNodeWithTag("preset_help_docs_icon", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val exampleIconBounds = composeRule.onNodeWithTag("preset_help_example_icon", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val docsExtBounds = composeRule.onNodeWithTag("preset_help_docs_external", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val exampleExtBounds = composeRule.onNodeWithTag("preset_help_example_external", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertEquals(docsIconBounds.left, exampleIconBounds.left)
+        assertEquals(docsExtBounds.right, exampleExtBounds.right)
         composeRule.onNodeWithText("LAN Discovery").assertIsDisplayed()
         composeRule.onNodeWithText("mDNS Zero-Conf").performClick()
     }
