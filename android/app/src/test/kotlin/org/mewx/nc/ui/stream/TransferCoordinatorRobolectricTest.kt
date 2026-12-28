@@ -242,6 +242,14 @@ class TransferCoordinatorRobolectricTest {
         val repointed = withTimeout(5_000) { repointDone.await() }.getOrThrow()
         assertEquals("mirror/tool", repointed.uriOrUrl)
 
+        // 5b. Clear local cache -> deletes local blobs and reverts to NOT_DOWNLOADED
+        val clearDone = CompletableDeferred<Result<BinarySourceEntity>>()
+        coordinator.clearLocalCache(repointed) { clearDone.complete(it) }
+        val cleared = withTimeout(5_000) { clearDone.await() }.getOrThrow()
+        assertNull(cleared.cachedBlobPath)
+        assertNull(cleared.pinnedTag)
+        assertFalse(File(downloaded.cachedBlobPath!!).exists())
+
         // 6. Batch download for a brand-new source
         fakeFetcher.releases = emptyList()
         val src2 = BinarySourceEntity(id = "src-two", name = "Two", kind = BinarySourceKind.GITHUB_RELEASE.name, uriOrUrl = "owner/two", assetPattern = "*.elf")
@@ -484,6 +492,76 @@ class TransferCoordinatorRobolectricTest {
             assertEquals(HexCodec.sha256Hex(payload), done.sha256Hex)
             assertEquals("U-ACK", done.replyPreviewUtf8)
             assertEquals(String(payload), String(received))
+        }
+    }
+
+    @Test
+    fun rejectsConcurrentSendAndFlowWhileTransferIsInFlightWithoutCancellingFirst() = runBlocking {
+        val payload = ByteArray(128 * 1024) { (it % 251).toByte() }
+        val blobFile = File(context.filesDir, "test_single_flight.elf").apply { writeBytes(payload) }
+        val source = BinarySourceEntity(
+            id = "src-sf",
+            name = "Single Flight ELF",
+            kind = BinarySourceKind.HTTPS_URL.name,
+            uriOrUrl = "https://example.com/sf.elf",
+            resolvedFileName = "sf.elf",
+            cachedBlobPath = blobFile.absolutePath,
+            sizeBytes = payload.size.toLong(),
+            sha256Hex = HexCodec.sha256Hex(payload)
+        )
+        repository.saveBinarySource(source)
+
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            val port = server.localPort
+            val received = CompletableDeferred<ByteArray>()
+            val serverThread = Thread {
+                runCatching {
+                    server.accept().use { sock ->
+                        val data = sock.getInputStream().readBytes()
+                        received.complete(data)
+                    }
+                }
+            }.apply { start() }
+
+            val endpoint = EndpointEntity(
+                id = "ep-sf",
+                name = "SingleFlight",
+                host = "127.0.0.1",
+                port = port,
+                bindToWifiLan = false,
+                halfCloseOnEof = true,
+                readReplyTimeoutMs = 0
+            )
+            repository.saveEndpoint(endpoint)
+
+            // Slow first send slightly with chunkDelayMs so second send arrives while in-flight
+            val startedFirst = coordinator.sendBinarySource(
+                endpoint = endpoint,
+                source = source,
+                advancedOptions = StreamSendOptions(chunkDelayMs = 250L, readReplyTimeoutMs = 0)
+            )
+            assertTrue(startedFirst)
+
+            // Wait until first transfer is actively streaming/preparing
+            withTimeout(3_000) {
+                coordinator.state.first { it.isActive }
+            }
+
+            // Concurrent send and concurrent flow MUST be rejected without cancelling the first transfer
+            val startedSecond = coordinator.sendBinarySource(endpoint, source)
+            assertFalse("Second concurrent send must be rejected while first is active", startedSecond)
+            val flow = FlowWithSteps(
+                flow = FlowEntity(id = "fl-sf", name = "Blocked Flow"),
+                steps = listOf(FlowStepEntity(flowId = "fl-sf", stepOrder = 0, stepType = FlowStepType.DELAY_MS.name, durationMs = 50L))
+            )
+            assertFalse("Concurrent flow must be rejected while send is active", coordinator.runFlow(flow, listOf(endpoint), listOf(source), endpoint))
+
+            val done = withTimeout(5_000) {
+                coordinator.state.first { it.phase == TransferPhase.COMPLETED || it.phase == TransferPhase.FAILED }
+            }
+            serverThread.join(2_000)
+            assertEquals(TransferPhase.COMPLETED, done.phase)
+            assertEquals(HexCodec.sha256Hex(payload), HexCodec.sha256Hex(received.await()))
         }
     }
 }

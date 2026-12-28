@@ -69,7 +69,8 @@ fun SettingsScreen(
     onSelectThemeStyle: (AppThemeStyle) -> Unit,
     onSelectDarkMode: (DarkModePreference) -> Unit,
     onUpdateStreamDefaults: (bindWifi: Boolean, halfClose: Boolean, replyMs: Int, waitPortSec: Int) -> Unit,
-    onToggleAutoCheckUpdates: (Boolean) -> Unit = {}
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    onToggleAutoProbeTarget: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -199,6 +200,47 @@ fun SettingsScreen(
                             settings.defaultWaitForPortSec
                         )
                     }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_reply_wait_title),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_reply_wait_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val replyOptions = listOf(0, 1_500, 5_000)
+                    val selectedReplyIdx = when {
+                        settings.defaultReadReplyMs <= 0 -> 0
+                        settings.defaultReadReplyMs <= 2_500 -> 1
+                        else -> 2
+                    }
+                    NetcatConnectedButtonGroup(
+                        labels = listOf(
+                            stringResource(R.string.settings_reply_wait_none),
+                            "1.5s",
+                            stringResource(R.string.nc_opt_timeout_sec, 5)
+                        ),
+                        selectedIndex = selectedReplyIdx,
+                        onSelect = { idx ->
+                            onUpdateStreamDefaults(
+                                settings.defaultBindToWifiLan,
+                                settings.defaultHalfCloseOnEof,
+                                replyOptions[idx],
+                                settings.defaultWaitForPortSec
+                            )
+                        }
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SwitchRow(
+                    title = stringResource(R.string.settings_auto_probe_title),
+                    subtitle = stringResource(R.string.settings_auto_probe_subtitle),
+                    checked = settings.autoProbeTargetOnResume,
+                    onCheckedChange = onToggleAutoProbeTarget
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow(

@@ -137,7 +137,6 @@
     <string name="toast_select_endpoint_first">先に送信先エンドポイントを選択または追加してください</string>
     <string name="toast_ping_open">%1$s:%2$d 接続可能 (%3$d ms)</string>
     <string name="toast_ping_unreachable">到達不可: %1$s</string>
-    <string name="toast_checking_remote">%1$s を確認中…</string>
     <string name="toast_updated_remote">%1$s を更新しました (%2$s)</string>
     <string name="toast_refresh_failed">更新失敗: %1$s</string>
 
@@ -243,20 +242,10 @@
     <string name="github_picker_select_asset">固定するファイルを選択</string>
     <string name="github_picker_no_assets">このリリースにダウンロード可能なファイルがありません。</string>
     <string name="github_picker_pin_and_add">バージョン固定して追加</string>
-    <string name="version_badge_update">更新 %1$s</string>
     <string name="version_badge_unpinned">未ダウンロード</string>
-    <string name="version_dialog_title">バージョンと更新</string>
-    <string name="version_current">固定バージョン：%1$s</string>
-    <string name="version_latest_notice">新バージョン %1$s が利用可能です。更新を選ぶまで %2$s を維持します。</string>
-    <string name="version_update_now">%1$s に更新</string>
-    <string name="version_keep_current">%1$s を維持</string>
-    <string name="version_rollback">%1$s にロールバック</string>
-    <string name="version_switch_other">全リリースを表示</string>
     <string name="version_check_updates">更新を確認</string>
     <string name="toast_update_available">更新あり：%1$s（現在は %2$s を使用中）</string>
     <string name="toast_up_to_date">最新バージョンです（%1$s）</string>
-    <string name="toast_rolled_back">%1$s にロールバックしました</string>
-    <string name="toast_version_pinned">%1$s を固定しました（%2$s）</string>
     <string name="action_more_options">その他の操作</string>
     <string name="action_resend">再送信</string>
     <string name="action_export_log">セッションログを書き出し</string>
@@ -272,7 +261,6 @@
     <string name="version_remote_hash_label">配信元ファイル：%1$s</string>
     <string name="version_accept_replace">確認して置換 (%1$s)</string>
     <string name="version_removed_notice">リリース %1$s は配信元から削除されましたが、ローカルのコピーはそのまま送信可能です。</string>
-    <string name="version_export_backup">ローカルのバックアップを書き出し</string>
     <string name="toast_same_tag_changed">警告：%1$s の配信ファイルが変更されました（ローカル版を維持中）</string>
     <string name="toast_upstream_removed">%1$s は配信元から削除されました（ローカル版は利用可能）</string>
     <string name="toast_backup_exported">バックアップを書き出しました：%1$s</string>
@@ -293,13 +281,10 @@
     <string name="version_dmca_notice_cached">%1$s の配信元は法的制限/DMCA によりアクセス不可です（HTTP 451）。ローカル版は安全に保持されており、オフライン送信やバックアップ書き出しが可能です。</string>
     <string name="version_dmca_notice_nocache">リポジトリ %1$s は配信制限中（HTTP 451 / DMCA）で、ローカルキャッシュもありません。別の信頼できるリポジトリ URL へ変更するか削除してください。</string>
     <string name="version_removed_notice_nocache">リポジトリ %1$s は見つからず（HTTP 404）、ローカルキャッシュもありません。URL を変更するか削除してください。</string>
-    <string name="version_change_repo">リポジトリ URL を変更</string>
-    <string name="version_change_repo_hint">owner/repo または Git URL</string>
     <string name="toast_repo_transferred">警告：%1$s が %2$s に移行されました（取得を一時停止）</string>
     <string name="toast_dmca_cached">%1$s は配信制限中（451）ですがローカル版は利用可能です</string>
     <string name="toast_dmca_nocache">%1$s は配信制限中（451）でローカル版もありません</string>
     <string name="toast_upstream_removed_nocache">%1$s は配信元から削除され（404）、ローカル版もありません</string>
-    <string name="toast_repo_migrated">リポジトリを %1$s に更新しました</string>
     <string name="target_dialog_edit_title">接続先を編集</string>
     <string name="target_action_edit">IP とポートを編集</string>
     <string name="target_status_checking">接続を確認中…</string>
@@ -326,8 +311,6 @@
     <string name="status_ready">準備完了</string>
     <string name="status_downloading_pct">ダウンロード中 %1$s • %2$s</string>
     <string name="version_footer_update_to">アップデートあり → %1$s</string>
-    <string name="toast_downloaded_ready">%1$s (%2$s) をダウンロードしました — 送信可能</string>
-    <string name="toast_batch_download_done">%1$d 件をダウンロードしました — 実行可能</string>
     <string name="toast_batch_updates_found">%2$d 件中 %1$d 件にアップデートがあります</string>
     <string name="toast_batch_alerts_found">%1$d 件に確認が必要なアラートがあります</string>
     <string name="toast_batch_up_to_date">ダウンロード済みの %1$d 件はすべて最新です</string>
@@ -434,7 +417,7 @@
     <string name="github_picker_release_notes">リリースノート</string>
     <string name="github_picker_show_more">全文を表示</string>
     <string name="github_picker_show_less">折りたたむ</string>
-    <string name="github_picker_multi_asset_notice">このリリースには %1$d 個のファイルが含まれています。上のリリースノートを確認し、対象機器に合うビルドを選択してください。</string>
+    <string name="github_picker_multi_asset_notice">このリリースには %1$d 個のファイルが含まれています。下のリリースノートを確認し、対象機器に合うビルドを選択してください。</string>
     <string name="github_picker_consolidated_notice">リリース %1$s でファイル名が変更されました（以前: %2$s）。リリースノートを確認してから更新してください。</string>
     <string name="github_picker_select_elf_asset">ELF ファイルを選択</string>
     <string name="github_picker_show_other_files">その他のリリースファイルを表示 (%1$d)</string>
@@ -442,6 +425,21 @@
     <string name="github_picker_select_file_cta">ファイルを選択してください</string>
     <string name="github_picker_pin_and_download">固定してダウンロード</string>
     <string name="action_rename_edit">名前変更 / 編集</string>
-    <string name="toast_source_metadata_saved">%1$s の変更を保存しました</string>
-    <string name="toast_multiple_payloads_choose">%1$s (%2$s) には複数のファイルがあります。選択してください</string>
+    <string name="action_pick_version_edit">バージョン選択 / 編集</string>
+    <string name="action_export_file">ファイルを書き出す</string>
+    <string name="action_clear_cache">キャッシュを削除</string>
+    <string name="action_replace">置き換える</string>
+    <string name="orphan_clear_cache_confirm_title">ローカルのみのコピーを削除しますか？</string>
+    <string name="orphan_clear_cache_confirm_body">%1$s は配信元から取得できなくなっています。キャッシュを削除すると唯一のオフラインコピーが失われ、再ダウンロードできない可能性があります。</string>
+    <string name="orphan_replace_confirm_title">ローカルのみのコピーを置き換えますか？</string>
+    <string name="orphan_replace_confirm_body">%1$s（%2$s）は配信元から取得できなくなっています。置き換えると唯一のオフラインコピーが上書きされ、再ダウンロードできない可能性があります。</string>
+    <string name="target_status_ready">待機中</string>
+    <string name="target_action_check">確認</string>
+    <string name="toast_transfer_already_active">すでに転送が進行中です</string>
+    <string name="toast_target_busy_settling">送信先は処理中または待機期間中です。少しお待ちください</string>
+    <string name="settings_reply_wait_title">EOF 後の応答待ち (-q)</string>
+    <string name="settings_reply_wait_subtitle">0秒で EOF 後に即座に閉じます (nc -q 0 / NetCat GUI 互換)。応答を読む場合のみ増やしてください</string>
+    <string name="settings_reply_wait_none">0秒 (nc -q 0)</string>
+    <string name="settings_auto_probe_title">ターゲット到達性を自動確認</string>
+    <string name="settings_auto_probe_subtitle">単発リスナーへ不要な 0 バイト TCP 接続を送らないよう通常はオフを推奨します</string>
 </resources>

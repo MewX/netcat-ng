@@ -210,6 +210,9 @@ private fun NetcatRootApp(
                     },
                     onToggleAutoCheckUpdates = { enabled ->
                         scope.launch { container.repository.setAutoCheckUpdatesDaily(enabled) }
+                    },
+                    onToggleAutoProbeTarget = { enabled ->
+                        scope.launch { container.repository.setAutoProbeTargetOnResume(enabled) }
                     }
                 )
             }
@@ -366,7 +369,20 @@ private fun NetcatRootApp(
                 sharedUri = activeShareUri,
                 endpoints = endpoints,
                 onStreamNow = { ep, name, size ->
-                    container.transferCoordinator.sendSharedUri(ep, activeShareUri, name, size)
+                    val started = container.transferCoordinator.sendSharedUri(
+                        endpoint = ep,
+                        uri = activeShareUri,
+                        displayName = name,
+                        sizeBytes = size,
+                        overrideReadReplyMs = settings.defaultReadReplyMs
+                    )
+                    if (!started) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_transfer_already_active),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                     selectedTab = NetcatTab.STREAM
                     onClearIncomingShare()
                 },

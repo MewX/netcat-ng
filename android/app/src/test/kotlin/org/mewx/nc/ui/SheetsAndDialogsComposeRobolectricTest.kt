@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -57,7 +58,6 @@ import org.mewx.nc.ui.share.IncomingShareSheet
 import org.mewx.nc.ui.stream.CommunityPresetPickerSheet
 import org.mewx.nc.ui.stream.FlowEditorSheet
 import org.mewx.nc.ui.stream.GithubReleasePickerSheet
-import org.mewx.nc.ui.stream.SourceVersionDialog
 import org.mewx.nc.ui.theme.NetcatNgTheme
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -174,13 +174,28 @@ class SheetsAndDialogsComposeRobolectricTest {
             }
         }
 
-        // Release notes + multi-file notice are visible automatically; known `.elf` & `.bin` files show by default,
-        // while `.sha256` & `.zip` stay collapsed!
-        composeRule.onNodeWithText("Release Notes", substring = true).assertIsDisplayed()
+        // Multi-file warning sits strictly under the selected version chip and ABOVE Release Notes (which defaults to collapsed);
+        // known `.elf` & `.bin` files show by default while `.sha256` & `.zip` stay collapsed!
+        val versionBounds = composeRule.onNodeWithText("v1.06").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val warningBounds = composeRule.onNodeWithText("contains 3 payload files", substring = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val notesHeaderBounds = composeRule.onNodeWithText("Release Notes", substring = true)
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Warning banner should be directly below version selector",
+            warningBounds.top >= versionBounds.bottom
+        )
+        assertTrue(
+            "Warning banner should appear above Release Notes card",
+            warningBounds.bottom <= notesHeaderBounds.top
+        )
+        composeRule.onNodeWithText("Release Notes", substring = true).performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Pick your build", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("contains 3 payload files", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("tool.elf").assertIsDisplayed()
-        composeRule.onNodeWithText("tool-14xx.elf").assertIsDisplayed()
+        composeRule.onNodeWithText("tool.elf").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("tool-14xx.elf").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("tool.bin").performScrollTo().assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("tool.elf.sha256").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("tool-src.zip").fetchSemanticsNodes().isEmpty())
@@ -247,54 +262,7 @@ class SheetsAndDialogsComposeRobolectricTest {
     }
 
     @Test
-    fun sourceVersionDialogRendersUpdateRollbackChangedTransferredAndDmcaModes() {
-        val base = BinarySourceEntity(
-            id = "src-1",
-            name = "Sample ELF",
-            kind = BinarySourceKind.GITHUB_RELEASE.name,
-            uriOrUrl = "owner/sample",
-            pinnedTag = "v1.8",
-            cachedTag = "v1.8",
-            sha256Hex = "0123456789abcdef0123456789abcdef",
-            sizeBytes = 65536L,
-            latestAvailableTag = "v1.9",
-            latestAvailableFileName = "sample-v1.9.elf",
-            latestAvailableDownloadUrl = "https://github.com/owner/sample/releases/download/v1.9/sample-v1.9.elf",
-            upstreamStatus = UpstreamSyncStatus.UPDATE_AVAILABLE.name,
-            previousTag = "v1.7",
-            previousBlobPath = "/tmp/nonexistent"
-        )
-        var updateClicked = false
-        var checkClicked = false
-        var browseClicked = false
-
-        composeRule.setContent {
-            NetcatNgTheme(darkModePreference = DarkModePreference.DARK, themeStyle = AppThemeStyle.DEEP_COBALT) {
-                SourceVersionDialog(
-                    source = base,
-                    busy = false,
-                    onCheckUpdates = { checkClicked = true },
-                    onApplyUpdate = { updateClicked = true },
-                    onRollback = {},
-                    onExportLocalBackup = {},
-                    onTrustTransferredRepo = {},
-                    onRepointRepository = {},
-                    onBrowseAllReleases = { browseClicked = true },
-                    onDismiss = {}
-                )
-            }
-        }
-
-        composeRule.onNodeWithText("Update to v1.9").performScrollTo().performClick()
-        assertTrue(updateClicked)
-        composeRule.onNodeWithText("Check for Updates").performScrollTo().performClick()
-        assertTrue(checkClicked)
-        composeRule.onNodeWithText("Browse All Releases").performScrollTo().performClick()
-        assertTrue(browseClicked)
-    }
-
-    @Test
-    fun sourceVersionDialogRendersTransferredAndRepointFlow() {
+    fun githubReleasePickerRendersTransferredAlertAndTrustAction() {
         val transferred = BinarySourceEntity(
             id = "src-tr",
             name = "Moved Tool",
@@ -304,34 +272,31 @@ class SheetsAndDialogsComposeRobolectricTest {
             redirectedRepo = "bob/tool"
         )
         var trusted = false
-        var repointedTo: String? = null
 
         composeRule.setContent {
             NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
-                SourceVersionDialog(
-                    source = transferred,
-                    busy = false,
-                    onCheckUpdates = {},
-                    onApplyUpdate = {},
-                    onRollback = {},
-                    onExportLocalBackup = {},
+                GithubReleasePickerSheet(
+                    initialRepo = transferred.uriOrUrl,
+                    initialDisplayName = transferred.name,
+                    isEditing = true,
+                    editingSource = transferred,
+                    onFetchReleases = { Result.success(emptyList()) },
+                    onPinSelection = { _, _, _, _, _ -> },
                     onTrustTransferredRepo = { trusted = true },
-                    onRepointRepository = { repointedTo = it },
-                    onBrowseAllReleases = {},
                     onDismiss = {}
                 )
             }
         }
 
+        composeRule.onNodeWithText("Repo moved → bob/tool").assertIsDisplayed()
         composeRule.onNodeWithText("Trust & Migrate to bob/tool").performClick()
         assertTrue(trusted)
-        composeRule.onNodeWithText("Change Repository URL").assertIsDisplayed()
-        composeRule.onNodeWithText("Close").performClick()
     }
 
     @Test
-    fun sourceVersionDialogRendersDmcaCachedAndUncachedNotices() {
+    fun githubReleasePickerRendersDmcaAlertAndGuardsOrphanUpgradeWithExportAndReplace() {
         var exported = false
+        var pinnedTag: String? = null
         val cachedFile = java.io.File.createTempFile("dmca_cached", ".elf").apply {
             writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
             deleteOnExit()
@@ -343,30 +308,47 @@ class SheetsAndDialogsComposeRobolectricTest {
             uriOrUrl = "owner/archived",
             pinnedTag = "v1.0",
             cachedTag = "v1.0",
+            resolvedFileName = "archived.elf",
             cachedBlobPath = cachedFile.absolutePath,
             sizeBytes = cachedFile.length(),
             upstreamStatus = UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED.name,
             upstreamStatusDetail = "HTTP 451"
         )
+        val mirrorAsset = GithubAssetInfo("archived.elf", "https://example.com/v2.0/archived.elf", 4096L)
+        val releases = listOf(
+            GithubReleaseSummary("mirror/archived", "v2.0", "v2.0", "", "2026-12-28T00:00:00Z", false, listOf(mirrorAsset), listOf(mirrorAsset))
+        )
+
         composeRule.setContent {
             NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
-                SourceVersionDialog(
-                    source = dmcaCached,
-                    busy = false,
-                    onCheckUpdates = {},
-                    onApplyUpdate = {},
-                    onRollback = {},
-                    onExportLocalBackup = { exported = true },
-                    onTrustTransferredRepo = {},
-                    onRepointRepository = {},
-                    onBrowseAllReleases = {},
+                GithubReleasePickerSheet(
+                    initialRepo = dmcaCached.uriOrUrl,
+                    initialDisplayName = dmcaCached.name,
+                    isEditing = true,
+                    initialPinnedTag = dmcaCached.activeVersionTag,
+                    initialResolvedFileName = dmcaCached.resolvedFileName,
+                    hasLocalCachedCopy = true,
+                    editingSource = dmcaCached,
+                    preloadedReleases = releases,
+                    onFetchReleases = { Result.success(releases) },
+                    onPinSelection = { _, _, tag, _, _ -> pinnedTag = tag },
+                    onExportLocalCopy = { exported = true },
                     onDismiss = {}
                 )
             }
         }
-        composeRule.onNodeWithText("Export Local Backup").performClick()
+
+        composeRule.onNodeWithText("Local only (blocked / 451)").assertIsDisplayed()
+        // Attempting to upgrade over an orphan copy MUST show confirmation dialog with Export File option first
+        composeRule.onNodeWithText("Pin & Download").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Replace local-only copy?").assertIsDisplayed()
+        composeRule.onNodeWithText("Export File").performClick()
         assertTrue(exported)
-        composeRule.onNodeWithText("Keep v1.0").performClick()
+        assertEquals(null, pinnedTag)
+        // Confirming Replace proceeds with the upgrade
+        composeRule.onNodeWithText("Replace").performClick()
+        assertEquals("v2.0", pinnedTag)
     }
 
     @Test
@@ -432,7 +414,7 @@ class SheetsAndDialogsComposeRobolectricTest {
     }
 
     @Test
-    fun sourceVersionDialogRendersSameTagChangedAndDmcaNotice() {
+    fun githubReleasePickerRendersSameTagChangedAlertAndGuardsReplacement() {
         val changed = BinarySourceEntity(
             id = "src-ch",
             name = "Mutated ELF",
@@ -449,21 +431,24 @@ class SheetsAndDialogsComposeRobolectricTest {
         var accepted = false
         composeRule.setContent {
             NetcatNgTheme(darkModePreference = DarkModePreference.DARK, themeStyle = AppThemeStyle.DEEP_COBALT) {
-                SourceVersionDialog(
-                    source = changed,
-                    busy = false,
-                    onCheckUpdates = {},
-                    onApplyUpdate = { accepted = true },
-                    onRollback = {},
-                    onExportLocalBackup = {},
-                    onTrustTransferredRepo = {},
-                    onRepointRepository = {},
-                    onBrowseAllReleases = {},
+                GithubReleasePickerSheet(
+                    initialRepo = changed.uriOrUrl,
+                    initialDisplayName = changed.name,
+                    isEditing = true,
+                    initialPinnedTag = changed.activeVersionTag,
+                    hasLocalCachedCopy = true,
+                    editingSource = changed,
+                    onFetchReleases = { Result.success(emptyList()) },
+                    onPinSelection = { _, _, _, _, _ -> },
+                    onAcceptSameTagReplacement = { accepted = true },
                     onDismiss = {}
                 )
             }
         }
         composeRule.onNodeWithText("Accept & Replace (v1.0)").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Replace local-only copy?").assertIsDisplayed()
+        composeRule.onNodeWithText("Replace").performClick()
         assertTrue(accepted)
     }
 

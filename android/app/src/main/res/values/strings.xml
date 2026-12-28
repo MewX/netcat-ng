@@ -141,7 +141,6 @@
     <string name="toast_select_endpoint_first">Add or select a target endpoint first</string>
     <string name="toast_ping_open">%1$s:%2$d open (%3$d ms)</string>
     <string name="toast_ping_unreachable">Unreachable: %1$s</string>
-    <string name="toast_checking_remote">Checking %1$s…</string>
     <string name="toast_updated_remote">Updated %1$s (%2$s)</string>
     <string name="toast_refresh_failed">Refresh failed: %1$s</string>
 
@@ -248,20 +247,10 @@
     <string name="github_picker_select_asset">Choose Asset to Pin</string>
     <string name="github_picker_no_assets">No downloadable files found in this release.</string>
     <string name="github_picker_pin_and_add">Pin &amp; Add</string>
-    <string name="version_badge_update">Update %1$s</string>
     <string name="version_badge_unpinned">Not downloaded</string>
-    <string name="version_dialog_title">Version &amp; Updates</string>
-    <string name="version_current">Pinned version: %1$s</string>
-    <string name="version_latest_notice">Newer release available: %1$s. Keeping %2$s until you choose to update.</string>
-    <string name="version_update_now">Update to %1$s</string>
-    <string name="version_keep_current">Keep %1$s</string>
-    <string name="version_rollback">Roll back to %1$s</string>
-    <string name="version_switch_other">Browse All Releases</string>
     <string name="version_check_updates">Check for Updates</string>
     <string name="toast_update_available">Update available: %1$s (still using %2$s)</string>
     <string name="toast_up_to_date">Already on latest (%1$s)</string>
-    <string name="toast_rolled_back">Rolled back to %1$s</string>
-    <string name="toast_version_pinned">Pinned %1$s (%2$s)</string>
     <string name="action_more_options">More options</string>
     <string name="action_resend">Resend</string>
     <string name="action_export_log">Export session log</string>
@@ -277,7 +266,6 @@
     <string name="version_remote_hash_label">Upstream file: %1$s</string>
     <string name="version_accept_replace">Accept &amp; Replace (%1$s)</string>
     <string name="version_removed_notice">Release %1$s is no longer available upstream. Your local copy is intact and ready to send.</string>
-    <string name="version_export_backup">Export Local Backup</string>
     <string name="toast_same_tag_changed">Warning: %1$s binary changed upstream (keeping local copy)</string>
     <string name="toast_upstream_removed">%1$s removed upstream — local copy is intact</string>
     <string name="toast_backup_exported">Exported local backup: %1$s</string>
@@ -298,13 +286,10 @@
     <string name="version_dmca_notice_cached">Upstream access for %1$s is blocked (HTTP 451 / DMCA). Your local copy is intact, sendable offline, and ready for backup export.</string>
     <string name="version_dmca_notice_nocache">Repository %1$s is blocked upstream (HTTP 451 / DMCA) and no local copy is cached. Change the repository URL to a trusted mirror or remove this entry.</string>
     <string name="version_removed_notice_nocache">Repository %1$s is unavailable (HTTP 404 / no releases) and no local copy is cached. Change the repository URL or remove this entry.</string>
-    <string name="version_change_repo">Change Repository URL</string>
-    <string name="version_change_repo_hint">owner/repo or Git URL</string>
     <string name="toast_repo_transferred">Warning: %1$s moved to %2$s — review before downloading</string>
     <string name="toast_dmca_cached">%1$s blocked upstream (451) — local copy is intact</string>
     <string name="toast_dmca_nocache">%1$s blocked upstream (451) and no local copy exists</string>
     <string name="toast_upstream_removed_nocache">%1$s unavailable upstream (404) and no local copy exists</string>
-    <string name="toast_repo_migrated">Repository updated to %1$s</string>
     <string name="target_dialog_edit_title">Edit Target</string>
     <string name="target_action_edit">Edit IP &amp; port</string>
     <string name="target_status_checking">Checking…</string>
@@ -331,8 +316,6 @@
     <string name="status_ready">Ready</string>
     <string name="status_downloading_pct">Downloading %1$s • %2$s</string>
     <string name="version_footer_update_to">Update available → %1$s</string>
-    <string name="toast_downloaded_ready">Downloaded %1$s (%2$s) — ready to send</string>
-    <string name="toast_batch_download_done">Downloaded %1$d files — ready to run</string>
     <string name="toast_batch_updates_found">%1$d of %2$d checked files have updates</string>
     <string name="toast_batch_alerts_found">%1$d files have upstream alerts to review</string>
     <string name="toast_batch_up_to_date">All %1$d downloaded files are up to date</string>
@@ -439,7 +422,7 @@
     <string name="github_picker_release_notes">Release Notes</string>
     <string name="github_picker_show_more">Show full notes</string>
     <string name="github_picker_show_less">Collapse</string>
-    <string name="github_picker_multi_asset_notice">This release contains %1$d payload files. Review the release notes above and choose the exact build for your target.</string>
+    <string name="github_picker_multi_asset_notice">This release contains %1$d payload files. Review the release notes below and choose the exact build for your target.</string>
     <string name="github_picker_consolidated_notice">Release %1$s changed payload file naming (previously %2$s). Review the release notes and confirm before updating.</string>
     <string name="github_picker_select_elf_asset">Choose ELF File</string>
     <string name="github_picker_show_other_files">Show other release files (%1$d)</string>
@@ -447,6 +430,21 @@
     <string name="github_picker_select_file_cta">Select a file</string>
     <string name="github_picker_pin_and_download">Pin &amp; Download</string>
     <string name="action_rename_edit">Rename / Edit</string>
-    <string name="toast_source_metadata_saved">Saved changes to %1$s</string>
-    <string name="toast_multiple_payloads_choose">%1$s has multiple files in %2$s — please choose one</string>
+    <string name="action_pick_version_edit">Pick Version / Edit</string>
+    <string name="action_export_file">Export File</string>
+    <string name="action_clear_cache">Clear Cache</string>
+    <string name="action_replace">Replace</string>
+    <string name="orphan_clear_cache_confirm_title">Clear local-only copy?</string>
+    <string name="orphan_clear_cache_confirm_body">%1$s is no longer available upstream. Clearing cache deletes your only offline copy and it may not be re-downloadable.</string>
+    <string name="orphan_replace_confirm_title">Replace local-only copy?</string>
+    <string name="orphan_replace_confirm_body">%1$s (%2$s) is no longer available upstream. Replacing it overwrites your only offline copy and it may not be re-downloadable.</string>
+    <string name="target_status_ready">Ready</string>
+    <string name="target_action_check">Check</string>
+    <string name="toast_transfer_already_active">A transfer is already in progress</string>
+    <string name="toast_target_busy_settling">Target is busy or settling — please wait a moment</string>
+    <string name="settings_reply_wait_title">Post-EOF Reply Wait (-q)</string>
+    <string name="settings_reply_wait_subtitle">0s closes immediately after EOF (nc -q 0 / NetCat GUI behavior); increase only if your peer returns output</string>
+    <string name="settings_reply_wait_none">0s (nc -q 0)</string>
+    <string name="settings_auto_probe_title">Auto-check Target Reachability</string>
+    <string name="settings_auto_probe_subtitle">Keep off to avoid sending unsolicited 0-byte TCP probes to single-shot listeners</string>
 </resources>

@@ -142,6 +142,7 @@ fun HostsScreen(
     var deletingPreset by remember { mutableStateOf<SavedPresetPackEntity?>(null) }
     var refreshingPackId by remember { mutableStateOf<String?>(null) }
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
+    var pingingEndpointIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val builtInPacks = remember {
         FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
@@ -303,22 +304,39 @@ fun HostsScreen(
                                             )
                                         }
                                     }
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            val res = container.lanDiscovery.pingEndpoint(
-                                                host = ep.host,
-                                                port = ep.port,
-                                                bindToWifiLan = ep.bindToWifiLan
-                                            )
-                                            val rtt = (res as? ProbeResult.Reachable)?.rttMs
-                                            container.repository.updateEndpointRtt(ep.id, rtt)
-                                            val msg = when (res) {
-                                                is ProbeResult.Reachable -> context.getString(R.string.toast_ping_open, ep.host, ep.port, res.rttMs)
-                                                is ProbeResult.Unreachable -> context.getString(R.string.toast_ping_unreachable, res.reason)
+                                    val isPinging = ep.id in pingingEndpointIds
+                                    TextButton(
+                                        enabled = !isPinging,
+                                        onClick = {
+                                            if (container.targetGate.isTargetBusyOrSettling(ep.host, ep.port)) {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.toast_target_busy_settling),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                return@TextButton
                                             }
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            pingingEndpointIds = pingingEndpointIds + ep.id
+                                            scope.launch {
+                                                try {
+                                                    val res = container.lanDiscovery.pingEndpoint(
+                                                        host = ep.host,
+                                                        port = ep.port,
+                                                        bindToWifiLan = ep.bindToWifiLan
+                                                    )
+                                                    val rtt = (res as? ProbeResult.Reachable)?.rttMs
+                                                    container.repository.updateEndpointRtt(ep.id, rtt)
+                                                    val msg = when (res) {
+                                                        is ProbeResult.Reachable -> context.getString(R.string.toast_ping_open, ep.host, ep.port, res.rttMs)
+                                                        is ProbeResult.Unreachable -> context.getString(R.string.toast_ping_unreachable, res.reason)
+                                                    }
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                } finally {
+                                                    pingingEndpointIds = pingingEndpointIds - ep.id
+                                                }
+                                            }
                                         }
-                                    }) { Text(stringResource(R.string.action_ping)) }
+                                    ) { Text(stringResource(if (isPinging) R.string.stream_pinging else R.string.action_ping)) }
                                     TooltipIconButton(
                                         tooltip = stringResource(R.string.target_action_edit),
                                         icon = Icons.Rounded.Edit,

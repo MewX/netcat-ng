@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -213,7 +215,7 @@ fun StreamScreen(
     var showAddMenuSheet by remember { mutableStateOf(false) }
     var showCommunityPresetSheet by remember { mutableStateOf(false) }
     var showGithubPickerSheet by remember { mutableStateOf(false) }
-    var githubPickerTargetSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
+    var githubPickerTargetSourceId by remember { mutableStateOf<String?>(null) }
     var githubPickerPreloadedReleases by remember { mutableStateOf<List<GithubReleaseSummary>?>(null) }
     var githubPickerFocusTag by remember { mutableStateOf<String?>(null) }
     var githubPickerPromptReason by remember { mutableStateOf<AssetSelectionPromptReason?>(null) }
@@ -224,9 +226,8 @@ fun StreamScreen(
     var flowInitialSourceIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var showNcOptionsDialog by remember { mutableStateOf(false) }
     var showPasteNcDialog by remember { mutableStateOf(false) }
-    var versionDialogSourceId by remember { mutableStateOf<String?>(null) }
-    var versionBusy by remember { mutableStateOf(false) }
     var backupPendingSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
+    var pendingClearCacheSource by remember { mutableStateOf<BinarySourceEntity?>(null) }
 
     // Batch management mode for Files & ELF Library (Back exits selection mode first)
     var selectionMode by remember { mutableStateOf(false) }
@@ -275,15 +276,16 @@ fun StreamScreen(
     var proxyEndpointOverride by remember { mutableStateOf("") }
     var showReplyAsHex by remember { mutableStateOf(false) }
 
-    // Cached live reachability probe: restores last known status synchronously on Frame 0 when
-    // returning to Stream (ZERO "Checking…" flash). Background probes run silently and only update
-    // UI state when reachability actually changes; explicit Retry shows Checking feedback.
+    // Passive-by-default reachability status (NetCat GUI / nc -q0 compatible):
+    // When autoProbeTargetOnResume is false (default), StreamScreen NEVER opens unsolicited
+    // 0-byte TCP connections to the target; status reflects last known state / completed sends
+    // until the user explicitly taps Check / Re-check.
     val activeEndpointKey = activeEndpoint?.let { AppContainer.endpointProbeKey(it) }
     val cachedProbe = activeEndpointKey?.let { cachedTargetProbes[it] }
     var probeStatus by remember(activeEndpointKey) {
         val initial = cachedProbe?.status
             ?: activeEndpoint?.lastRttMs?.let { TargetProbeStatus.Connected(it) }
-            ?: TargetProbeStatus.Checking
+            ?: if (settings.autoProbeTargetOnResume) TargetProbeStatus.Checking else TargetProbeStatus.Standby
         mutableStateOf<TargetProbeStatus>(initial)
     }
     var manualProbeNonce by remember { mutableIntStateOf(0) }
@@ -295,6 +297,7 @@ fun StreamScreen(
         activeEndpointKey,
         lanStatus.localIpv4,
         manualProbeNonce,
+        settings.autoProbeTargetOnResume,
         lifecycleOwner
     ) {
         val ep = activeEndpoint ?: return@LaunchedEffect
@@ -302,10 +305,28 @@ fun StreamScreen(
         val isManualTrigger = manualProbeNonce != lastHandledManualNonce
         lastHandledManualNonce = manualProbeNonce
 
+        if (!isManualTrigger && !settings.autoProbeTargetOnResume) {
+            val latestCached = container.cachedTargetProbes.value[key]
+            if (latestCached != null && probeStatus != latestCached.status) {
+                probeStatus = latestCached.status
+            } else if (latestCached == null && probeStatus == TargetProbeStatus.Checking) {
+                probeStatus = ep.lastRttMs?.let { TargetProbeStatus.Connected(it) } ?: TargetProbeStatus.Standby
+            }
+            return@LaunchedEffect
+        }
+
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var isFirstLoop = true
             while (true) {
                 if (isTransferActive || container.targetGate.isTargetBusy(ep.host, ep.port)) {
+                    if (isManualTrigger && !settings.autoProbeTargetOnResume) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_transfer_already_active),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        break
+                    }
                     delay(2_000)
                     continue
                 }
@@ -364,6 +385,9 @@ fun StreamScreen(
                         if (probeStatus !is TargetProbeStatus.NotAnswering) {
                             probeStatus = next
                         }
+                        if (!settings.autoProbeTargetOnResume) {
+                            break
+                        }
                         delay(15_000)
                     }
                 }
@@ -390,19 +414,52 @@ fun StreamScreen(
 
     fun resetGithubPickerState() {
         showGithubPickerSheet = false
-        githubPickerTargetSource = null
+        githubPickerTargetSourceId = null
         githubPickerPreloadedReleases = null
         githubPickerFocusTag = null
         githubPickerPromptReason = null
     }
 
-    fun openGithubPickerForAmbiguous(ex: MultiplePayloadAssetsException) {
-        versionDialogSourceId = null
-        githubPickerTargetSource = ex.source
-        githubPickerPreloadedReleases = ex.preloadedReleases
-        githubPickerFocusTag = ex.targetRelease.tagName
-        githubPickerPromptReason = ex.reason
+    fun openGithubPicker(
+        source: BinarySourceEntity?,
+        focusTag: String? = null,
+        preloaded: List<GithubReleaseSummary>? = null,
+        reason: AssetSelectionPromptReason? = null
+    ) {
+        githubPickerTargetSourceId = source?.id
+        githubPickerPreloadedReleases = preloaded
+        githubPickerFocusTag = focusTag
+        githubPickerPromptReason = reason
         showGithubPickerSheet = true
+    }
+
+    fun openGithubPickerForAmbiguous(ex: MultiplePayloadAssetsException) {
+        openGithubPicker(
+            source = ex.source,
+            focusTag = ex.targetRelease.tagName,
+            preloaded = ex.preloadedReleases,
+            reason = ex.reason
+        )
+    }
+
+    fun launchExportFile(source: BinarySourceEntity) {
+        backupPendingSource = source
+        val suggestedName = source.resolvedFileName.ifBlank { "${source.name}.bin" }
+        exportBackupLauncher.launch(suggestedName)
+    }
+
+    fun performClearCache(source: BinarySourceEntity) {
+        container.transferCoordinator.clearLocalCache(source) { res ->
+            res.onFailure { err ->
+                scope.launch {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
     }
 
     fun openUrlInBrowser(url: String) {
@@ -417,8 +474,8 @@ fun StreamScreen(
         }
     }
 
-    val versionDialogSource = remember(sources, versionDialogSourceId) {
-        versionDialogSourceId?.let { id -> sources.firstOrNull { it.id == id } }
+    val githubPickerTargetSource = remember(sources, githubPickerTargetSourceId) {
+        githubPickerTargetSourceId?.let { id -> sources.firstOrNull { it.id == id } }
     }
 
     val safSavePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -437,22 +494,24 @@ fun StreamScreen(
                 Toast.makeText(context, context.getString(R.string.toast_select_endpoint_first), Toast.LENGTH_SHORT).show()
             } else {
                 val meta = NetcatRepository.inspectSafUri(context, uri)
-                container.transferCoordinator.sendSharedUri(
+                val started = container.transferCoordinator.sendSharedUri(
                     endpoint = ep,
                     uri = uri,
                     displayName = meta.displayName,
                     sizeBytes = meta.sizeBytes,
                     overrideWaitForPortSec = waitForPortOverrideSec,
-                    overrideHalfClose = halfCloseOverride
+                    overrideHalfClose = halfCloseOverride,
+                    overrideReadReplyMs = replyTimeoutMsOverride
                 )
+                if (!started) {
+                    Toast.makeText(context, context.getString(R.string.toast_transfer_already_active), Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
-    val isTargetConnected = probeStatus is TargetProbeStatus.Connected
-    val canStartDirectSend = activeEndpoint != null &&
-        !activeTransfer.isActive &&
-        (isTargetConnected || waitForPortOverrideSec > 0)
+    // NetCat GUI / nc -q0 parity: never lock Send behind a mandatory 0-byte reachability probe.
+    val canStartDirectSend = activeEndpoint != null && !activeTransfer.isActive
     val hasDownloadedGithubSources = remember(sources) {
         sources.any {
             it.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
@@ -630,6 +689,7 @@ fun StreamScreen(
                         endpoint = activeEndpoint,
                         probeStatus = probeStatus,
                         autoWaitEnabled = waitForPortOverrideSec > 0,
+                        isTransferActive = activeTransfer.isActive,
                         onEditTarget = {
                             editingEndpoint = activeEndpoint
                             showEndpointEditorDialog = true
@@ -656,10 +716,10 @@ fun StreamScreen(
                         protocol = protocolOverride,
                         halfCloseOnEof = halfCloseOverride,
                         connectTimeoutSec = if (connectTimeoutSecOverride != 5) connectTimeoutSecOverride else 0,
-                        postEofWaitSec = if (replyTimeoutMsOverride > 0 && replyTimeoutMsOverride != 1_500) {
-                            (replyTimeoutMsOverride / 1_000).coerceAtLeast(1)
+                        postEofWaitSec = if (replyTimeoutMsOverride == 0) {
+                            0
                         } else {
-                            null
+                            (replyTimeoutMsOverride / 1_000).coerceAtLeast(1)
                         },
                         ipFamily = ipFamilyOverride,
                         tlsEnabled = protocolOverride == TransportProtocol.TCP && tlsEnabledOverride,
@@ -747,45 +807,34 @@ fun StreamScreen(
                         sourcesById = sourcesById,
                         activeDownloads = activeDownloads,
                         hasActiveEndpoint = activeEndpoint != null,
-                        isTargetConnected = isTargetConnected,
-                        autoWaitEnabled = waitForPortOverrideSec > 0,
                         isTransferActive = activeTransfer.isActive,
                         onRun = {
-                            container.transferCoordinator.runFlow(
+                            val started = container.transferCoordinator.runFlow(
                                 flowWithSteps = fws,
                                 endpoints = endpoints,
                                 sources = sources,
-                                fallbackEndpoint = activeEndpoint
+                                fallbackEndpoint = activeEndpoint,
+                                overrideReadReplyMs = replyTimeoutMsOverride
                             )
+                            if (!started) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_transfer_already_active),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         },
                         onDownloadMissing = { missingSources ->
-                            var openedPickerForAmbiguous = false
                             container.transferCoordinator.downloadSources(
                                 sources = missingSources,
                                 onAmbiguous = { ex ->
-                                    openedPickerForAmbiguous = true
                                     scope.launch {
                                         openGithubPickerForAmbiguous(ex)
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(
-                                                R.string.toast_multiple_payloads_choose,
-                                                ex.source.name,
-                                                ex.targetRelease.tagName
-                                            ),
-                                            Toast.LENGTH_LONG
-                                        ).show()
                                     }
                                 }
-                            ) { ok, fail, firstErr ->
-                                scope.launch {
-                                    if (ok > 0 && fail == 0 && !openedPickerForAmbiguous) {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.toast_batch_download_done, ok),
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    } else if (fail > 0) {
+                            ) { _, fail, firstErr ->
+                                if (fail > 0) {
+                                    scope.launch {
                                         Toast.makeText(
                                             context,
                                             context.getString(R.string.toast_refresh_failed, firstErr ?: "$fail failed"),
@@ -969,28 +1018,18 @@ fun StreamScreen(
                         },
                         onDownload = {
                             container.transferCoordinator.downloadSource(source) { res ->
-                                scope.launch {
-                                    res.fold(
-                                        onSuccess = {
-                                            val msg = context.getString(
-                                                R.string.toast_downloaded_ready,
-                                                it.name,
-                                                it.activeVersionTag ?: HexCodec.formatBytesReadable(it.sizeBytes)
-                                            )
-                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                        },
-                                        onFailure = { err ->
-                                            if (err is MultiplePayloadAssetsException) {
-                                                openGithubPickerForAmbiguous(err)
-                                            } else {
-                                                Toast.makeText(
-                                                    context,
-                                                    context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
-                                                    Toast.LENGTH_LONG
-                                                ).show()
-                                            }
+                                res.onFailure { err ->
+                                    scope.launch {
+                                        if (err is MultiplePayloadAssetsException) {
+                                            openGithubPickerForAmbiguous(err)
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                                Toast.LENGTH_LONG
+                                            ).show()
                                         }
-                                    )
+                                    }
                                 }
                             }
                         },
@@ -1024,31 +1063,44 @@ fun StreamScreen(
                                         proxyConfig = parsedProxy
                                     )
                                 } else {
-                                    StreamSendOptions()
+                                    StreamSendOptions(readReplyTimeoutMs = replyTimeoutMsOverride)
                                 }
-                                container.transferCoordinator.sendBinarySource(
+                                val started = container.transferCoordinator.sendBinarySource(
                                     endpoint = ep,
                                     source = source,
                                     overrideWaitForPortSec = waitForPortOverrideSec,
                                     overrideHalfClose = halfCloseOverride,
                                     advancedOptions = adv
                                 )
+                                if (!started) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.toast_transfer_already_active),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                         },
-                        onOpenVersionDialog = { versionDialogSourceId = source.id },
+                        onOpenUpdatePicker = {
+                            openGithubPicker(
+                                source = source,
+                                focusTag = source.latestAvailableTag
+                            )
+                        },
+                        onOpenAlertReview = {
+                            openGithubPicker(
+                                source = source,
+                                focusTag = if (source.isSameTagBinaryChanged) source.activeVersionTag else null
+                            )
+                        },
                         onRenameOrEdit = {
                             if (source.kindEnum() == BinarySourceKind.GITHUB_RELEASE) {
-                                githubPickerTargetSource = source
-                                githubPickerPreloadedReleases = null
-                                githubPickerFocusTag = null
-                                githubPickerPromptReason = null
-                                showGithubPickerSheet = true
+                                openGithubPicker(source = source)
                             } else {
                                 editingSimpleSource = source
                             }
                         },
                         onCheckUpdate = {
-                            Toast.makeText(context, context.getString(R.string.toast_checking_remote, source.uriOrUrl), Toast.LENGTH_SHORT).show()
                             container.transferCoordinator.checkForUpdate(source) { res ->
                                 scope.launch {
                                     val msg = res.fold(
@@ -1059,12 +1111,15 @@ fun StreamScreen(
                                 }
                             }
                         },
-                        onCopySha = { sha ->
-                            val cm = context.getSystemService(ClipboardManager::class.java)
-                            cm.setPrimaryClip(ClipData.newPlainText("SHA-256", sha))
-                            Toast.makeText(context, context.getString(R.string.toast_sha_copied), Toast.LENGTH_SHORT).show()
-                        },
                         onViewProject = { projectUrl -> openUrlInBrowser(projectUrl) },
+                        onExportFile = { launchExportFile(source) },
+                        onClearCache = {
+                            if (RemoteSourceVersionManager.isLocalCopyOrphan(source)) {
+                                pendingClearCacheSource = source
+                            } else {
+                                performClearCache(source)
+                            }
+                        },
                         onDelete = {
                             val affected = NetcatRepository.findFlowsReferencingSources(flows, setOf(source.id))
                             if (affected.isNotEmpty()) {
@@ -1140,11 +1195,7 @@ fun StreamScreen(
                     subtitle = stringResource(R.string.send_add_github_desc),
                     onClick = {
                         showAddMenuSheet = false
-                        githubPickerTargetSource = null
-                        githubPickerPreloadedReleases = null
-                        githubPickerFocusTag = null
-                        githubPickerPromptReason = null
-                        showGithubPickerSheet = true
+                        openGithubPicker(source = null)
                     }
                 )
                 AddActionRow(
@@ -1369,17 +1420,23 @@ fun StreamScreen(
         }
     }
 
-    // Visual GitHub / Forgejo Release & Asset Picker (Add New, Edit Metadata, Switch Version, or Multi-Asset Pick)
+    // Visual GitHub / Forgejo Release & Asset Picker (Add New, Edit Metadata, Update, Alert Review, or Multi-Asset Pick)
     if (showGithubPickerSheet) {
         val editing = githubPickerTargetSource
+        val editingHasLocal = editing?.let { RemoteSourceVersionManager.hasUsableLocalCopy(it) } == true
+        val shouldAutoFetch = editing != null &&
+            githubPickerPreloadedReleases.isNullOrEmpty() &&
+            !editing.isRepoTransferred &&
+            !editing.isUpstreamUnavailable
         GithubReleasePickerSheet(
             initialRepo = editing?.uriOrUrl.orEmpty(),
             initialDisplayName = editing?.name.orEmpty(),
-            autoFetchOnOpen = editing != null && githubPickerPreloadedReleases.isNullOrEmpty(),
+            autoFetchOnOpen = shouldAutoFetch,
             isEditing = editing != null,
             initialPinnedTag = editing?.activeVersionTag,
             initialResolvedFileName = editing?.resolvedFileName,
-            hasLocalCachedCopy = editing?.let { RemoteSourceVersionManager.hasUsableLocalCopy(it) } == true,
+            hasLocalCachedCopy = editingHasLocal,
+            editingSource = editing,
             preloadedReleases = githubPickerPreloadedReleases,
             initialFocusTag = githubPickerFocusTag,
             promptReason = githubPickerPromptReason,
@@ -1402,23 +1459,20 @@ fun StreamScreen(
                     sizeBytes = asset.size
                 )
                 scope.launch { container.repository.saveBinarySource(targetEntity) }
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.toast_checking_remote, "$displayName ($releaseTag)"),
-                    Toast.LENGTH_SHORT
-                ).show()
                 container.transferCoordinator.installSpecificRelease(
                     source = targetEntity,
                     tagName = releaseTag,
                     asset = asset,
                     updateAssetPattern = true
                 ) { res ->
-                    scope.launch {
-                        val msg = res.fold(
-                            onSuccess = { context.getString(R.string.toast_version_pinned, it.name, releaseTag) },
-                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
-                        )
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    res.onFailure { err ->
+                        scope.launch {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
             },
@@ -1431,28 +1485,55 @@ fun StreamScreen(
                         newName = newName,
                         newRepoInput = newRepo
                     ) { res ->
-                        scope.launch {
-                            res.fold(
-                                onSuccess = { updated ->
-                                    if (updated.name != target.name || updated.uriOrUrl != target.uriOrUrl) {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.toast_source_metadata_saved, updated.name),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                },
-                                onFailure = { err ->
+                        res.onFailure { err ->
+                            scope.launch {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            },
+            onTrustTransferredRepo = editing?.let { target ->
+                {
+                    container.transferCoordinator.trustTransferredRepo(target) { res ->
+                        res.onFailure { err ->
+                            scope.launch {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            },
+            onAcceptSameTagReplacement = editing?.let { target ->
+                {
+                    resetGithubPickerState()
+                    container.transferCoordinator.applyPendingUpdate(target) { res ->
+                        res.onFailure { err ->
+                            scope.launch {
+                                if (err is MultiplePayloadAssetsException) {
+                                    openGithubPickerForAmbiguous(err)
+                                } else {
                                     Toast.makeText(
                                         context,
                                         context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
                                         Toast.LENGTH_LONG
                                     ).show()
                                 }
-                            )
+                            }
                         }
                     }
                 }
+            },
+            onExportLocalCopy = editing?.takeIf { editingHasLocal }?.let { target ->
+                { launchExportFile(target) }
             },
             onOpenReleaseUrl = { url -> openUrlInBrowser(url) },
             onCancel = { resetGithubPickerState() },
@@ -1474,11 +1555,6 @@ fun StreamScreen(
                     )
                     if (updated.name != simpleToEdit.name || updated.uriOrUrl != simpleToEdit.uriOrUrl) {
                         container.repository.saveBinarySource(updated)
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.toast_source_metadata_saved, updated.name),
-                            Toast.LENGTH_SHORT
-                        ).show()
                     }
                 }
             },
@@ -1486,102 +1562,46 @@ fun StreamScreen(
         )
     }
 
-    // Version & Non-Destructive Update Dialog
-    if (versionDialogSource != null) {
-        SourceVersionDialog(
-            source = versionDialogSource,
-            busy = versionBusy,
-            onCheckUpdates = {
-                versionBusy = true
-                container.transferCoordinator.checkForUpdate(versionDialogSource) { res ->
-                    scope.launch {
-                        versionBusy = false
-                        val msg = res.fold(
-                            onSuccess = { outcome -> formatUpdateCheckOutcome(context, versionDialogSource, outcome) },
-                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
-                        )
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+    val clearCacheTarget = pendingClearCacheSource
+    if (clearCacheTarget != null) {
+        AlertDialog(
+            onDismissRequest = { pendingClearCacheSource = null },
+            title = { Text(stringResource(R.string.orphan_clear_cache_confirm_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.orphan_clear_cache_confirm_body, clearCacheTarget.name),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedButton(
+                        onClick = { launchExportFile(clearCacheTarget) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_export_file))
                     }
                 }
             },
-            onApplyUpdate = {
-                versionBusy = true
-                container.transferCoordinator.applyPendingUpdate(versionDialogSource) { res ->
-                    scope.launch {
-                        versionBusy = false
-                        res.fold(
-                            onSuccess = {
-                                val msg = context.getString(R.string.toast_version_pinned, it.name, it.activeVersionTag ?: "OK")
-                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                            },
-                            onFailure = { err ->
-                                if (err is MultiplePayloadAssetsException) {
-                                    openGithubPickerForAmbiguous(err)
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        )
-                    }
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingClearCacheSource = null
+                        performClearCache(clearCacheTarget)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text(stringResource(R.string.action_clear_cache))
                 }
             },
-            onRollback = {
-                versionBusy = true
-                container.transferCoordinator.rollbackToPreviousVersion(versionDialogSource) { res ->
-                    scope.launch {
-                        versionBusy = false
-                        val msg = res.fold(
-                            onSuccess = { context.getString(R.string.toast_rolled_back, it.activeVersionTag ?: "") },
-                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
-                        )
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    }
+            dismissButton = {
+                TextButton(onClick = { pendingClearCacheSource = null }) {
+                    Text(stringResource(R.string.action_cancel))
                 }
-            },
-            onExportLocalBackup = {
-                backupPendingSource = versionDialogSource
-                val suggestedName = versionDialogSource.resolvedFileName.ifBlank { "${versionDialogSource.name}.bin" }
-                exportBackupLauncher.launch(suggestedName)
-            },
-            onTrustTransferredRepo = {
-                versionBusy = true
-                container.transferCoordinator.trustTransferredRepo(versionDialogSource) { res ->
-                    scope.launch {
-                        versionBusy = false
-                        val msg = res.fold(
-                            onSuccess = { context.getString(R.string.toast_repo_migrated, it.uriOrUrl) },
-                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
-                        )
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    }
-                }
-            },
-            onRepointRepository = { newRepo ->
-                versionBusy = true
-                container.transferCoordinator.repointRepository(versionDialogSource, newRepo) { res ->
-                    scope.launch {
-                        versionBusy = false
-                        val msg = res.fold(
-                            onSuccess = { context.getString(R.string.toast_repo_migrated, it.uriOrUrl) },
-                            onFailure = { context.getString(R.string.toast_refresh_failed, it.message.orEmpty()) }
-                        )
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                    }
-                }
-            },
-            onBrowseAllReleases = {
-                githubPickerTargetSource = versionDialogSource
-                githubPickerPreloadedReleases = null
-                githubPickerFocusTag = null
-                githubPickerPromptReason = null
-                versionDialogSourceId = null
-                showGithubPickerSheet = true
-            },
-            onDismiss = { versionDialogSourceId = null }
+            }
         )
     }
 
@@ -2007,19 +2027,21 @@ private fun CompactTargetBar(
     endpoint: EndpointEntity,
     probeStatus: TargetProbeStatus,
     autoWaitEnabled: Boolean,
+    isTransferActive: Boolean = false,
     onEditTarget: () -> Unit,
     onOpenSwitcher: () -> Unit,
     onRetryProbe: () -> Unit,
     onToggleAutoWait: () -> Unit
 ) {
     val extended = LocalNetcatExtendedColors.current
+    val isStandby = probeStatus is TargetProbeStatus.Standby
     val isNotAnswering = probeStatus is TargetProbeStatus.NotAnswering
     val isChecking = probeStatus is TargetProbeStatus.Checking
     val borderColor by animateColorAsState(
         targetValue = when (probeStatus) {
             is TargetProbeStatus.Connected -> extended.online.copy(alpha = 0.5f)
             TargetProbeStatus.Checking -> extended.brandGlow.copy(alpha = 0.45f)
-            is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.outlineVariant
+            TargetProbeStatus.Standby, is TargetProbeStatus.NotAnswering -> MaterialTheme.colorScheme.outlineVariant
         },
         label = "target-border-color"
     )
@@ -2063,13 +2085,14 @@ private fun CompactTargetBar(
                             )
                         }
                         val statusText = when (probeStatus) {
+                            TargetProbeStatus.Standby -> stringResource(R.string.target_status_ready)
                             TargetProbeStatus.Checking -> stringResource(R.string.target_status_checking)
                             is TargetProbeStatus.Connected -> stringResource(R.string.target_status_connected, probeStatus.rttMs)
                             is TargetProbeStatus.NotAnswering -> stringResource(R.string.target_status_not_answering)
                         }
                         val statusColor = when (probeStatus) {
                             is TargetProbeStatus.Connected -> extended.online
-                            TargetProbeStatus.Checking, is TargetProbeStatus.NotAnswering ->
+                            TargetProbeStatus.Standby, TargetProbeStatus.Checking, is TargetProbeStatus.NotAnswering ->
                                 MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         Text(
@@ -2101,7 +2124,7 @@ private fun CompactTargetBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilledTonalButton(
-                    enabled = !isChecking,
+                    enabled = !isChecking && !isTransferActive,
                     onClick = onRetryProbe,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -2110,6 +2133,7 @@ private fun CompactTargetBar(
                     Text(
                         text = when {
                             isChecking -> stringResource(R.string.stream_pinging)
+                            isStandby -> stringResource(R.string.target_action_check)
                             isNotAnswering -> stringResource(R.string.target_action_retry)
                             else -> stringResource(R.string.target_action_recheck)
                         },
@@ -2358,8 +2382,6 @@ private fun FlowCard(
     sourcesById: Map<String, BinarySourceEntity>,
     activeDownloads: Map<String, SourceDownloadProgress>,
     hasActiveEndpoint: Boolean,
-    isTargetConnected: Boolean,
-    autoWaitEnabled: Boolean,
     isTransferActive: Boolean,
     onRun: () -> Unit,
     onDownloadMissing: (List<BinarySourceEntity>) -> Unit,
@@ -2378,14 +2400,11 @@ private fun FlowCard(
         it.kindEnum() != BinarySourceKind.LOCAL_SAF && !RemoteSourceVersionManager.hasUsableLocalCopy(it)
     }
     val isFlowDownloading = undownloadedSources.any { it.id in activeDownloads }
-    val hasConnectStep = orderedSteps.any { it.stepTypeEnum() == FlowStepType.WAIT_FOR_PORT }
-    val needsLiveConnection = !hasConnectStep && !isTargetConnected && !autoWaitEnabled
     val canRun = !isTransferActive &&
         hasActiveEndpoint &&
         orderedSteps.isNotEmpty() &&
         missingCount == 0 &&
-        undownloadedSources.isEmpty() &&
-        !needsLiveConnection
+        undownloadedSources.isEmpty()
 
     Card(
         onClick = onEdit,
@@ -2601,15 +2620,6 @@ private fun FlowCard(
                         onClick = null
                     )
                 }
-                needsLiveConnection -> {
-                    CardBottomActionRow(
-                        icon = Icons.Rounded.Schedule,
-                        label = stringResource(R.string.flow_waiting_connection_hint),
-                        trailingLabel = stringResource(R.string.flow_edit_action),
-                        accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        onClick = onEdit
-                    )
-                }
             }
         }
     }
@@ -2692,11 +2702,13 @@ private fun BinarySourceCard(
     onEnterSelectionMode: () -> Unit,
     onDownload: () -> Unit,
     onSend: () -> Unit,
-    onOpenVersionDialog: () -> Unit,
+    onOpenUpdatePicker: () -> Unit,
+    onOpenAlertReview: () -> Unit,
     onRenameOrEdit: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onCopySha: (String) -> Unit,
     onViewProject: (String) -> Unit,
+    onExportFile: () -> Unit,
+    onClearCache: () -> Unit,
     onDelete: () -> Unit
 ) {
     val kind = source.kindEnum()
@@ -2841,7 +2853,17 @@ private fun BinarySourceCard(
                         )
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_rename_edit)) },
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (kind == BinarySourceKind.GITHUB_RELEASE) {
+                                                R.string.action_pick_version_edit
+                                            } else {
+                                                R.string.action_rename_edit
+                                            }
+                                        )
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Rounded.Edit,
@@ -2855,6 +2877,20 @@ private fun BinarySourceCard(
                                 }
                             )
                             if (kind == BinarySourceKind.GITHUB_RELEASE) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.version_check_updates)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.SystemUpdateAlt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onCheckUpdate()
+                                    }
+                                )
                                 val projectUrl = remember(source.uriOrUrl) {
                                     DefaultRemoteSourceFetcher.buildProjectUrl(source.uriOrUrl)
                                 }
@@ -2874,32 +2910,58 @@ private fun BinarySourceCard(
                                         }
                                     )
                                 }
+                            }
+                            if (kind != BinarySourceKind.LOCAL_SAF && hasLocalFile) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.version_check_updates)) },
+                                    text = { Text(stringResource(R.string.action_export_file)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.SaveAlt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
                                     onClick = {
                                         menuExpanded = false
-                                        onCheckUpdate()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.version_dialog_title)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenVersionDialog()
+                                        onExportFile()
                                     }
                                 )
                             }
-                            source.sha256Hex?.let { sha ->
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                            )
+                            if (kind != BinarySourceKind.LOCAL_SAF && hasLocalFile && downloadProgress == null) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_copy_sha)) },
+                                    text = { Text(stringResource(R.string.action_clear_cache)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.DeleteSweep,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
                                     onClick = {
                                         menuExpanded = false
-                                        onCopySha(sha)
+                                        onClearCache()
                                     }
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_delete)) },
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.action_delete),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
                                 onClick = {
                                     menuExpanded = false
                                     onDelete()
@@ -2930,7 +2992,7 @@ private fun BinarySourceCard(
                         }
                         BinarySourceLifecycleState.BLOCKED_NEEDS_REVIEW -> {
                             FilledTonalButton(
-                                onClick = onOpenVersionDialog,
+                                onClick = onOpenAlertReview,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -2975,7 +3037,7 @@ private fun BinarySourceCard(
                             label = stringResource(R.string.version_badge_transferred, redirected),
                             trailingLabel = stringResource(R.string.action_review),
                             accentColor = MaterialTheme.colorScheme.error,
-                            onClick = onOpenVersionDialog
+                            onClick = onOpenAlertReview
                         )
                     }
                     source.isSameTagBinaryChanged && currentTag != null -> {
@@ -2984,7 +3046,7 @@ private fun BinarySourceCard(
                             label = stringResource(R.string.version_badge_changed, currentTag),
                             trailingLabel = stringResource(R.string.action_review),
                             accentColor = MaterialTheme.colorScheme.error,
-                            onClick = onOpenVersionDialog
+                            onClick = onOpenAlertReview
                         )
                     }
                     source.isUpstreamUnavailable -> {
@@ -3001,7 +3063,7 @@ private fun BinarySourceCard(
                             label = stringResource(labelRes),
                             trailingLabel = stringResource(R.string.action_review),
                             accentColor = accent,
-                            onClick = onOpenVersionDialog
+                            onClick = onOpenAlertReview
                         )
                     }
                     lifecycleState == BinarySourceLifecycleState.READY_UPDATE_AVAILABLE && latest != null -> {
@@ -3010,7 +3072,7 @@ private fun BinarySourceCard(
                             label = stringResource(R.string.version_footer_update_to, latest),
                             trailingLabel = stringResource(R.string.action_update_short),
                             accentColor = MaterialTheme.colorScheme.primary,
-                            onClick = onOpenVersionDialog
+                            onClick = onOpenUpdatePicker
                         )
                     }
                 }

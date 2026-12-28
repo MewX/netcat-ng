@@ -225,14 +225,48 @@ class StreamScreenComposeRobolectricTest {
         composeRule.onNodeWithText("Update available → v1.9").assertIsDisplayed()
         composeRule.onAllNodesWithText("Download").onFirst().assertIsEnabled()
 
-        // Open GitHub ELF `⋮` menu and verify "View Project" is present
+        // Tapping Update footer opens Pick Version / Edit sheet directly (no Version & Updates dialog)
+        composeRule.onNodeWithText("Update available → v1.9").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Edit Source & Release").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+
+        // Open downloaded GitHub ELF `⋮` menu and verify redesigned 6-item menu & Clear Cache -> Download transition
         composeRule.onAllNodesWithContentDescription("More options")[1].performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("View Project").assertIsDisplayed()
+        composeRule.onNodeWithText("Pick Version / Edit").assertIsDisplayed()
         composeRule.onNodeWithText("Check for Updates").assertIsDisplayed()
-        // Dismiss dropdown before scrolling further
-        composeRule.onNodeWithText("Copy SHA-256").performClick()
+        composeRule.onNodeWithText("View Project").assertIsDisplayed()
+        composeRule.onNodeWithText("Export File").assertIsDisplayed()
+        composeRule.onNodeWithText("Clear Cache").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Version & Updates").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Copy SHA-256").fetchSemanticsNodes().isEmpty())
+
+        // Clearing cache deletes local blob and switches kstuff-ng from Send back to Download
+        composeRule.onNodeWithText("Clear Cache").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Update available → v1.9").fetchSemanticsNodes().isEmpty()
+        }
+        assertTrue("Local cached file should be deleted on Clear Cache", !cachedFile.exists())
+
+        // Clearing cache on an upstream-unavailable DMCA local-only orphan shows confirmation dialog
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Archived Tool"))
+        composeRule.onNodeWithText("Archived Tool").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("More options").let { nodes ->
+            // Open Archived Tool's menu (second-to-last visible card before Moved Tool)
+            val count = nodes.fetchSemanticsNodes().size
+            nodes[count - 2].performClick()
+        }
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Clear Cache").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Clear local-only copy?").assertIsDisplayed()
+        composeRule.onNodeWithText("Export File").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+        assertTrue("Cancelling orphan Clear Cache must preserve local file", cachedAlertFile.exists())
 
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Moved Tool"))
         composeRule.onNodeWithText("Moved Tool").assertIsDisplayed()
@@ -298,5 +332,79 @@ class StreamScreenComposeRobolectricTest {
         // Synchronously on Frame 0, cached "Connected • 7 ms" is displayed instead of flashing "Checking…"
         composeRule.onNodeWithText("Connected • 7 ms").assertIsDisplayed()
         assert(composeRule.onAllNodesWithText("Checking…").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun defaultStreamScreenStaysPassiveWithoutAutoProbeAndEnablesDirectSend() {
+        val app = ApplicationProvider.getApplicationContext<NetcatApplication>()
+        val cachedFile = File(app.filesDir, "pinned_blobs/src-direct/v1.0/payload.elf").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46, 9, 9, 9, 9))
+        }
+
+        // Open a real loopback listener and verify StreamScreen does NOT touch it automatically
+        val acceptedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        java.net.ServerSocket(0, 2, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            server.soTimeout = 500
+            val acceptThread = Thread {
+                runCatching {
+                    server.accept().use { acceptedCount.incrementAndGet() }
+                }
+            }.apply { start() }
+
+            val ep = EndpointEntity(
+                id = "ep-passive",
+                name = "Passive Target",
+                host = "127.0.0.1",
+                port = server.localPort,
+                bindToWifiLan = false
+            )
+            runBlocking {
+                app.container.repository.saveEndpoint(ep)
+                app.container.repository.saveBinarySource(
+                    BinarySourceEntity(
+                        id = "src-direct",
+                        name = "Direct ELF",
+                        kind = BinarySourceKind.GITHUB_RELEASE.name,
+                        uriOrUrl = "owner/direct",
+                        resolvedFileName = "payload.elf",
+                        pinnedTag = "v1.0",
+                        cachedTag = "v1.0",
+                        cachedBlobPath = cachedFile.absolutePath,
+                        sizeBytes = cachedFile.length()
+                    )
+                )
+                withTimeout(5_000) {
+                    app.container.endpointsState.first { list -> list.any { it.id == "ep-passive" } }
+                    app.container.binarySourcesState.first { list -> list.any { it.id == "src-direct" } }
+                }
+            }
+
+            composeRule.setContent {
+                NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                    StreamScreen(
+                        container = app.container,
+                        settings = AppSettingsState(
+                            onboardingCompleted = true,
+                            workspaceMode = WorkspaceMode.SIMPLE,
+                            selectedEndpointId = "ep-passive",
+                            autoCheckUpdatesDaily = false
+                        ),
+                        onOpenSettings = {},
+                        onImportPresetPack = {}
+                    )
+                }
+            }
+
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Passive Target (127.0.0.1:${server.localPort})").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Ready").assertIsDisplayed()
+            composeRule.onNodeWithText("Check").assertIsDisplayed()
+            composeRule.onAllNodesWithText("Send").onFirst().assertIsEnabled()
+
+            acceptThread.join(1_000)
+            assertTrue("StreamScreen must not auto-probe target on launch by default", acceptedCount.get() == 0)
+        }
     }
 }

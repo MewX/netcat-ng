@@ -48,6 +48,7 @@ import org.mewx.nc.ui.theme.MonoTelemetryStyle
  * Live reachability state of the active TCP target endpoint.
  */
 sealed interface TargetProbeStatus {
+    data object Standby : TargetProbeStatus
     data object Checking : TargetProbeStatus
     data class Connected(val rttMs: Long) : TargetProbeStatus
     data class NotAnswering(val reason: String? = null) : TargetProbeStatus
@@ -113,7 +114,7 @@ fun EndpointOctetBadge(
         is TargetProbeStatus.Connected -> extended.online
         is TargetProbeStatus.NotAnswering -> extended.offlineDot
         TargetProbeStatus.Checking -> extended.brandGlow
-        null -> null
+        TargetProbeStatus.Standby, null -> null
     }
     val badgeText = remember(host, port) { extractEndpointBadgeText(host, port) }
 

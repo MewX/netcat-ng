@@ -137,7 +137,6 @@
     <string name="toast_select_endpoint_first">Ajoutez ou sélectionnez d\'abord une cible</string>
     <string name="toast_ping_open">%1$s:%2$d ouvert (%3$d ms)</string>
     <string name="toast_ping_unreachable">Injoignable : %1$s</string>
-    <string name="toast_checking_remote">Vérification de %1$s…</string>
     <string name="toast_updated_remote">%1$s mis à jour (%2$s)</string>
     <string name="toast_refresh_failed">Échec de mise à jour : %1$s</string>
 
@@ -243,20 +242,10 @@
     <string name="github_picker_select_asset">Choisir le fichier à épingler</string>
     <string name="github_picker_no_assets">Aucun fichier téléchargeable dans cette version.</string>
     <string name="github_picker_pin_and_add">Épingler et ajouter</string>
-    <string name="version_badge_update">MàJ %1$s</string>
     <string name="version_badge_unpinned">Non téléchargé</string>
-    <string name="version_dialog_title">Version et mises à jour</string>
-    <string name="version_current">Version épinglée : %1$s</string>
-    <string name="version_latest_notice">Nouvelle version disponible : %1$s. %2$s reste active tant que vous ne mettez pas à jour.</string>
-    <string name="version_update_now">Mettre à jour vers %1$s</string>
-    <string name="version_keep_current">Garder %1$s</string>
-    <string name="version_rollback">Revenir à %1$s</string>
-    <string name="version_switch_other">Voir toutes les versions</string>
     <string name="version_check_updates">Vérifier les mises à jour</string>
     <string name="toast_update_available">Mise à jour dispo : %1$s (toujours en %2$s)</string>
     <string name="toast_up_to_date">Déjà à jour (%1$s)</string>
-    <string name="toast_rolled_back">Revenu à %1$s</string>
-    <string name="toast_version_pinned">%1$s épinglé (%2$s)</string>
     <string name="action_more_options">Plus d\'options</string>
     <string name="action_resend">Renvoyer</string>
     <string name="action_export_log">Exporter le journal</string>
@@ -272,7 +261,6 @@
     <string name="version_remote_hash_label">Fichier distant : %1$s</string>
     <string name="version_accept_replace">Accepter et remplacer (%1$s)</string>
     <string name="version_removed_notice">La version %1$s n\'est plus disponible en amont. Votre copie locale reste intacte et prête à l\'envoi.</string>
-    <string name="version_export_backup">Exporter la sauvegarde locale</string>
     <string name="toast_same_tag_changed">Attention : le binaire %1$s a changé en amont (copie locale conservée)</string>
     <string name="toast_upstream_removed">%1$s retiré en amont — la copie locale est intacte</string>
     <string name="toast_backup_exported">Sauvegarde locale exportée : %1$s</string>
@@ -293,13 +281,10 @@
     <string name="version_dmca_notice_cached">L\'accès distant à %1$s est bloqué (HTTP 451 / DMCA). Votre copie locale reste intacte, utilisable hors ligne et exportable en sauvegarde.</string>
     <string name="version_dmca_notice_nocache">Le dépôt %1$s est bloqué en amont (HTTP 451 / DMCA) et aucune copie locale n\'est en cache. Modifiez l\'URL vers un miroir fiable ou supprimez cette entrée.</string>
     <string name="version_removed_notice_nocache">Le dépôt %1$s est indisponible (HTTP 404) et aucune copie locale n\'est en cache. Modifiez l\'URL du dépôt ou supprimez cette entrée.</string>
-    <string name="version_change_repo">Modifier l\'URL du dépôt</string>
-    <string name="version_change_repo_hint">owner/repo ou URL Git</string>
     <string name="toast_repo_transferred">Attention : %1$s déplacé vers %2$s — vérifiez avant téléchargement</string>
     <string name="toast_dmca_cached">%1$s bloqué en amont (451) — copie locale intacte</string>
     <string name="toast_dmca_nocache">%1$s bloqué en amont (451) et sans copie locale</string>
     <string name="toast_upstream_removed_nocache">%1$s introuvable en amont (404) et sans copie locale</string>
-    <string name="toast_repo_migrated">Dépôt mis à jour vers %1$s</string>
     <string name="target_dialog_edit_title">Modifier la cible</string>
     <string name="target_action_edit">Modifier l\'IP et le port</string>
     <string name="target_status_checking">Vérification…</string>
@@ -326,8 +311,6 @@
     <string name="status_ready">Prêt</string>
     <string name="status_downloading_pct">Téléchargement %1$s • %2$s</string>
     <string name="version_footer_update_to">Mise à jour disponible → %1$s</string>
-    <string name="toast_downloaded_ready">%1$s (%2$s) téléchargé — prêt à envoyer</string>
-    <string name="toast_batch_download_done">%1$d fichiers téléchargés — prêt</string>
     <string name="toast_batch_updates_found">%1$d sur %2$d fichiers ont une mise à jour</string>
     <string name="toast_batch_alerts_found">%1$d fichiers ont des alertes à vérifier</string>
     <string name="toast_batch_up_to_date">Les %1$d fichiers téléchargés sont à jour</string>
@@ -434,7 +417,7 @@
     <string name="github_picker_release_notes">Notes de version</string>
     <string name="github_picker_show_more">Afficher tout</string>
     <string name="github_picker_show_less">Réduire</string>
-    <string name="github_picker_multi_asset_notice">Cette version contient %1$d fichiers. Consultez les notes ci-dessus et sélectionnez la variante adaptée à votre cible.</string>
+    <string name="github_picker_multi_asset_notice">Cette version contient %1$d fichiers. Consultez les notes ci-dessous et sélectionnez la variante adaptée à votre cible.</string>
     <string name="github_picker_consolidated_notice">La version %1$s a modifié le nom du fichier (auparavant %2$s). Vérifiez les notes avant de mettre à jour.</string>
     <string name="github_picker_select_elf_asset">Choisir un fichier ELF</string>
     <string name="github_picker_show_other_files">Afficher les autres fichiers (%1$d)</string>
@@ -442,6 +425,21 @@
     <string name="github_picker_select_file_cta">Sélectionner un fichier</string>
     <string name="github_picker_pin_and_download">Épingler et télécharger</string>
     <string name="action_rename_edit">Renommer / Modifier</string>
-    <string name="toast_source_metadata_saved">Modifications enregistrées pour %1$s</string>
-    <string name="toast_multiple_payloads_choose">%1$s propose plusieurs fichiers dans %2$s — veuillez choisir</string>
+    <string name="action_pick_version_edit">Version / Modifier</string>
+    <string name="action_export_file">Exporter le fichier</string>
+    <string name="action_clear_cache">Vider le cache</string>
+    <string name="action_replace">Remplacer</string>
+    <string name="orphan_clear_cache_confirm_title">Supprimer la copie locale unique ?</string>
+    <string name="orphan_clear_cache_confirm_body">%1$s n\'est plus disponible en amont. Vider le cache supprimera votre seule copie hors ligne et elle risque de ne plus être téléchargeable.</string>
+    <string name="orphan_replace_confirm_title">Remplacer la copie locale unique ?</string>
+    <string name="orphan_replace_confirm_body">%1$s (%2$s) n\'est plus disponible en amont. La remplacer écrasera votre seule copie hors ligne et elle risque de ne plus être téléchargeable.</string>
+    <string name="target_status_ready">Prêt</string>
+    <string name="target_action_check">Tester</string>
+    <string name="toast_transfer_already_active">Un transfert est déjà en cours</string>
+    <string name="toast_target_busy_settling">La cible est occupée ou en stabilisation — veuillez patienter</string>
+    <string name="settings_reply_wait_title">Attente de réponse après EOF (-q)</string>
+    <string name="settings_reply_wait_subtitle">0s ferme aussitôt après EOF (nc -q 0 / NetCat GUI) ; augmenter uniquement si le pair répond</string>
+    <string name="settings_reply_wait_none">0s (nc -q 0)</string>
+    <string name="settings_auto_probe_title">Vérifier la cible automatiquement</string>
+    <string name="settings_auto_probe_subtitle">Laisser désactivé pour éviter les sondes TCP de 0 octet vers les écouteurs à usage unique</string>
 </resources>

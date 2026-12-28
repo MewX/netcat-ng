@@ -137,7 +137,6 @@
     <string name="toast_select_endpoint_first">Bitte zuerst einen Ziel-Endpunkt auswählen</string>
     <string name="toast_ping_open">%1$s:%2$d erreichbar (%3$d ms)</string>
     <string name="toast_ping_unreachable">Nicht erreichbar: %1$s</string>
-    <string name="toast_checking_remote">Prüfe %1$s…</string>
     <string name="toast_updated_remote">%1$s aktualisiert (%2$s)</string>
     <string name="toast_refresh_failed">Aktualisierung fehlgeschlagen: %1$s</string>
 
@@ -243,20 +242,10 @@
     <string name="github_picker_select_asset">Datei zum Fixieren wählen</string>
     <string name="github_picker_no_assets">Keine herunterladbaren Dateien in diesem Release.</string>
     <string name="github_picker_pin_and_add">Fixieren &amp; hinzufügen</string>
-    <string name="version_badge_update">Update %1$s</string>
     <string name="version_badge_unpinned">Nicht geladen</string>
-    <string name="version_dialog_title">Version &amp; Updates</string>
-    <string name="version_current">Fixierte Version: %1$s</string>
-    <string name="version_latest_notice">Neuere Version verfügbar: %1$s. %2$s bleibt aktiv, bis du ein Update wählst.</string>
-    <string name="version_update_now">Auf %1$s aktualisieren</string>
-    <string name="version_keep_current">%1$s behalten</string>
-    <string name="version_rollback">Zurück zu %1$s</string>
-    <string name="version_switch_other">Alle Releases anzeigen</string>
     <string name="version_check_updates">Auf Updates prüfen</string>
     <string name="toast_update_available">Update verfügbar: %1$s (nutzt weiter %2$s)</string>
     <string name="toast_up_to_date">Bereits aktuell (%1$s)</string>
-    <string name="toast_rolled_back">Zurückgesetzt auf %1$s</string>
-    <string name="toast_version_pinned">%1$s fixiert (%2$s)</string>
     <string name="action_more_options">Weitere Optionen</string>
     <string name="action_resend">Erneut senden</string>
     <string name="action_export_log">Sitzungslog exportieren</string>
@@ -272,7 +261,6 @@
     <string name="version_remote_hash_label">Entfernte Datei: %1$s</string>
     <string name="version_accept_replace">Prüfen &amp; ersetzen (%1$s)</string>
     <string name="version_removed_notice">Release %1$s ist in der Quelle nicht mehr verfügbar. Deine lokale Kopie ist intakt und sendebereit.</string>
-    <string name="version_export_backup">Lokales Backup exportieren</string>
     <string name="toast_same_tag_changed">Warnung: %1$s-Datei wurde extern geändert (lokale Kopie bleibt)</string>
     <string name="toast_upstream_removed">%1$s extern entfernt — lokale Kopie ist intakt</string>
     <string name="toast_backup_exported">Lokales Backup exportiert: %1$s</string>
@@ -293,13 +281,10 @@
     <string name="version_dmca_notice_cached">Der Zugriff auf %1$s ist extern gesperrt (HTTP 451 / DMCA). Deine lokale Kopie ist intakt, offline sendebereit und kann als Backup exportiert werden.</string>
     <string name="version_dmca_notice_nocache">Repository %1$s ist extern gesperrt (HTTP 451 / DMCA) und es existiert keine lokale Kopie. Ändere die Repository-URL auf einen vertrauenswürdigen Mirror oder lösche den Eintrag.</string>
     <string name="version_removed_notice_nocache">Repository %1$s ist nicht verfügbar (HTTP 404) und es existiert keine lokale Kopie. Ändere die Repository-URL oder lösche den Eintrag.</string>
-    <string name="version_change_repo">Repository-URL ändern</string>
-    <string name="version_change_repo_hint">owner/repo oder Git-URL</string>
     <string name="toast_repo_transferred">Warnung: %1$s wurde zu %2$s verschoben — bitte vor Download prüfen</string>
     <string name="toast_dmca_cached">%1$s extern gesperrt (451) — lokale Kopie ist intakt</string>
     <string name="toast_dmca_nocache">%1$s extern gesperrt (451) und keine lokale Kopie vorhanden</string>
     <string name="toast_upstream_removed_nocache">%1$s nicht gefunden (404) und keine lokale Kopie vorhanden</string>
-    <string name="toast_repo_migrated">Repository aktualisiert auf %1$s</string>
     <string name="target_dialog_edit_title">Ziel bearbeiten</string>
     <string name="target_action_edit">IP &amp; Port bearbeiten</string>
     <string name="target_status_checking">Prüfe…</string>
@@ -326,8 +311,6 @@
     <string name="status_ready">Bereit</string>
     <string name="status_downloading_pct">Lädt %1$s • %2$s</string>
     <string name="version_footer_update_to">Update verfügbar → %1$s</string>
-    <string name="toast_downloaded_ready">%1$s (%2$s) geladen — bereit zum Senden</string>
-    <string name="toast_batch_download_done">%1$d Dateien geladen — bereit</string>
     <string name="toast_batch_updates_found">%1$d von %2$d geprüften Dateien haben Updates</string>
     <string name="toast_batch_alerts_found">%1$d Dateien haben Hinweise zum Prüfen</string>
     <string name="toast_batch_up_to_date">Alle %1$d geladenen Dateien sind aktuell</string>
@@ -434,7 +417,7 @@
     <string name="github_picker_release_notes">Versionshinweise</string>
     <string name="github_picker_show_more">Vollständige Hinweise</string>
     <string name="github_picker_show_less">Einklappen</string>
-    <string name="github_picker_multi_asset_notice">Dieses Release enthält %1$d Dateien. Prüfen Sie die Versionshinweise oben und wählen Sie den passenden Build für Ihr Zielgerät.</string>
+    <string name="github_picker_multi_asset_notice">Dieses Release enthält %1$d Dateien. Prüfen Sie die Versionshinweise unten und wählen Sie den passenden Build für Ihr Zielgerät.</string>
     <string name="github_picker_consolidated_notice">Release %1$s hat die Dateibenennung geändert (zuvor %2$s). Prüfen Sie die Hinweise vor dem Aktualisieren.</string>
     <string name="github_picker_select_elf_asset">ELF-Datei auswählen</string>
     <string name="github_picker_show_other_files">Weitere Release-Dateien anzeigen (%1$d)</string>
@@ -442,6 +425,21 @@
     <string name="github_picker_select_file_cta">Datei auswählen</string>
     <string name="github_picker_pin_and_download">Anheften &amp; Laden</string>
     <string name="action_rename_edit">Umbenennen / Bearbeiten</string>
-    <string name="toast_source_metadata_saved">Änderungen an %1$s gespeichert</string>
-    <string name="toast_multiple_payloads_choose">%1$s enthält mehrere Dateien in %2$s — bitte auswählen</string>
+    <string name="action_pick_version_edit">Version wählen / Bearbeiten</string>
+    <string name="action_export_file">Datei exportieren</string>
+    <string name="action_clear_cache">Cache leeren</string>
+    <string name="action_replace">Ersetzen</string>
+    <string name="orphan_clear_cache_confirm_title">Lokale Einzelkopie löschen?</string>
+    <string name="orphan_clear_cache_confirm_body">%1$s ist extern nicht mehr verfügbar. Das Leeren des Caches entfernt deine einzige Offline-Kopie und sie lässt sich eventuell nicht erneut laden.</string>
+    <string name="orphan_replace_confirm_title">Lokale Einzelkopie ersetzen?</string>
+    <string name="orphan_replace_confirm_body">%1$s (%2$s) ist extern nicht mehr verfügbar. Beim Ersetzen wird deine einzige Offline-Kopie überschrieben und lässt sich eventuell nicht erneut laden.</string>
+    <string name="target_status_ready">Bereit</string>
+    <string name="target_action_check">Prüfen</string>
+    <string name="toast_transfer_already_active">Eine Übertragung läuft bereits</string>
+    <string name="toast_target_busy_settling">Ziel ist beschäftigt oder in Abklingzeit — bitte kurz warten</string>
+    <string name="settings_reply_wait_title">Antwort-Wartezeit nach EOF (-q)</string>
+    <string name="settings_reply_wait_subtitle">0s schließt direkt nach EOF (nc -q 0 / NetCat GUI); nur erhöhen, wenn die Gegenseite antwortet</string>
+    <string name="settings_reply_wait_none">0s (nc -q 0)</string>
+    <string name="settings_auto_probe_title">Erreichbarkeit automatisch prüfen</string>
+    <string name="settings_auto_probe_subtitle">Deaktiviert lassen, um keine ungefragten 0-Byte-TCP-Probes an Einmal-Listener zu senden</string>
 </resources>

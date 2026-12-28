@@ -4,11 +4,11 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 import org.mewx.nc.data.MultiplePayloadAssetsException
 import org.mewx.nc.data.NetcatRepository
 import org.mewx.nc.data.RemoteSourceVersionManager
@@ -131,6 +132,7 @@ class TransferCoordinator(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val transferMutex = Mutex()
+    private val transferInFlight = AtomicBoolean(false)
 
     private val versionManager = RemoteSourceVersionManager(
         storageRootDir = File(appContext.filesDir, "pinned_blobs"),
@@ -425,6 +427,21 @@ class TransferCoordinator(
     }
 
     /**
+     * Deletes locally cached binaries for a remote source and reverts its state to `NOT_DOWNLOADED`
+     * so the UI action switches from `Send` back to `Download`.
+     */
+    fun clearLocalCache(
+        source: BinarySourceEntity,
+        onResult: (Result<BinarySourceEntity>) -> Unit = {}
+    ) {
+        if (source.id in _activeDownloads.value) return
+        scope.launch {
+            val result = runCatching { versionManager.clearLocalCache(source) }
+            onResult(result)
+        }
+    }
+
+    /**
      * Exports the local pinned copy to a user-chosen SAF [Uri] for safe offline backup.
      */
     suspend fun exportLocalCopy(source: BinarySourceEntity, destinationUri: Uri): Result<Long> = runCatching {
@@ -442,162 +459,207 @@ class TransferCoordinator(
         overrideWaitForPortSec: Int? = null,
         overrideHalfClose: Boolean? = null,
         advancedOptions: StreamSendOptions = StreamSendOptions()
-    ) {
-        val previousJob = currentJob
+    ): Boolean {
+        if (!transferInFlight.compareAndSet(false, true)) {
+            return false
+        }
         val targetStr = NetcatAddresses.formatHostPort(endpoint.host, endpoint.port)
         val waitSec = overrideWaitForPortSec ?: endpoint.waitForPortTimeoutSec
         val halfClose = overrideHalfClose ?: endpoint.halfCloseOnEof
         val replyTimeoutMs = advancedOptions.readReplyTimeoutMs ?: endpoint.readReplyTimeoutMs
 
-        currentJob = scope.launch {
-            previousJob?.cancelAndJoin()
-            transferMutex.withLock {
-                _state.value = ActiveTransferUiState(
-                    phase = TransferPhase.PREPARING,
-                    title = source.name,
-                    targetLabel = targetStr,
-                    statusLine = "Preparing source…",
-                    versionTag = source.activeVersionTag,
-                    fileName = source.resolvedFileName.takeIf { it.isNotBlank() },
-                    progressFraction = -1f
-                )
-                TransferForegroundService.startOrUpdate(appContext, "Streaming ${source.name}", "Preparing → $targetStr")
+        val releasedFlag = AtomicBoolean(false)
+        fun releaseFlightLock(ownerJob: Job?) {
+            if (releasedFlag.compareAndSet(false, true)) {
+                if (ownerJob == null || currentJob === ownerJob) {
+                    currentJob = null
+                }
+                transferInFlight.set(false)
+            }
+        }
 
-                var touchedTarget = false
-                try {
-                    val resolved = resolveSourceStream(source)
-                    val activeSource = resolved.updatedSource
-                    val totalBytes = resolved.totalBytes
-                    val opener = resolved.opener
-                    val sentVersion = activeSource.activeVersionTag
-                    val sentFileName = activeSource.resolvedFileName.takeIf { it.isNotBlank() }
-                    _state.update { it.copy(versionTag = sentVersion, fileName = sentFileName) }
+        val launched = scope.launch(start = CoroutineStart.LAZY) {
+            val selfJob = coroutineContext[Job]
+            try {
+                transferMutex.withLock {
+                    _state.value = ActiveTransferUiState(
+                        phase = TransferPhase.PREPARING,
+                        title = source.name,
+                        targetLabel = targetStr,
+                        statusLine = "Preparing source…",
+                        versionTag = source.activeVersionTag,
+                        fileName = source.resolvedFileName.takeIf { it.isNotBlank() },
+                        progressFraction = -1f
+                    )
+                    TransferForegroundService.startOrUpdate(appContext, "Streaming ${source.name}", "Preparing → $targetStr")
 
-                    touchedTarget = true
-                    val eventFlow = if (advancedOptions.protocol == TransportProtocol.UDP) {
-                        udpSender.sendStream(
-                            config = UdpSendConfig(
+                    var touchedTarget = false
+                    var terminalState: ActiveTransferUiState? = null
+                    try {
+                        val resolved = resolveSourceStream(source)
+                        val activeSource = resolved.updatedSource
+                        val totalBytes = resolved.totalBytes
+                        val opener = resolved.opener
+                        val sentVersion = activeSource.activeVersionTag
+                        val sentFileName = activeSource.resolvedFileName.takeIf { it.isNotBlank() }
+                        _state.update { it.copy(versionTag = sentVersion, fileName = sentFileName) }
+
+                        touchedTarget = true
+                        val eventFlow = if (advancedOptions.protocol == TransportProtocol.UDP) {
+                            udpSender.sendStream(
+                                config = UdpSendConfig(
+                                    host = endpoint.host,
+                                    port = endpoint.port,
+                                    interPacketDelayMs = advancedOptions.chunkDelayMs,
+                                    readReplyTimeoutMs = replyTimeoutMs,
+                                    bindToWifiLan = endpoint.bindToWifiLan,
+                                    ipFamily = advancedOptions.ipFamily,
+                                    sourceAddress = advancedOptions.sourceAddress,
+                                    sourcePort = advancedOptions.sourcePort
+                                ),
+                                totalBytes = totalBytes,
+                                openInputStream = opener
+                            )
+                        } else {
+                            val config = TcpSendConfig(
                                 host = endpoint.host,
                                 port = endpoint.port,
-                                interPacketDelayMs = advancedOptions.chunkDelayMs,
+                                connectTimeoutMs = advancedOptions.connectTimeoutMs,
+                                halfCloseOnEof = halfClose,
                                 readReplyTimeoutMs = replyTimeoutMs,
+                                waitForPortTimeoutSec = waitSec,
                                 bindToWifiLan = endpoint.bindToWifiLan,
                                 ipFamily = advancedOptions.ipFamily,
                                 sourceAddress = advancedOptions.sourceAddress,
-                                sourcePort = advancedOptions.sourcePort
-                            ),
-                            totalBytes = totalBytes,
-                            openInputStream = opener
-                        )
-                    } else {
-                        val config = TcpSendConfig(
-                            host = endpoint.host,
-                            port = endpoint.port,
-                            connectTimeoutMs = advancedOptions.connectTimeoutMs,
-                            halfCloseOnEof = halfClose,
-                            readReplyTimeoutMs = replyTimeoutMs,
-                            waitForPortTimeoutSec = waitSec,
-                            bindToWifiLan = endpoint.bindToWifiLan,
-                            ipFamily = advancedOptions.ipFamily,
-                            sourceAddress = advancedOptions.sourceAddress,
-                            sourcePort = advancedOptions.sourcePort,
-                            chunkDelayMs = advancedOptions.chunkDelayMs,
-                            tlsConfig = advancedOptions.tlsConfig,
-                            proxyConfig = advancedOptions.proxyConfig
-                        )
-                        sender.sendStream(config, totalBytes, opener)
-                    }
-
-                    var lastCompleted: TransferEvent.Completed? = null
-                    var lastFailure: TransferEvent.Failed? = null
-
-                    eventFlow.collect { ev ->
-                        when (ev) {
-                            is TransferEvent.WaitingForPort -> {
-                                val frac = if (ev.timeoutMs > 0) (ev.elapsedMs.toFloat() / ev.timeoutMs).coerceIn(0f, 1f) else -1f
-                                val detail = "Waiting for $targetStr (attempt #${ev.attempt})…"
-                                _state.update {
-                                    it.copy(
-                                        phase = TransferPhase.WAITING_FOR_PORT,
-                                        statusLine = detail,
-                                        versionTag = sentVersion,
-                                        fileName = sentFileName,
-                                        progressFraction = frac
-                                    )
-                                }
-                                TransferForegroundService.startOrUpdate(appContext, "Waiting for port", detail)
-                            }
-                            is TransferEvent.Connecting -> {
-                                _state.update {
-                                    it.copy(
-                                        phase = TransferPhase.PREPARING,
-                                        statusLine = "Connecting to $targetStr…",
-                                        versionTag = sentVersion,
-                                        fileName = sentFileName,
-                                        progressFraction = -1f
-                                    )
-                                }
-                            }
-                            is TransferEvent.Streaming -> {
-                                val pct = if (ev.fraction >= 0f) (ev.fraction * 100).toInt() else -1
-                                val speed = HexCodec.formatSpeedReadable(ev.bytesPerSec)
-                                val bytesTxt = if (ev.totalBytes > 0) {
-                                    "${HexCodec.formatBytesReadable(ev.bytesSent)} / ${HexCodec.formatBytesReadable(ev.totalBytes)}"
-                                } else {
-                                    HexCodec.formatBytesReadable(ev.bytesSent)
-                                }
-                                _state.update {
-                                    it.copy(
-                                        phase = TransferPhase.STREAMING,
-                                        statusLine = "Streaming to $targetStr",
-                                        versionTag = sentVersion,
-                                        fileName = sentFileName,
-                                        progressFraction = ev.fraction,
-                                        speedLabel = speed,
-                                        bytesLabel = bytesTxt
-                                    )
-                                }
-                                TransferForegroundService.startOrUpdate(appContext, "Streaming ${activeSource.name}", "$bytesTxt • $speed", pct)
-                            }
-                            is TransferEvent.WaitingReply -> {
-                                _state.update { it.copy(statusLine = "EOF sent (half-closed) • awaiting reply…", progressFraction = 1f) }
-                            }
-                            is TransferEvent.Completed -> lastCompleted = ev
-                            is TransferEvent.Failed -> lastFailure = ev
-                        }
-                    }
-
-                    val err = lastFailure
-                    val done = lastCompleted
-                    if (err != null) {
-                        val diag = LocalNetworkPermissionGuard.buildTimeoutDiagnostic(
-                            host = endpoint.host,
-                            isLocalNetworkGranted = LocalNetworkPermissionGuard.isGranted(appContext)
-                        )
-                        val fullMsg = if (diag != null) "${err.message}\n$diag" else err.message
-                        _state.update {
-                            it.copy(phase = TransferPhase.FAILED, statusLine = "Transfer failed", errorDetail = fullMsg)
-                        }
-                        repository.recordHistory(
-                            TransferHistoryEntity(
-                                direction = TransferDirection.SEND_FILE.name,
-                                title = activeSource.name,
-                                host = endpoint.host,
-                                port = endpoint.port,
-                                bytesTransferred = 0L,
-                                durationMs = 0L,
-                                sourceId = activeSource.id.takeIf { it != "share-temp" },
-                                endpointId = endpoint.id,
-                                succeeded = false,
-                                errorMessage = fullMsg,
-                                versionTag = sentVersion
+                                sourcePort = advancedOptions.sourcePort,
+                                chunkDelayMs = advancedOptions.chunkDelayMs,
+                                tlsConfig = advancedOptions.tlsConfig,
+                                proxyConfig = advancedOptions.proxyConfig
                             )
-                        )
-                    } else if (done != null) {
-                        val replyUtf8 = if (done.replyBytes.isNotEmpty()) done.replyBytes.toString(Charsets.UTF_8) else null
-                        val replyHex = if (done.replyBytes.isNotEmpty()) HexCodec.encode(done.replyBytes) else null
-                        _state.update {
-                            it.copy(
+                            sender.sendStream(config, totalBytes, opener)
+                        }
+
+                        var lastCompleted: TransferEvent.Completed? = null
+                        var lastFailure: TransferEvent.Failed? = null
+
+                        eventFlow.collect { ev ->
+                            when (ev) {
+                                is TransferEvent.WaitingForPort -> {
+                                    val frac = if (ev.timeoutMs > 0) (ev.elapsedMs.toFloat() / ev.timeoutMs).coerceIn(0f, 1f) else -1f
+                                    val detail = "Waiting for $targetStr (attempt #${ev.attempt})…"
+                                    _state.update {
+                                        it.copy(
+                                            phase = TransferPhase.WAITING_FOR_PORT,
+                                            statusLine = detail,
+                                            versionTag = sentVersion,
+                                            fileName = sentFileName,
+                                            progressFraction = frac
+                                        )
+                                    }
+                                    TransferForegroundService.startOrUpdate(appContext, "Waiting for port", detail)
+                                }
+                                is TransferEvent.Connecting -> {
+                                    _state.update {
+                                        it.copy(
+                                            phase = TransferPhase.PREPARING,
+                                            statusLine = "Connecting to $targetStr…",
+                                            versionTag = sentVersion,
+                                            fileName = sentFileName,
+                                            progressFraction = -1f
+                                        )
+                                    }
+                                }
+                                is TransferEvent.Streaming -> {
+                                    val pct = if (ev.fraction >= 0f) (ev.fraction * 100).toInt() else -1
+                                    val speed = HexCodec.formatSpeedReadable(ev.bytesPerSec)
+                                    val bytesTxt = if (ev.totalBytes > 0) {
+                                        "${HexCodec.formatBytesReadable(ev.bytesSent)} / ${HexCodec.formatBytesReadable(ev.totalBytes)}"
+                                    } else {
+                                        HexCodec.formatBytesReadable(ev.bytesSent)
+                                    }
+                                    _state.update {
+                                        it.copy(
+                                            phase = TransferPhase.STREAMING,
+                                            statusLine = "Streaming to $targetStr",
+                                            versionTag = sentVersion,
+                                            fileName = sentFileName,
+                                            progressFraction = ev.fraction,
+                                            speedLabel = speed,
+                                            bytesLabel = bytesTxt
+                                        )
+                                    }
+                                    TransferForegroundService.startOrUpdate(appContext, "Streaming ${activeSource.name}", "$bytesTxt • $speed", pct)
+                                }
+                                is TransferEvent.WaitingReply -> {
+                                    _state.update { it.copy(statusLine = "EOF sent (half-closed) • awaiting reply…", progressFraction = 1f) }
+                                }
+                                is TransferEvent.Completed -> lastCompleted = ev
+                                is TransferEvent.Failed -> lastFailure = ev
+                            }
+                        }
+
+                        val err = lastFailure
+                        val done = lastCompleted
+                        if (err != null) {
+                            val diag = LocalNetworkPermissionGuard.buildTimeoutDiagnostic(
+                                host = endpoint.host,
+                                isLocalNetworkGranted = LocalNetworkPermissionGuard.isGranted(appContext)
+                            )
+                            val fullMsg = if (diag != null) "${err.message}\n$diag" else err.message
+                            repository.recordHistory(
+                                TransferHistoryEntity(
+                                    direction = TransferDirection.SEND_FILE.name,
+                                    title = activeSource.name,
+                                    host = endpoint.host,
+                                    port = endpoint.port,
+                                    bytesTransferred = 0L,
+                                    durationMs = 0L,
+                                    sourceId = activeSource.id.takeIf { it != "share-temp" },
+                                    endpointId = endpoint.id,
+                                    succeeded = false,
+                                    errorMessage = fullMsg,
+                                    versionTag = sentVersion
+                                )
+                            )
+                            terminalState = _state.value.copy(
+                                phase = TransferPhase.FAILED,
+                                statusLine = "Transfer failed",
+                                errorDetail = fullMsg
+                            )
+                        } else if (done != null) {
+                            val replyUtf8 = if (done.replyBytes.isNotEmpty()) done.replyBytes.toString(Charsets.UTF_8) else null
+                            val replyHex = if (done.replyBytes.isNotEmpty()) HexCodec.encode(done.replyBytes) else null
+                            // Only refresh stored hash/size for mutable local SAF files; never silently
+                            // overwrite pinned hashes belonging to GITHUB_RELEASE or HTTPS_URL sources.
+                            if (activeSource.id != "share-temp" &&
+                                activeSource.kindEnum() == BinarySourceKind.LOCAL_SAF &&
+                                (activeSource.sha256Hex != done.sha256Hex || activeSource.sizeBytes != done.bytesSent)
+                            ) {
+                                repository.saveBinarySource(
+                                    activeSource.copy(
+                                        sha256Hex = done.sha256Hex,
+                                        sizeBytes = done.bytesSent,
+                                        updatedAtMs = System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                            repository.recordHistory(
+                                TransferHistoryEntity(
+                                    direction = TransferDirection.SEND_FILE.name,
+                                    title = activeSource.name,
+                                    host = endpoint.host,
+                                    port = endpoint.port,
+                                    bytesTransferred = done.bytesSent,
+                                    durationMs = done.durationMs,
+                                    sha256Hex = done.sha256Hex,
+                                    replyPreview = replyUtf8?.take(512),
+                                    sourceId = activeSource.id.takeIf { it != "share-temp" },
+                                    endpointId = endpoint.id,
+                                    succeeded = true,
+                                    versionTag = sentVersion
+                                )
+                            )
+                            terminalState = _state.value.copy(
                                 phase = TransferPhase.COMPLETED,
                                 statusLine = "Sent ${HexCodec.formatBytesReadable(done.bytesSent)} in ${done.durationMs} ms",
                                 progressFraction = 1f,
@@ -610,52 +672,33 @@ class TransferCoordinator(
                                 replyPreviewHex = replyHex
                             )
                         }
-                        // Only refresh stored hash/size for mutable local SAF files; never silently
-                        // overwrite pinned hashes belonging to GITHUB_RELEASE or HTTPS_URL sources.
-                        if (activeSource.id != "share-temp" &&
-                            activeSource.kindEnum() == BinarySourceKind.LOCAL_SAF &&
-                            (activeSource.sha256Hex != done.sha256Hex || activeSource.sizeBytes != done.bytesSent)
-                        ) {
-                            repository.saveBinarySource(
-                                activeSource.copy(
-                                    sha256Hex = done.sha256Hex,
-                                    sizeBytes = done.bytesSent,
-                                    updatedAtMs = System.currentTimeMillis()
-                                )
-                            )
-                        }
-                        repository.recordHistory(
-                            TransferHistoryEntity(
-                                direction = TransferDirection.SEND_FILE.name,
-                                title = activeSource.name,
-                                host = endpoint.host,
-                                port = endpoint.port,
-                                bytesTransferred = done.bytesSent,
-                                durationMs = done.durationMs,
-                                sha256Hex = done.sha256Hex,
-                                replyPreview = replyUtf8?.take(512),
-                                sourceId = activeSource.id.takeIf { it != "share-temp" },
-                                endpointId = endpoint.id,
-                                succeeded = true,
-                                versionTag = sentVersion
-                            )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        val msg = t.message ?: t.javaClass.simpleName
+                        terminalState = _state.value.copy(
+                            phase = TransferPhase.FAILED,
+                            statusLine = "Preparation failed",
+                            errorDetail = msg
                         )
+                    } finally {
+                        if (touchedTarget) {
+                            // Give single-threaded listeners / newly spawned payloads a quiet settle window
+                            // before automatic background reachability probes touch this host:port again.
+                            targetGate.markSettling(endpoint.host, endpoint.port)
+                        }
+                        TransferForegroundService.stop(appContext)
+                        releaseFlightLock(selfJob)
+                        terminalState?.let { next -> _state.value = next }
                     }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    val msg = t.message ?: t.javaClass.simpleName
-                    _state.update { it.copy(phase = TransferPhase.FAILED, statusLine = "Preparation failed", errorDetail = msg) }
-                } finally {
-                    if (touchedTarget) {
-                        // Give single-threaded listeners / newly spawned payloads a quiet settle window
-                        // before automatic background reachability probes touch this host:port again.
-                        targetGate.markSettling(endpoint.host, endpoint.port)
-                    }
-                    TransferForegroundService.stop(appContext)
                 }
+            } finally {
+                releaseFlightLock(selfJob)
             }
         }
+        currentJob = launched
+        launched.start()
+        return true
     }
 
     fun sendSharedUri(
@@ -664,8 +707,9 @@ class TransferCoordinator(
         displayName: String,
         sizeBytes: Long,
         overrideWaitForPortSec: Int? = null,
-        overrideHalfClose: Boolean? = null
-    ) {
+        overrideHalfClose: Boolean? = null,
+        overrideReadReplyMs: Int? = null
+    ): Boolean {
         val tempSource = BinarySourceEntity(
             id = "share-temp",
             name = displayName,
@@ -674,136 +718,173 @@ class TransferCoordinator(
             resolvedFileName = displayName,
             sizeBytes = sizeBytes
         )
-        sendBinarySource(endpoint, tempSource, overrideWaitForPortSec, overrideHalfClose)
+        return sendBinarySource(
+            endpoint = endpoint,
+            source = tempSource,
+            overrideWaitForPortSec = overrideWaitForPortSec,
+            overrideHalfClose = overrideHalfClose,
+            advancedOptions = StreamSendOptions(readReplyTimeoutMs = overrideReadReplyMs)
+        )
     }
 
     fun runFlow(
         flowWithSteps: FlowWithSteps,
         endpoints: List<EndpointEntity>,
         sources: List<BinarySourceEntity>,
-        fallbackEndpoint: EndpointEntity?
-    ) {
-        val previousJob = currentJob
+        fallbackEndpoint: EndpointEntity?,
+        overrideReadReplyMs: Int? = null
+    ): Boolean {
+        if (!transferInFlight.compareAndSet(false, true)) {
+            return false
+        }
         val endpointsById = endpoints.associateBy { it.id }
         val sourcesById = sources.associateBy { it.id }
 
-        currentJob = scope.launch {
-            previousJob?.cancelAndJoin()
-            transferMutex.withLock {
-                val ordered = flowWithSteps.orderedSteps
-                _state.value = ActiveTransferUiState(
-                    phase = TransferPhase.RUNNING_FLOW,
-                    title = flowWithSteps.flow.name,
-                    targetLabel = "${ordered.size} steps",
-                    statusLine = "Preparing flow…",
-                    flowStepIndex = 0,
-                    flowTotalSteps = ordered.size
-                )
-                TransferForegroundService.startOrUpdate(appContext, "Flow: ${flowWithSteps.flow.name}", "Preparing…")
+        val releasedFlag = AtomicBoolean(false)
+        fun releaseFlightLock(ownerJob: Job?) {
+            if (releasedFlag.compareAndSet(false, true)) {
+                if (ownerJob == null || currentJob === ownerJob) {
+                    currentJob = null
+                }
+                transferInFlight.set(false)
+            }
+        }
 
-                val touchedTargets = LinkedHashSet<Pair<String, Int>>()
-                try {
-                    val specs = ordered.mapIndexed { idx, step ->
-                        val ep = step.endpointId?.takeIf { it.isNotBlank() }?.let { endpointsById[it] } ?: fallbackEndpoint
-                        when (step.stepTypeEnum()) {
-                            FlowStepType.WAIT_FOR_PORT -> {
-                                requireNotNull(ep) { "Step ${idx + 1} (Connect) requires an active target" }
-                                touchedTargets += (ep.host to ep.port)
-                                FlowStepSpec.WaitForPort(
-                                    label = "Connect ${ep.host}:${ep.port}",
-                                    host = ep.host,
-                                    port = ep.port,
-                                    timeoutSec = step.timeoutSec.coerceAtLeast(1),
-                                    bindToWifiLan = ep.bindToWifiLan
-                                )
-                            }
-                            FlowStepType.SEND_SOURCE -> {
-                                requireNotNull(ep) { "Step ${idx + 1} (Send File) requires an active target" }
-                                touchedTargets += (ep.host to ep.port)
-                                val src = step.sourceId?.let { sourcesById[it] }
-                                    ?: error("Step ${idx + 1} references missing source '${step.sourceId}'")
-                                val resolved = resolveSourceStream(src)
-                                FlowStepSpec.SendStream(
-                                    label = "Send ${src.name}",
-                                    config = TcpSendConfig(
+        val launched = scope.launch(start = CoroutineStart.LAZY) {
+            val selfJob = coroutineContext[Job]
+            try {
+                transferMutex.withLock {
+                    val ordered = flowWithSteps.orderedSteps
+                    _state.value = ActiveTransferUiState(
+                        phase = TransferPhase.RUNNING_FLOW,
+                        title = flowWithSteps.flow.name,
+                        targetLabel = "${ordered.size} steps",
+                        statusLine = "Preparing flow…",
+                        flowStepIndex = 0,
+                        flowTotalSteps = ordered.size
+                    )
+                    TransferForegroundService.startOrUpdate(appContext, "Flow: ${flowWithSteps.flow.name}", "Preparing…")
+
+                    val touchedTargets = LinkedHashSet<Pair<String, Int>>()
+                    val stepFileNames = mutableMapOf<Int, String>()
+                    var terminalState: ActiveTransferUiState? = null
+                    try {
+                        val specs = ordered.mapIndexed { idx, step ->
+                            val ep = step.endpointId?.takeIf { it.isNotBlank() }?.let { endpointsById[it] } ?: fallbackEndpoint
+                            when (step.stepTypeEnum()) {
+                                FlowStepType.WAIT_FOR_PORT -> {
+                                    requireNotNull(ep) { "Step ${idx + 1} (Connect) requires an active target" }
+                                    touchedTargets += (ep.host to ep.port)
+                                    FlowStepSpec.WaitForPort(
+                                        label = "Connect ${ep.host}:${ep.port}",
                                         host = ep.host,
                                         port = ep.port,
-                                        halfCloseOnEof = ep.halfCloseOnEof,
-                                        readReplyTimeoutMs = ep.readReplyTimeoutMs,
+                                        timeoutSec = step.timeoutSec.coerceAtLeast(1),
                                         bindToWifiLan = ep.bindToWifiLan
-                                    ),
-                                    totalBytes = resolved.totalBytes,
-                                    openInputStream = resolved.opener
-                                )
-                            }
-                            FlowStepType.DELAY_MS -> {
-                                FlowStepSpec.Delay(
-                                    label = "Wait ${NetcatRepository.formatFlowDuration(step.durationMs)}",
-                                    durationMs = step.durationMs
-                                )
-                            }
-                            FlowStepType.SEND_PACKET -> {
-                                requireNotNull(ep) { "Step ${idx + 1} (Send Packet) requires an endpoint" }
-                                touchedTargets += (ep.host to ep.port)
-                                val payloadBytes = if (step.packetFormat.equals("HEX", ignoreCase = true)) {
-                                    HexCodec.decode(step.packetPayload)
-                                } else {
-                                    step.packetPayload.toByteArray(Charsets.UTF_8)
+                                    )
                                 }
-                                FlowStepSpec.SendPacket(
-                                    label = "Packet → ${ep.host}:${ep.port}",
-                                    host = ep.host,
-                                    port = ep.port,
-                                    protocol = runCatching { TransportProtocol.valueOf(step.packetProtocol.uppercase()) }
-                                        .getOrDefault(TransportProtocol.TCP),
-                                    payload = payloadBytes,
-                                    bindToWifiLan = ep.bindToWifiLan
-                                )
+                                FlowStepType.SEND_SOURCE -> {
+                                    requireNotNull(ep) { "Step ${idx + 1} (Send File) requires an active target" }
+                                    touchedTargets += (ep.host to ep.port)
+                                    val src = step.sourceId?.let { sourcesById[it] }
+                                        ?: error("Step ${idx + 1} references missing source '${step.sourceId}'")
+                                    val resolved = resolveSourceStream(src)
+                                    resolved.updatedSource.resolvedFileName.takeIf { it.isNotBlank() }?.let { fn ->
+                                        stepFileNames[idx] = fn
+                                    }
+                                    FlowStepSpec.SendStream(
+                                        label = "Send ${src.name}",
+                                        config = TcpSendConfig(
+                                            host = ep.host,
+                                            port = ep.port,
+                                            halfCloseOnEof = ep.halfCloseOnEof,
+                                            readReplyTimeoutMs = overrideReadReplyMs ?: ep.readReplyTimeoutMs,
+                                            bindToWifiLan = ep.bindToWifiLan
+                                        ),
+                                        totalBytes = resolved.totalBytes,
+                                        openInputStream = resolved.opener
+                                    )
+                                }
+                                FlowStepType.DELAY_MS -> {
+                                    FlowStepSpec.Delay(
+                                        label = "Wait ${NetcatRepository.formatFlowDuration(step.durationMs)}",
+                                        durationMs = step.durationMs
+                                    )
+                                }
+                                FlowStepType.SEND_PACKET -> {
+                                    requireNotNull(ep) { "Step ${idx + 1} (Send Packet) requires an endpoint" }
+                                    touchedTargets += (ep.host to ep.port)
+                                    val payloadBytes = if (step.packetFormat.equals("HEX", ignoreCase = true)) {
+                                        HexCodec.decode(step.packetPayload)
+                                    } else {
+                                        step.packetPayload.toByteArray(Charsets.UTF_8)
+                                    }
+                                    FlowStepSpec.SendPacket(
+                                        label = "Packet → ${ep.host}:${ep.port}",
+                                        host = ep.host,
+                                        port = ep.port,
+                                        protocol = runCatching { TransportProtocol.valueOf(step.packetProtocol.uppercase()) }
+                                            .getOrDefault(TransportProtocol.TCP),
+                                        payload = payloadBytes,
+                                        bindToWifiLan = ep.bindToWifiLan
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    val flowStartNs = System.nanoTime()
-                    var flowBytesSent = 0L
-                    flowRunner.runFlow(specs).collect { ev ->
-                        when (ev) {
-                            is FlowRunEvent.StepStarted -> {
-                                val line = "Step ${ev.stepIndex + 1}/${ev.totalSteps}: ${ev.label}"
-                                _state.update {
-                                    it.copy(
-                                        phase = TransferPhase.RUNNING_FLOW,
-                                        statusLine = line,
-                                        flowStepIndex = ev.stepIndex,
-                                        flowTotalSteps = ev.totalSteps,
-                                        progressFraction = -1f
+                        val flowStartNs = System.nanoTime()
+                        var flowBytesSent = 0L
+                        flowRunner.runFlow(specs).collect { ev ->
+                            when (ev) {
+                                is FlowRunEvent.StepStarted -> {
+                                    val line = "Step ${ev.stepIndex + 1}/${ev.totalSteps}: ${ev.label}"
+                                    _state.update {
+                                        it.copy(
+                                            phase = TransferPhase.RUNNING_FLOW,
+                                            statusLine = line,
+                                            fileName = stepFileNames[ev.stepIndex] ?: it.fileName,
+                                            flowStepIndex = ev.stepIndex,
+                                            flowTotalSteps = ev.totalSteps,
+                                            progressFraction = -1f
+                                        )
+                                    }
+                                    TransferForegroundService.startOrUpdate(appContext, flowWithSteps.flow.name, line)
+                                }
+                                is FlowRunEvent.StepProgress -> {
+                                    val line = "Step ${ev.stepIndex + 1}/${ev.totalSteps} • ${ev.detail}"
+                                    _state.update {
+                                        it.copy(statusLine = line, progressFraction = ev.fraction)
+                                    }
+                                    val pct = if (ev.fraction >= 0f) (ev.fraction * 100).toInt() else -1
+                                    TransferForegroundService.startOrUpdate(appContext, flowWithSteps.flow.name, line, pct)
+                                }
+                                is FlowRunEvent.StepCompleted -> {
+                                    flowBytesSent += ev.result.bytesTransferred
+                                    _state.update {
+                                        it.copy(
+                                            sha256Hex = ev.result.sha256Hex ?: it.sha256Hex,
+                                            bytesLabel = if (flowBytesSent > 0L) HexCodec.formatBytesReadable(flowBytesSent) else it.bytesLabel
+                                        )
+                                    }
+                                }
+                                is FlowRunEvent.FlowCompleted -> {
+                                    val lastSha = ev.results.lastOrNull { it.sha256Hex != null }?.sha256Hex
+                                    val totalBytes = ev.results.sumOf { it.bytesTransferred }
+                                    val bytesTxt = if (totalBytes > 0L) HexCodec.formatBytesReadable(totalBytes) else ""
+                                    val statusSuffix = if (bytesTxt.isNotEmpty()) " • $bytesTxt" else ""
+                                    repository.recordHistory(
+                                        TransferHistoryEntity(
+                                            direction = TransferDirection.RUN_FLOW.name,
+                                            title = flowWithSteps.flow.name,
+                                            host = fallbackEndpoint?.host ?: "flow",
+                                            port = fallbackEndpoint?.port ?: 0,
+                                            bytesTransferred = totalBytes,
+                                            durationMs = ev.totalDurationMs,
+                                            sha256Hex = lastSha,
+                                            succeeded = true
+                                        )
                                     )
-                                }
-                                TransferForegroundService.startOrUpdate(appContext, flowWithSteps.flow.name, line)
-                            }
-                            is FlowRunEvent.StepProgress -> {
-                                val line = "Step ${ev.stepIndex + 1}/${ev.totalSteps} • ${ev.detail}"
-                                _state.update {
-                                    it.copy(statusLine = line, progressFraction = ev.fraction)
-                                }
-                                val pct = if (ev.fraction >= 0f) (ev.fraction * 100).toInt() else -1
-                                TransferForegroundService.startOrUpdate(appContext, flowWithSteps.flow.name, line, pct)
-                            }
-                            is FlowRunEvent.StepCompleted -> {
-                                flowBytesSent += ev.result.bytesTransferred
-                                _state.update {
-                                    it.copy(
-                                        sha256Hex = ev.result.sha256Hex ?: it.sha256Hex,
-                                        bytesLabel = if (flowBytesSent > 0L) HexCodec.formatBytesReadable(flowBytesSent) else it.bytesLabel
-                                    )
-                                }
-                            }
-                            is FlowRunEvent.FlowCompleted -> {
-                                val lastSha = ev.results.lastOrNull { it.sha256Hex != null }?.sha256Hex
-                                val totalBytes = ev.results.sumOf { it.bytesTransferred }
-                                val bytesTxt = if (totalBytes > 0L) HexCodec.formatBytesReadable(totalBytes) else ""
-                                val statusSuffix = if (bytesTxt.isNotEmpty()) " • $bytesTxt" else ""
-                                _state.update {
-                                    it.copy(
+                                    terminalState = _state.value.copy(
                                         phase = TransferPhase.COMPLETED,
                                         statusLine = "Completed ${ev.results.size} steps in ${ev.totalDurationMs} ms$statusSuffix",
                                         progressFraction = 1f,
@@ -811,57 +892,52 @@ class TransferCoordinator(
                                         sha256Hex = lastSha
                                     )
                                 }
-                                repository.recordHistory(
-                                    TransferHistoryEntity(
-                                        direction = TransferDirection.RUN_FLOW.name,
-                                        title = flowWithSteps.flow.name,
-                                        host = fallbackEndpoint?.host ?: "flow",
-                                        port = fallbackEndpoint?.port ?: 0,
-                                        bytesTransferred = totalBytes,
-                                        durationMs = ev.totalDurationMs,
-                                        sha256Hex = lastSha,
-                                        succeeded = true
+                                is FlowRunEvent.FlowFailed -> {
+                                    val elapsedMs = ((System.nanoTime() - flowStartNs) / 1_000_000L).coerceAtLeast(1L)
+                                    repository.recordHistory(
+                                        TransferHistoryEntity(
+                                            direction = TransferDirection.RUN_FLOW.name,
+                                            title = flowWithSteps.flow.name,
+                                            host = fallbackEndpoint?.host ?: "flow",
+                                            port = fallbackEndpoint?.port ?: 0,
+                                            bytesTransferred = flowBytesSent,
+                                            durationMs = elapsedMs,
+                                            succeeded = false,
+                                            errorMessage = ev.message
+                                        )
                                     )
-                                )
-                            }
-                            is FlowRunEvent.FlowFailed -> {
-                                val elapsedMs = ((System.nanoTime() - flowStartNs) / 1_000_000L).coerceAtLeast(1L)
-                                _state.update {
-                                    it.copy(
+                                    terminalState = _state.value.copy(
                                         phase = TransferPhase.FAILED,
                                         statusLine = "Failed at step ${ev.stepIndex + 1}: ${ev.label}",
                                         errorDetail = ev.message
                                     )
                                 }
-                                repository.recordHistory(
-                                    TransferHistoryEntity(
-                                        direction = TransferDirection.RUN_FLOW.name,
-                                        title = flowWithSteps.flow.name,
-                                        host = fallbackEndpoint?.host ?: "flow",
-                                        port = fallbackEndpoint?.port ?: 0,
-                                        bytesTransferred = flowBytesSent,
-                                        durationMs = elapsedMs,
-                                        succeeded = false,
-                                        errorMessage = ev.message
-                                    )
-                                )
                             }
                         }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        terminalState = _state.value.copy(
+                            phase = TransferPhase.FAILED,
+                            statusLine = "Flow preparation failed",
+                            errorDetail = t.message
+                        )
+                    } finally {
+                        for ((host, port) in touchedTargets) {
+                            targetGate.markSettling(host, port)
+                        }
+                        TransferForegroundService.stop(appContext)
+                        releaseFlightLock(selfJob)
+                        terminalState?.let { next -> _state.value = next }
                     }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    _state.update {
-                        it.copy(phase = TransferPhase.FAILED, statusLine = "Flow preparation failed", errorDetail = t.message)
-                    }
-                } finally {
-                    for ((host, port) in touchedTargets) {
-                        targetGate.markSettling(host, port)
-                    }
-                    TransferForegroundService.stop(appContext)
                 }
+            } finally {
+                releaseFlightLock(selfJob)
             }
         }
+        currentJob = launched
+        launched.start()
+        return true
     }
 
     private data class ResolvedStream(

@@ -137,7 +137,6 @@
     <string name="toast_select_endpoint_first">Сначала добавьте или выберите целевой хост</string>
     <string name="toast_ping_open">%1$s:%2$d доступен (%3$d мс)</string>
     <string name="toast_ping_unreachable">Недоступен: %1$s</string>
-    <string name="toast_checking_remote">Проверка %1$s…</string>
     <string name="toast_updated_remote">Обновлён %1$s (%2$s)</string>
     <string name="toast_refresh_failed">Ошибка обновления: %1$s</string>
 
@@ -243,20 +242,10 @@
     <string name="github_picker_select_asset">Выберите файл для фиксации</string>
     <string name="github_picker_no_assets">В этом релизе нет доступных файлов.</string>
     <string name="github_picker_pin_and_add">Закрепить и добавить</string>
-    <string name="version_badge_update">Обновить %1$s</string>
     <string name="version_badge_unpinned">Не загружен</string>
-    <string name="version_dialog_title">Версия и обновления</string>
-    <string name="version_current">Закреплённая версия: %1$s</string>
-    <string name="version_latest_notice">Доступна новая версия: %1$s. Сохраняется %2$s, пока вы сами не обновите.</string>
-    <string name="version_update_now">Обновить до %1$s</string>
-    <string name="version_keep_current">Оставить %1$s</string>
-    <string name="version_rollback">Откатить на %1$s</string>
-    <string name="version_switch_other">Все релизы</string>
     <string name="version_check_updates">Проверить обновления</string>
     <string name="toast_update_available">Доступно обновление: %1$s (активна %2$s)</string>
     <string name="toast_up_to_date">Установлена последняя версия (%1$s)</string>
-    <string name="toast_rolled_back">Откат на %1$s выполнен</string>
-    <string name="toast_version_pinned">Закреплено %1$s (%2$s)</string>
     <string name="action_more_options">Ещё действия</string>
     <string name="action_resend">Повторить отправку</string>
     <string name="action_export_log">Экспорт журнала</string>
@@ -272,7 +261,6 @@
     <string name="version_remote_hash_label">Файл в источнике: %1$s</string>
     <string name="version_accept_replace">Принять и заменить (%1$s)</string>
     <string name="version_removed_notice">Релиз %1$s больше недоступен в источнике. Ваша локальная копия сохранена и готова к отправке.</string>
-    <string name="version_export_backup">Экспорт локальной копии</string>
     <string name="toast_same_tag_changed">Внимание: файл %1$s изменён в источнике (сохранена локальная копия)</string>
     <string name="toast_upstream_removed">%1$s удалён из источника — локальная копия цела</string>
     <string name="toast_backup_exported">Локальная копия экспортирована: %1$s</string>
@@ -293,13 +281,10 @@
     <string name="version_dmca_notice_cached">Доступ к %1$s заблокирован по требованию правообладателя (HTTP 451 / DMCA). Ваша локальная копия цела, доступна офлайн и готова к экспорту.</string>
     <string name="version_dmca_notice_nocache">Репозиторий %1$s заблокирован (HTTP 451 / DMCA), а локальной копии нет. Укажите URL доверенного зеркала или удалите запись.</string>
     <string name="version_removed_notice_nocache">Репозиторий %1$s недоступен (HTTP 404), и локальной копии нет. Измените URL репозитория или удалите запись.</string>
-    <string name="version_change_repo">Изменить URL репозитория</string>
-    <string name="version_change_repo_hint">owner/repo или Git URL</string>
     <string name="toast_repo_transferred">Внимание: %1$s перенесён на %2$s — проверьте перед загрузкой</string>
     <string name="toast_dmca_cached">%1$s заблокирован (451) — локальная копия цела</string>
     <string name="toast_dmca_nocache">%1$s заблокирован (451), локальной копии нет</string>
     <string name="toast_upstream_removed_nocache">%1$s недоступен (404), локальной копии нет</string>
-    <string name="toast_repo_migrated">Репозиторий обновлён на %1$s</string>
     <string name="target_dialog_edit_title">Изменить цель</string>
     <string name="target_action_edit">Изменить IP и порт</string>
     <string name="target_status_checking">Проверка…</string>
@@ -326,8 +311,6 @@
     <string name="status_ready">Готово</string>
     <string name="status_downloading_pct">Загрузка %1$s • %2$s</string>
     <string name="version_footer_update_to">Доступно обновление → %1$s</string>
-    <string name="toast_downloaded_ready">Скачано %1$s (%2$s) — готово к отправке</string>
-    <string name="toast_batch_download_done">Скачано файлов: %1$d — готово к запуску</string>
     <string name="toast_batch_updates_found">Обновления найдены: %1$d из %2$d проверенных</string>
     <string name="toast_batch_alerts_found">Файлов с предупреждениями: %1$d</string>
     <string name="toast_batch_up_to_date">Все %1$d скачанных файлов актуальны</string>
@@ -434,7 +417,7 @@
     <string name="github_picker_release_notes">Примечания к релизу</string>
     <string name="github_picker_show_more">Показать полностью</string>
     <string name="github_picker_show_less">Свернуть</string>
-    <string name="github_picker_multi_asset_notice">В этом релизе %1$d файлов. Изучите примечания выше и выберите нужную сборку для вашего устройства.</string>
+    <string name="github_picker_multi_asset_notice">В этом релизе %1$d файлов. Изучите примечания ниже и выберите нужную сборку для вашего устройства.</string>
     <string name="github_picker_consolidated_notice">В релизе %1$s изменилось имя файла (ранее %2$s). Проверьте примечания перед обновлением.</string>
     <string name="github_picker_select_elf_asset">Выберите ELF-файл</string>
     <string name="github_picker_show_other_files">Показать остальные файлы (%1$d)</string>
@@ -442,6 +425,21 @@
     <string name="github_picker_select_file_cta">Выберите файл</string>
     <string name="github_picker_pin_and_download">Закрепить и скачать</string>
     <string name="action_rename_edit">Переименовать / Изменить</string>
-    <string name="toast_source_metadata_saved">Изменения для %1$s сохранены</string>
-    <string name="toast_multiple_payloads_choose">В %1$s (%2$s) несколько файлов — выберите нужный</string>
+    <string name="action_pick_version_edit">Выбрать версию / Изменить</string>
+    <string name="action_export_file">Экспорт файла</string>
+    <string name="action_clear_cache">Очистить кэш</string>
+    <string name="action_replace">Заменить</string>
+    <string name="orphan_clear_cache_confirm_title">Удалить единственную локальную копию?</string>
+    <string name="orphan_clear_cache_confirm_body">%1$s больше недоступен в источнике. Очистка кэша удалит единственную офлайн-копию, и повторно скачать её может не получиться.</string>
+    <string name="orphan_replace_confirm_title">Заменить единственную локальную копию?</string>
+    <string name="orphan_replace_confirm_body">%1$s (%2$s) больше недоступен в источнике. Замена перезапишет единственную офлайн-копию, и повторно скачать её может не получиться.</string>
+    <string name="target_status_ready">Готово</string>
+    <string name="target_action_check">Проверить</string>
+    <string name="toast_transfer_already_active">Передача уже выполняется</string>
+    <string name="toast_target_busy_settling">Цель занята или в периоде ожидания — подождите немного</string>
+    <string name="settings_reply_wait_title">Ожидание ответа после EOF (-q)</string>
+    <string name="settings_reply_wait_subtitle">0с сразу закрывает сокет после EOF (как nc -q 0 / NetCat GUI); увеличивайте, только если узел шлёт ответ</string>
+    <string name="settings_reply_wait_none">0с (nc -q 0)</string>
+    <string name="settings_auto_probe_title">Автопроверка доступности цели</string>
+    <string name="settings_auto_probe_subtitle">Держите выключенным, чтобы не слать лишние пустые TCP-подключения к одноразовым приёмникам</string>
 </resources>
