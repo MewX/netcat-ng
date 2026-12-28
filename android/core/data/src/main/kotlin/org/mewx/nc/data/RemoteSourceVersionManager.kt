@@ -984,10 +984,11 @@ class RemoteSourceVersionManager(
      * cached/pinned metadata so the source cleanly transitions back to `NOT_DOWNLOADED` (switching
      * the card action from `Send` back to `Download`).
      *
-     * Preserves source identity (`name`, `uriOrUrl`, `assetPattern`) and retains repo-level alerts
-     * (`REPO_TRANSFERRED`, repo-wide `UPSTREAM_REMOVED`, `UPSTREAM_DMCA_BLOCKED`) while clearing
-     * local-copy-relative states (`UPDATE_AVAILABLE`, `SAME_TAG_BINARY_CHANGED`, or a yanked tag
-     * when alternative releases still exist).
+     * For `GITHUB_RELEASE` sources, also resets `assetPattern` back to `"*"` so any previously
+     * narrowed literal filename does not silently skip the release/asset picker on re-download.
+     * Retains repo-level alerts (`REPO_TRANSFERRED`, repo-wide `UPSTREAM_REMOVED`,
+     * `UPSTREAM_DMCA_BLOCKED`) while clearing local-copy-relative states (`UPDATE_AVAILABLE`,
+     * `SAME_TAG_BINARY_CHANGED`, or a yanked tag when alternative releases still exist).
      */
     suspend fun clearLocalCache(source: BinarySourceEntity): BinarySourceEntity {
         require(source.kindEnum() != BinarySourceKind.LOCAL_SAF) {
@@ -999,6 +1000,7 @@ class RemoteSourceVersionManager(
             (source.isUpstreamRemoved && source.latestAvailableTag.isNullOrBlank())
         val keepUpstreamAlert = source.isRepoTransferred || repoItselfUnavailable
         val updated = source.copy(
+            assetPattern = if (source.kindEnum() == BinarySourceKind.GITHUB_RELEASE) "*" else source.assetPattern,
             resolvedFileName = "",
             resolvedDownloadUrl = "",
             cachedBlobPath = null,

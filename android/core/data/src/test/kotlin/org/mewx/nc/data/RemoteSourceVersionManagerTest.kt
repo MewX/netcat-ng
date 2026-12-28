@@ -964,13 +964,14 @@ class RemoteSourceVersionManagerTest {
                 assetPattern = "*tool*.elf"
             )
 
-            // Install v1.0 then v2.0 so both current & previous blobs exist on disk
-            val pinnedV1 = manager.installSpecificRelease(base, "v1.0", assetV1)
-            val pinnedV2 = manager.installSpecificRelease(pinnedV1, "v2.0", assetV2)
+            // Install v1.0 then v2.0 (with updateAssetPattern = true narrowing pattern to "tool.elf")
+            val pinnedV1 = manager.installSpecificRelease(base, "v1.0", assetV1, updateAssetPattern = true)
+            val pinnedV2 = manager.installSpecificRelease(pinnedV1, "v2.0", assetV2, updateAssetPattern = true)
                 .copy(
                     upstreamStatus = UpstreamSyncStatus.UPDATE_AVAILABLE.name,
                     latestAvailableTag = "v3.0"
                 )
+            assertEquals("tool.elf", pinnedV2.assetPattern)
             assertTrue(RemoteSourceVersionManager.hasUsableLocalCopy(pinnedV2))
             assertFalse(RemoteSourceVersionManager.isLocalCopyOrphan(pinnedV2))
 
@@ -999,7 +1000,7 @@ class RemoteSourceVersionManagerTest {
                 )
             )
 
-            // Clear cache removes blobs on disk, preserves identity/assetPattern, and reverts to NOT_DOWNLOADED
+            // Clear cache removes blobs on disk, resets narrowed assetPattern to "*", and reverts to NOT_DOWNLOADED
             val cleared = manager.clearLocalCache(pinnedV2)
             assertFalse(File(pinnedV2.cachedBlobPath!!).exists())
             assertFalse(File(pinnedV1.cachedBlobPath!!).exists())
@@ -1013,9 +1014,32 @@ class RemoteSourceVersionManagerTest {
             assertNull(cleared.latestAvailableTag)
             assertEquals("", cleared.resolvedFileName)
             assertEquals(-1L, cleared.sizeBytes)
-            assertEquals("*tool*.elf", cleared.assetPattern)
+            assertEquals("*", cleared.assetPattern)
             assertEquals(UpstreamSyncStatus.NORMAL.name, cleared.upstreamStatus)
             assertEquals(cleared, saved)
+
+            // Re-downloading a multi-asset release after Clear Cache MUST prompt the picker again!
+            val assetAlt = GithubAssetInfo("tool-alt.elf", "https://dl.test/v2.0/tool-alt.elf", bytesV2.size.toLong())
+            fetcher.releasesList = listOf(
+                GithubReleaseSummary(
+                    repo = "owner/tool",
+                    tagName = "v2.0",
+                    releaseName = "v2.0",
+                    htmlUrl = "https://github.com/owner/tool/releases/tag/v2.0",
+                    publishedAt = "2026-12-28T00:00:00Z",
+                    prerelease = false,
+                    matchingAssets = listOf(assetV2, assetAlt),
+                    allAssets = listOf(assetV2, assetAlt)
+                )
+            )
+            var reprompt: MultiplePayloadAssetsException? = null
+            try {
+                manager.ensurePinnedBlobReady(cleared)
+            } catch (ex: MultiplePayloadAssetsException) {
+                reprompt = ex
+            }
+            assertEquals(AssetSelectionPromptReason.INITIAL_MULTIPLE_ASSETS, reprompt?.reason)
+            assertEquals(2, reprompt?.candidateAssets?.size)
 
             // Repo-level alerts (DMCA / REPO_TRANSFERRED) stay intact after clearLocalCache
             val dmcaCleared = manager.clearLocalCache(
