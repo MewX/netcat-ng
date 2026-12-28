@@ -21,7 +21,7 @@ name: Sync Website Release PR
 
 on:
   release:
-    types: [published, released, edited]
+    types: [released, edited]
   workflow_dispatch:
     inputs:
       release_tag:
