@@ -11,9 +11,15 @@ class FlavorIsolationTest {
     @Test
     fun flavorCatalogMatchesBuildConfigAndAllBuiltInPacksValidate() {
         val builtIn = FlavorPresetCatalog.builtInPresetPackJsonList()
+        val entries = FlavorPresetCatalog.builtInPresetPacks()
+        assertEquals(builtIn.size, entries.size)
         if (BuildConfig.IS_FOSS_FLAVOR) {
             assertTrue(FlavorPresetCatalog.isCommunityEdition)
             assertTrue("FOSS flavor should ship 3 built-in community preset packs", builtIn.size >= 3)
+            assertTrue(
+                "Built-in FOSS packs should carry canonical HTTPS nc.mewx.org subscription URLs",
+                entries.all { it.sourceUrl?.startsWith("https://nc.mewx.org/presets/") == true }
+            )
             var totalSources = 0
             for (raw in builtIn) {
                 val decoded = PresetPackCodec.decode(raw)

@@ -11,13 +11,29 @@ package org.mewx.nc.flavor
  *
  * All entries are links only — zero binaries are bundled in the APK.
  */
+data class BuiltInPresetPackEntry(
+    val rawJson: String,
+    val sourceUrl: String?
+)
+
 object FlavorPresetCatalog {
     val isCommunityEdition: Boolean = true
 
-    fun builtInPresetPackJsonList(): List<String> = listOf(
-        PS5_CORE_ELF_PACK_JSON,
-        PS5_EXTENDED_ELF_PACK_JSON,
-        PS4_COMMUNITY_ELF_PACK_JSON
+    fun builtInPresetPackJsonList(): List<String> = builtInPresetPacks().map { it.rawJson }
+
+    fun builtInPresetPacks(): List<BuiltInPresetPackEntry> = listOf(
+        BuiltInPresetPackEntry(
+            rawJson = PS5_CORE_ELF_PACK_JSON,
+            sourceUrl = "https://nc.mewx.org/presets/ps5-core.ncng.json"
+        ),
+        BuiltInPresetPackEntry(
+            rawJson = PS5_EXTENDED_ELF_PACK_JSON,
+            sourceUrl = "https://nc.mewx.org/presets/ps5-extended.ncng.json"
+        ),
+        BuiltInPresetPackEntry(
+            rawJson = PS4_COMMUNITY_ELF_PACK_JSON,
+            sourceUrl = "https://nc.mewx.org/presets/ps4-community.ncng.json"
+        )
     )
 
     private val PS5_CORE_ELF_PACK_JSON = """

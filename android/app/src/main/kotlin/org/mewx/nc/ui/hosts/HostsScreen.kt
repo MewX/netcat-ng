@@ -77,6 +77,7 @@ import kotlinx.coroutines.withContext
 import org.mewx.nc.AppContainer
 import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
+import org.mewx.nc.data.PresetSyncOutcome
 import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.db.SavedPresetPackEntity
@@ -635,21 +636,31 @@ fun HostsScreen(
                                                                         val freshJson = container.remoteSourceFetcher.fetchTextDocument(url)
                                                                         container.repository.updateSavedPresetPackFromRemote(savedPack.id, freshJson).getOrThrow()
                                                                     }.fold(
-                                                                        onSuccess = { (updatedEntity, freshPack) ->
+                                                                        onSuccess = { outcome ->
                                                                             refreshingPackId = null
-                                                                            showToast(
-                                                                                context.getString(
-                                                                                    R.string.toast_preset_refreshed,
-                                                                                    freshPack.packName,
-                                                                                    freshPack.remoteSources.size
+                                                                            val updatedEntity = when (outcome) {
+                                                                                is PresetSyncOutcome.Updated -> outcome.entity
+                                                                                is PresetSyncOutcome.Unchanged -> outcome.entity
+                                                                            }
+                                                                            val freshPack = when (outcome) {
+                                                                                is PresetSyncOutcome.Updated -> outcome.pack
+                                                                                is PresetSyncOutcome.Unchanged -> PresetPackCodec.decode(updatedEntity.rawJson).getOrNull()
+                                                                            }
+                                                                            if (freshPack != null) {
+                                                                                showToast(
+                                                                                    context.getString(
+                                                                                        R.string.toast_preset_refreshed,
+                                                                                        freshPack.packName,
+                                                                                        freshPack.remoteSources.size
+                                                                                    )
                                                                                 )
-                                                                            )
-                                                                            pendingImport = PendingPresetImport(
-                                                                                pack = freshPack,
-                                                                                rawJson = updatedEntity.rawJson,
-                                                                                sourceUrl = updatedEntity.sourceUrl,
-                                                                                existingPackId = updatedEntity.id
-                                                                            )
+                                                                                pendingImport = PendingPresetImport(
+                                                                                    pack = freshPack,
+                                                                                    rawJson = updatedEntity.rawJson,
+                                                                                    sourceUrl = updatedEntity.sourceUrl,
+                                                                                    existingPackId = updatedEntity.id
+                                                                                )
+                                                                            }
                                                                         },
                                                                         onFailure = { err ->
                                                                             refreshingPackId = null

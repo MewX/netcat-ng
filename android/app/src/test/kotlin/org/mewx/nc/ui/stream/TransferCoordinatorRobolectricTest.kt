@@ -34,6 +34,7 @@ import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.RawTcpFileSender
 import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.RemoteStreamHandle
+import org.mewx.nc.engine.TextDocumentResult
 import org.mewx.nc.service.TransferForegroundService
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -57,6 +58,7 @@ class TransferCoordinatorRobolectricTest {
         var payloadBytes = "ELF_V1_8_BINARY_DATA".toByteArray()
         var redirectedRepo: String? = null
         var releases: List<GithubReleaseSummary> = emptyList()
+        var textDocumentResponder: ((url: String, etag: String?) -> TextDocumentResult)? = null
 
         private fun currentAsset(): GithubAssetInfo = GithubAssetInfo(
             name = "tool-$latestTag.elf",
@@ -109,6 +111,15 @@ class TransferCoordinatorRobolectricTest {
 
         override suspend fun openRemoteStream(url: String): RemoteStreamHandle =
             RemoteStreamHandle(ByteArrayInputStream(payloadBytes), payloadBytes.size.toLong()) {}
+
+        override suspend fun fetchTextDocumentConditional(
+            url: String,
+            etag: String?,
+            maxBytes: Long
+        ): TextDocumentResult {
+            val responder = textDocumentResponder ?: throw UnsupportedOperationException("No responder set")
+            return responder(url, etag)
+        }
 
         override suspend fun downloadNonExecutableBlob(
             downloadUrl: String,
@@ -563,5 +574,133 @@ class TransferCoordinatorRobolectricTest {
             assertEquals(TransferPhase.COMPLETED, done.phase)
             assertEquals(HexCodec.sha256Hex(payload), HexCodec.sha256Hex(received.await()))
         }
+    }
+
+    @Test
+    fun syncUrlPresetPacksBatchHandles304UpdatesErrorsAndNeverMutatesLibrary() = runBlocking {
+        // Clean any pre-existing preset packs or sources from earlier tests sharing the singleton DB
+        repository.savedPresetPacks.first().forEach { repository.deleteSavedPresetPack(it.id, alsoDeleteImportedItems = false) }
+
+        val urlUpdated = "https://nc.mewx.org/presets/sync-upd.ncng.json"
+        val urlNotMod = "https://nc.mewx.org/presets/sync-304.ncng.json"
+        val urlFailing = "https://nc.mewx.org/presets/sync-err.ncng.json"
+
+        val rawUpdV1 = """
+            {
+              "schemaVersion": 1,
+              "packName": "Sync Pack A",
+              "remoteSources": [
+                { "id": "sync-a-1", "name": "Tool A1", "kind": "GITHUB_RELEASE", "repo": "demo/a1", "assetPattern": "*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val rawUpdV2 = """
+            {
+              "schemaVersion": 1,
+              "packName": "Sync Pack A",
+              "remoteSources": [
+                { "id": "sync-a-1", "name": "Tool A1 Upstream", "kind": "GITHUB_RELEASE", "repo": "demo/a1", "assetPattern": "*.elf" },
+                { "id": "sync-a-2", "name": "Tool A2 New", "kind": "GITHUB_RELEASE", "repo": "demo/a2", "assetPattern": "*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val rawNotMod = """
+            {
+              "schemaVersion": 1,
+              "packName": "Sync Pack B",
+              "remoteSources": [
+                { "id": "sync-b-1", "name": "Tool B1", "kind": "GITHUB_RELEASE", "repo": "demo/b1", "assetPattern": "*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val rawFail = """
+            {
+              "schemaVersion": 1,
+              "packName": "Sync Pack C",
+              "remoteSources": []
+            }
+        """.trimIndent()
+
+        // Seed 1 existing library source to verify silent preset sync NEVER modifies Stream library
+        repository.saveBinarySource(
+            BinarySourceEntity(
+                id = "sync-a-1",
+                name = "Pinned User Name A1",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "demo/a1",
+                pinnedTag = "v1.0"
+            )
+        )
+
+        val pUpd = repository.savePresetPackOnly(
+            org.mewx.nc.data.preset.PresetPackCodec.decode(rawUpdV1).getOrThrow(),
+            rawUpdV1,
+            sourceUrl = urlUpdated,
+            etag = "\"a-v1\""
+        ).getOrThrow()
+        val p304 = repository.savePresetPackOnly(
+            org.mewx.nc.data.preset.PresetPackCodec.decode(rawNotMod).getOrThrow(),
+            rawNotMod,
+            sourceUrl = urlNotMod,
+            etag = "\"b-v1\""
+        ).getOrThrow()
+        val pFail = repository.savePresetPackOnly(
+            org.mewx.nc.data.preset.PresetPackCodec.decode(rawFail).getOrThrow(),
+            rawFail,
+            sourceUrl = urlFailing,
+            etag = "\"c-v1\""
+        ).getOrThrow()
+        val pLocal = repository.savePresetPackOnly(
+            org.mewx.nc.data.preset.PresetPackCodec.decode(rawFail.replace("Sync Pack C", "Local Only")).getOrThrow(),
+            rawFail.replace("Sync Pack C", "Local Only"),
+            sourceUrl = null
+        ).getOrThrow()
+
+        val seenEtags = mutableMapOf<String, String?>()
+        fakeFetcher.textDocumentResponder = { url, etag ->
+            seenEtags[url] = etag
+            when (url) {
+                urlUpdated -> TextDocumentResult.Content(rawUpdV2, "\"a-v2\"")
+                urlNotMod -> TextDocumentResult.NotModified("\"b-v1\"")
+                urlFailing -> throw java.io.IOException("Simulated offline error")
+                else -> throw AssertionError("Unexpected URL fetched: $url")
+            }
+        }
+
+        val done = CompletableDeferred<PresetBatchSyncSummary>()
+        coordinator.syncUrlPresetPacksBatch(
+            packs = listOf(pUpd, p304, pFail, pLocal),
+            markUnreviewed = true
+        ) { done.complete(it) }
+
+        val summary = withTimeout(5_000) { done.await() }
+        assertEquals(3, summary.checked) // pLocal excluded
+        assertEquals(1, summary.updated)
+        assertEquals(1, summary.unchanged)
+        assertEquals(1, summary.newItemsDiscovered)
+        assertEquals(1, summary.failed)
+        assertEquals("\"a-v1\"", seenEtags[urlUpdated])
+        assertEquals("\"b-v1\"", seenEtags[urlNotMod])
+        assertFalse(coordinator.isSyncingPresets.value)
+
+        val savedAfter = repository.savedPresetPacks.first().associateBy { it.id }
+        val updAfter = savedAfter[pUpd.id]!!
+        assertEquals("\"a-v2\"", updAfter.cachedEtag)
+        assertTrue(updAfter.hasUnreviewedUpdate)
+        assertEquals(1, updAfter.pendingNewItemsCount)
+
+        val failAfter = savedAfter[pFail.id]!!
+        assertEquals(rawFail, failAfter.rawJson) // Preserved intact on network failure!
+        assertFalse(failAfter.hasUnreviewedUpdate)
+
+        // Existing Stream library source MUST remain 100% untouched!
+        val srcA1 = repository.getBinarySource("sync-a-1")!!
+        assertEquals("Pinned User Name A1", srcA1.name)
+        assertEquals("v1.0", srcA1.pinnedTag)
+        assertNull(repository.getBinarySource("sync-a-2"))
+
+        // Clean up test records
+        listOf(pUpd, p304, pFail, pLocal).forEach { repository.deleteSavedPresetPack(it.id, alsoDeleteImportedItems = false) }
+        repository.deleteBinarySource("sync-a-1")
     }
 }

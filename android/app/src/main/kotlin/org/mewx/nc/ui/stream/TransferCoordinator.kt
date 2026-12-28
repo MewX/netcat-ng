@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import org.mewx.nc.data.MultiplePayloadAssetsException
 import org.mewx.nc.data.NetcatRepository
+import org.mewx.nc.data.PresetSyncOutcome
 import org.mewx.nc.data.RemoteSourceVersionManager
 import org.mewx.nc.data.UpdateCheckOutcome
 import org.mewx.nc.data.db.BinarySourceEntity
@@ -26,6 +27,7 @@ import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.db.FlowStepType
 import org.mewx.nc.data.db.FlowWithSteps
+import org.mewx.nc.data.db.SavedPresetPackEntity
 import org.mewx.nc.data.db.TransferDirection
 import org.mewx.nc.data.db.TransferHistoryEntity
 import org.mewx.nc.engine.FlowRunEvent
@@ -42,6 +44,7 @@ import org.mewx.nc.engine.RawUdpFileSender
 import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.TargetConnectionGate
 import org.mewx.nc.engine.TcpSendConfig
+import org.mewx.nc.engine.TextDocumentResult
 import org.mewx.nc.engine.TlsConfig
 import org.mewx.nc.engine.TransferEvent
 import org.mewx.nc.engine.TransportProtocol
@@ -76,6 +79,14 @@ data class BatchUpdateSummary(
     val updatesFound: Int,
     val alertsFound: Int,
     val upToDate: Int,
+    val failed: Int
+)
+
+data class PresetBatchSyncSummary(
+    val checked: Int,
+    val updated: Int,
+    val unchanged: Int,
+    val newItemsDiscovered: Int,
     val failed: Int
 )
 
@@ -148,6 +159,9 @@ class TransferCoordinator(
 
     private val _isCheckingUpdates = MutableStateFlow(false)
     val isCheckingUpdates: StateFlow<Boolean> = _isCheckingUpdates.asStateFlow()
+
+    private val _isSyncingPresets = MutableStateFlow(false)
+    val isSyncingPresets: StateFlow<Boolean> = _isSyncingPresets.asStateFlow()
 
     @Volatile
     private var currentJob: Job? = null
@@ -306,6 +320,75 @@ class TransferCoordinator(
                     updatesFound = updates,
                     alertsFound = alerts,
                     upToDate = upToDate,
+                    failed = failed
+                )
+            )
+        }
+    }
+
+    /**
+     * Silently checks URL-subscribed preset packs for upstream `.ncng.json` updates using ETag
+     * conditional requests (`If-None-Match` -> HTTP 304). Updates ONLY stored preset blueprints
+     * and never touches any existing library item (`binary_sources`, `endpoints`, `flows`, `macros`).
+     */
+    fun syncUrlPresetPacksBatch(
+        packs: List<SavedPresetPackEntity>,
+        markUnreviewed: Boolean = true,
+        onComplete: (PresetBatchSyncSummary) -> Unit = {}
+    ) {
+        if (_isSyncingPresets.value) return
+        val targets = packs.filter { it.hasSourceUrl && it.autoUpdate }
+        if (targets.isEmpty()) {
+            onComplete(PresetBatchSyncSummary(0, 0, 0, 0, 0))
+            return
+        }
+        scope.launch {
+            _isSyncingPresets.value = true
+            var updated = 0
+            var unchanged = 0
+            var newItems = 0
+            var failed = 0
+            try {
+                for (pack in targets) {
+                    val url = pack.sourceUrl?.trim()?.takeIf { it.isNotBlank() } ?: continue
+                    val res = runCatching {
+                        when (val fetched = remoteFetcher.fetchTextDocumentConditional(url, etag = pack.cachedEtag)) {
+                            is TextDocumentResult.NotModified -> {
+                                repository.recordPresetPackNotModified(pack.id, fetched.etag)
+                                PresetSyncOutcome.Unchanged(pack)
+                            }
+                            is TextDocumentResult.Content -> {
+                                repository.updateSavedPresetPackFromRemote(
+                                    packId = pack.id,
+                                    rawJson = fetched.text,
+                                    etag = fetched.etag,
+                                    markUnreviewed = markUnreviewed
+                                ).getOrThrow()
+                            }
+                        }
+                    }
+                    res.fold(
+                        onSuccess = { outcome ->
+                            when (outcome) {
+                                is PresetSyncOutcome.Updated -> {
+                                    updated++
+                                    newItems += outcome.diff.totalAddedItems
+                                }
+                                is PresetSyncOutcome.Unchanged -> unchanged++
+                            }
+                        },
+                        onFailure = { failed++ }
+                    )
+                }
+            } finally {
+                _isSyncingPresets.value = false
+            }
+            onComplete(
+                PresetBatchSyncSummary(
+                    checked = targets.size,
+                    updated = updated,
+                    unchanged = unchanged,
+                    newItemsDiscovered = newItems,
                     failed = failed
                 )
             )
