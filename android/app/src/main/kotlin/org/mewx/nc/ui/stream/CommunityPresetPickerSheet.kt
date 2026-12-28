@@ -67,11 +67,12 @@ fun CommunityPresetPickerSheet(
     existingSources: List<BinarySourceEntity> = emptyList(),
     onLoadFullPack: (rawJson: String, packName: String) -> Unit,
     onAddSelectedSources: (pack: PresetPackV1, selectedSources: List<PresetRemoteSourceDto>) -> Unit,
+    onSavePresetOnly: ((rawJson: String, packName: String, sourceUrl: String?) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val packs = remember {
-        FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
-            PresetPackCodec.decode(raw).getOrNull()?.let { raw to it }
+        FlavorPresetCatalog.builtInPresetPacks().mapNotNull { entry ->
+            PresetPackCodec.decode(entry.rawJson).getOrNull()?.let { decoded -> Triple(entry.rawJson, entry.sourceUrl, decoded) }
         }
     }
     if (packs.isEmpty()) {
@@ -85,7 +86,7 @@ fun CommunityPresetPickerSheet(
     var searchQuery by remember { mutableStateOf("") }
     val selectedKeys = remember(selectedPackIdx) { mutableStateListOf<String>() }
 
-    val (activeRawJson, activePack) = packs[selectedPackIdx.coerceIn(0, packs.lastIndex)]
+    val (activeRawJson, activeSourceUrl, activePack) = packs[selectedPackIdx.coerceIn(0, packs.lastIndex)]
     val filteredSources = remember(activePack, searchQuery) {
         val q = searchQuery.trim()
         if (q.isEmpty()) {
@@ -120,7 +121,7 @@ fun CommunityPresetPickerSheet(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                itemsIndexed(packs) { idx, (_, pack) ->
+                itemsIndexed(packs) { idx, (_, _, pack) ->
                     FilterChip(
                         selected = idx == selectedPackIdx,
                         onClick = {
@@ -238,22 +239,35 @@ fun CommunityPresetPickerSheet(
                 }
             }
 
-            Button(
-                enabled = selectedKeys.isNotEmpty(),
-                onClick = {
-                    val picked = activePack.remoteSources.filter { src ->
-                        val key = src.id.ifBlank { "${src.name}-${src.repo}" }
-                        key in selectedKeys
-                    }
-                    onAddSelectedSources(activePack, picked)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            ) {
-                Text(stringResource(R.string.community_presets_add_selected, selectedKeys.size))
+            if (selectedKeys.isEmpty() && onSavePresetOnly != null) {
+                Button(
+                    onClick = { onSavePresetOnly(activeRawJson, activePack.packName, activeSourceUrl) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                ) {
+                    Text(stringResource(R.string.preset_picker_save_only))
+                }
+            } else {
+                Button(
+                    enabled = selectedKeys.isNotEmpty(),
+                    onClick = {
+                        val picked = activePack.remoteSources.filter { src ->
+                            val key = src.id.ifBlank { "${src.name}-${src.repo}" }
+                            key in selectedKeys
+                        }
+                        onAddSelectedSources(activePack, picked)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                ) {
+                    Text(stringResource(R.string.community_presets_add_selected, selectedKeys.size))
+                }
             }
         }
     }

@@ -71,6 +71,7 @@ import org.mewx.nc.data.db.TerminalMacroEntity
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.RemoteSourceFetcher
+import org.mewx.nc.engine.TextDocumentResult
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 
@@ -81,7 +82,8 @@ data class PendingPresetImport(
     val pack: PresetPackV1,
     val rawJson: String,
     val sourceUrl: String? = null,
-    val existingPackId: String? = null
+    val existingPackId: String? = null,
+    val etag: String? = null
 )
 
 /**
@@ -118,9 +120,22 @@ fun ImportPresetDialog(
         isFetching = true
         scope.launch {
             runCatching {
-                val doc = fetcher.fetchTextDocument(trimmed)
-                val decoded = PresetPackCodec.decode(doc).getOrThrow()
-                PendingPresetImport(pack = decoded, rawJson = doc, sourceUrl = trimmed)
+                when (val fetched = fetcher.fetchTextDocumentConditional(trimmed)) {
+                    is TextDocumentResult.Content -> {
+                        val decoded = PresetPackCodec.decode(fetched.text).getOrThrow()
+                        PendingPresetImport(
+                            pack = decoded,
+                            rawJson = fetched.text,
+                            sourceUrl = trimmed,
+                            etag = fetched.etag
+                        )
+                    }
+                    is TextDocumentResult.NotModified -> {
+                        val doc = fetcher.fetchTextDocument(trimmed)
+                        val decoded = PresetPackCodec.decode(doc).getOrThrow()
+                        PendingPresetImport(pack = decoded, rawJson = doc, sourceUrl = trimmed, etag = fetched.etag)
+                    }
+                }
             }.fold(
                 onSuccess = { loaded ->
                     isFetching = false
@@ -360,6 +375,7 @@ fun PresetPackCherryPickSheet(
         selectedMacroIndices: Set<Int>
     ) -> Unit,
     onImportAll: () -> Unit,
+    onSavePresetOnly: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val pack = pending.pack
@@ -657,33 +673,53 @@ fun PresetPackCherryPickSheet(
                 }
             }
 
+            val canSavePresetOnly = pending.existingPackId == null && onSavePresetOnly != null
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = {
-                        onImportSelected(
-                            selectedEndpoints.toSet(),
-                            selectedSources.toSet(),
-                            selectedFlows.toSet(),
-                            selectedMacros.toSet()
+                if (totalSelected == 0 && canSavePresetOnly) {
+                    Button(
+                        onClick = { onSavePresetOnly.invoke() },
+                        modifier = Modifier.weight(1.35f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                    },
-                    enabled = totalSelected > 0,
-                    modifier = Modifier.weight(1.35f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.preset_picker_import_selected, totalSelected),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.preset_picker_save_only),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            onImportSelected(
+                                selectedEndpoints.toSet(),
+                                selectedSources.toSet(),
+                                selectedFlows.toSet(),
+                                selectedMacros.toSet()
+                            )
+                        },
+                        enabled = totalSelected > 0,
+                        modifier = Modifier.weight(1.35f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.preset_picker_import_selected, totalSelected),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 OutlinedButton(
                     onClick = onImportAll,
@@ -694,6 +730,18 @@ fun PresetPackCherryPickSheet(
                         text = stringResource(R.string.preset_picker_import_all),
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (canSavePresetOnly && totalSelected > 0) {
+                TextButton(
+                    onClick = { onSavePresetOnly.invoke() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.preset_picker_save_only_skip_items),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

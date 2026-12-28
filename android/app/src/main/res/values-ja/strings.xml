@@ -335,7 +335,7 @@
     <string name="hosts_load_all">すべて読み込む</string>
     <string name="preset_already_added">追加済み</string>
     <string name="settings_auto_update_title">毎日の自動アップデート確認</string>
-    <string name="settings_auto_update_subtitle">ダウンロード済みの GitHub リリースを1日1回確認します（固定済みファイルは上書きしません）</string>
+    <string name="settings_auto_update_subtitle">ダウンロード済みの GitHub リリースと URL プリセットを1日1回確認します（ライブラリ内の既存項目は変更しません）</string>
     <string name="settings_privacy_policy">プライバシーポリシー</string>
     <string name="settings_report_bug">バグを報告</string>
 
@@ -382,6 +382,21 @@
     <string name="toast_preset_refreshed">「%1$s」を更新しました（ソース %2$d 件）</string>
     <string name="toast_preset_refresh_failed">更新に失敗しました: %1$s</string>
     <string name="toast_preset_deleted">プリセット「%1$s」を削除しました</string>
+    <string name="preset_card_sources_in_library">ソース %1$d/%2$d</string>
+    <string name="preset_card_updated_badge">更新あり</string>
+    <string name="preset_card_updated_new_badge">更新 • +%1$d 件追加</string>
+    <string name="preset_summary_hosts_segment">ホスト %1$s</string>
+    <string name="preset_summary_sources_segment">ソース %1$s</string>
+    <string name="preset_summary_flows_segment">フロー %1$s</string>
+    <string name="preset_summary_macros_segment">マクロ %1$s</string>
+    <string name="preset_picker_save_only">プリセットのみ保存</string>
+    <string name="preset_picker_save_only_skip_items">プリセットのみ保存（項目は後で選択）</string>
+    <string name="preset_sync_all_tooltip">URL プリセットの更新を確認</string>
+    <string name="toast_preset_saved_only">プリセット「%1$s」を保存しました（項目未インポート）</string>
+    <string name="toast_preset_up_to_date">「%1$s」はすでに最新です</string>
+    <string name="toast_preset_updated_new">「%1$s」を更新しました（+%2$d 件追加）</string>
+    <string name="toast_presets_batch_updated">%2$d 件中 %1$d 件のプリセットを更新しました</string>
+    <string name="toast_presets_batch_up_to_date">全 %1$d 件の URL プリセットは最新です</string>
 
     <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
     <string name="nc_opt_ip_family">IPファミリー</string>

@@ -290,4 +290,116 @@ class ScreensComposeRobolectricTest {
         assertTrue(controller.get() != null)
         controller.pause().stop().destroy()
     }
+
+    @Test
+    fun hostsScreenPresetsTabSyncsLiveSourceCountShowsUpdateBadgeAndClearsOnPickApply() {
+        val app = ApplicationProvider.getApplicationContext<NetcatApplication>()
+        val rawV1 = """
+            {
+              "schemaVersion": 1,
+              "packName": "Live Sync Pack",
+              "description": "Tracks live Stream sources accurately",
+              "remoteSources": [
+                { "id": "ls-alpha", "name": "Alpha ELF", "kind": "GITHUB_RELEASE", "repo": "demo/alpha", "assetPattern": "*alpha*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val rawV2 = """
+            {
+              "schemaVersion": 1,
+              "packName": "Live Sync Pack",
+              "description": "Tracks live Stream sources accurately",
+              "remoteSources": [
+                { "id": "ls-alpha", "name": "Alpha ELF", "kind": "GITHUB_RELEASE", "repo": "demo/alpha", "assetPattern": "*alpha*.elf" },
+                { "id": "ls-beta", "name": "Beta ELF", "kind": "GITHUB_RELEASE", "repo": "demo/beta", "assetPattern": "*beta*.elf" }
+              ]
+            }
+        """.trimIndent()
+
+        var packId = ""
+        runBlocking {
+            val saved = app.container.repository.savePresetPackOnly(
+                fullPack = org.mewx.nc.data.preset.PresetPackCodec.decode(rawV1).getOrThrow(),
+                fullRawJson = rawV1,
+                sourceUrl = "https://nc.mewx.org/presets/live-sync.ncng.json",
+                etag = "\"ls-1\""
+            ).getOrThrow()
+            packId = saved.id
+            // Simulate silent remote update adding Beta (+1 new)
+            app.container.repository.updateSavedPresetPackFromRemote(
+                packId = packId,
+                rawJson = rawV2,
+                etag = "\"ls-2\"",
+                markUnreviewed = true
+            ).getOrThrow()
+            // Simulate manually adding Alpha in Stream tab with narrowed concrete filename
+            app.container.repository.saveBinarySource(
+                org.mewx.nc.data.db.BinarySourceEntity(
+                    id = "remote-manual-ls-alpha",
+                    name = "Custom Alpha",
+                    kind = org.mewx.nc.data.db.BinarySourceKind.GITHUB_RELEASE.name,
+                    uriOrUrl = "demo/alpha",
+                    assetPattern = "alpha.elf",
+                    resolvedFileName = "alpha.elf"
+                )
+            )
+            withTimeout(5_000) {
+                app.container.savedPresetPacksState.first { list ->
+                    list.any { it.id == packId && it.hasUnreviewedUpdate && it.pendingNewItemsCount == 1 }
+                }
+                app.container.binarySourcesState.first { list ->
+                    list.any { it.id == "remote-manual-ls-alpha" }
+                }
+            }
+        }
+
+        try {
+            composeRule.setContent {
+                NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                    HostsScreen(
+                        container = app.container,
+                        subTab = 1,
+                        onOpenSettings = {},
+                        onJumpToStream = {}
+                    )
+                }
+            }
+
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Live Sync Pack").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Live Sync Pack").assertIsDisplayed()
+            composeRule.onAllNodesWithText("1/2 sources").onFirst().assertIsDisplayed()
+            composeRule.onNodeWithText("Updated • +1 new").assertIsDisplayed()
+
+            // Tapping Pick / Apply opens the sheet with Alpha marked Added and clears the unreviewed update badge
+            composeRule.onAllNodesWithText("Pick / Apply").onFirst().performScrollTo().performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Alpha ELF").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Added").assertIsDisplayed()
+            runBlocking {
+                withTimeout(5_000) {
+                    app.container.savedPresetPacksState.first { list ->
+                        list.firstOrNull { it.id == packId }?.hasUnreviewedUpdate == false
+                    }
+                }
+            }
+
+            // Deleting the ELF in Stream tab immediately syncs live count to 0/2
+            runBlocking {
+                app.container.repository.deleteBinarySource("remote-manual-ls-alpha")
+                withTimeout(5_000) {
+                    app.container.binarySourcesState.first { list -> list.none { it.id == "remote-manual-ls-alpha" } }
+                }
+            }
+            composeRule.waitForIdle()
+            assertTrue(composeRule.onAllNodesWithText("1/2 sources").fetchSemanticsNodes().isEmpty())
+        } finally {
+            runBlocking {
+                app.container.repository.deleteSavedPresetPack(packId, alsoDeleteImportedItems = false)
+                app.container.repository.deleteBinarySource("remote-manual-ls-alpha")
+            }
+        }
+    }
 }

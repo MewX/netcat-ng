@@ -335,7 +335,7 @@
     <string name="hosts_load_all">全部載入</string>
     <string name="preset_already_added">已新增</string>
     <string name="settings_auto_update_title">每日自動檢查更新</string>
-    <string name="settings_auto_update_subtitle">每天在背景靜默檢查已下載的 GitHub 發布更新，不會覆寫已固定的本機版本</string>
+    <string name="settings_auto_update_subtitle">每天在背景靜默檢查已下載的 GitHub 發布與網址預設包更新，不會修改或覆蓋庫中已有檔案</string>
     <string name="settings_privacy_policy">隱私權政策</string>
     <string name="settings_report_bug">回報問題</string>
 
@@ -382,6 +382,21 @@
     <string name="toast_preset_refreshed">已重新整理「%1$s」（共 %2$d 個來源）</string>
     <string name="toast_preset_refresh_failed">重新整理失敗：%1$s</string>
     <string name="toast_preset_deleted">已刪除預設「%1$s」</string>
+    <string name="preset_card_sources_in_library">%1$d/%2$d 個來源</string>
+    <string name="preset_card_updated_badge">已更新</string>
+    <string name="preset_card_updated_new_badge">已更新 • +%1$d 新項目</string>
+    <string name="preset_summary_hosts_segment">%1$s 台主機</string>
+    <string name="preset_summary_sources_segment">%1$s 個來源</string>
+    <string name="preset_summary_flows_segment">%1$s 條流程</string>
+    <string name="preset_summary_macros_segment">%1$s 個巨集</string>
+    <string name="preset_picker_save_only">僅儲存預設</string>
+    <string name="preset_picker_save_only_skip_items">僅儲存預設（稍後再挑選項目）</string>
+    <string name="preset_sync_all_tooltip">檢查所有網址預設更新</string>
+    <string name="toast_preset_saved_only">已儲存預設「%1$s」（未匯入項目）</string>
+    <string name="toast_preset_up_to_date">「%1$s」已是最新</string>
+    <string name="toast_preset_updated_new">已更新「%1$s」（+%2$d 新項目）</string>
+    <string name="toast_presets_batch_updated">已更新 %1$d / %2$d 個預設</string>
+    <string name="toast_presets_batch_up_to_date">全部 %1$d 個網址預設皆為最新</string>
 
     <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
     <string name="nc_opt_ip_family">IP 協定族</string>

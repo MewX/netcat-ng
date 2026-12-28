@@ -1225,18 +1225,22 @@ fun StreamScreen(
     // Built-in Community Preset Packs cherry-picker (ONLY reachable in `foss` flavor)
     if (showCommunityPresetSheet && FlavorPresetCatalog.isCommunityEdition) {
         val existingIds = remember(sources) { sources.map { it.id }.toSet() }
-        val builtInRawByName = remember {
-            FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
-                PresetPackCodec.decode(raw).getOrNull()?.let { it.packName to raw }
+        val builtInEntriesByName = remember {
+            FlavorPresetCatalog.builtInPresetPacks().mapNotNull { entry ->
+                PresetPackCodec.decode(entry.rawJson).getOrNull()?.let { it.packName to entry }
             }.toMap()
         }
         CommunityPresetPickerSheet(
             existingSourceIds = existingIds,
             existingSources = sources,
-            onLoadFullPack = { rawJson, _ ->
+            onLoadFullPack = { rawJson, packName ->
                 showCommunityPresetSheet = false
                 scope.launch {
-                    container.repository.importPresetPackJson(rawJson).fold(
+                    val matchedUrl = builtInEntriesByName[packName]?.sourceUrl
+                    container.repository.importPresetPackJson(
+                        rawJson = rawJson,
+                        sourceUrl = matchedUrl
+                    ).fold(
                         onSuccess = { summary ->
                             Toast.makeText(
                                 context,
@@ -1254,10 +1258,38 @@ fun StreamScreen(
                     )
                 }
             },
+            onSavePresetOnly = { rawJson, _, sourceUrl ->
+                showCommunityPresetSheet = false
+                scope.launch {
+                    PresetPackCodec.decode(rawJson).fold(
+                        onSuccess = { decoded ->
+                            container.repository.savePresetPackOnly(
+                                fullPack = decoded,
+                                fullRawJson = rawJson,
+                                sourceUrl = sourceUrl
+                            ).onSuccess { saved ->
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_preset_saved_only, saved.name),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onFailure = { err ->
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    )
+                }
+            },
             onAddSelectedSources = { pack, pickedSources ->
                 showCommunityPresetSheet = false
                 scope.launch {
-                    val rawPackJson = builtInRawByName[pack.packName] ?: PresetPackCodec.encode(pack)
+                    val entry = builtInEntriesByName[pack.packName]
+                    val rawPackJson = entry?.rawJson ?: PresetPackCodec.encode(pack)
                     val pickedKeys = pickedSources.map { "${it.id}|${it.name}|${it.repo}|${it.url}" }.toSet()
                     val selectedSrcIndices = pack.remoteSources.mapIndexedNotNull { idx, src ->
                         if ("${src.id}|${src.name}|${src.repo}|${src.url}" in pickedKeys) idx else null
@@ -1279,7 +1311,8 @@ fun StreamScreen(
                         selectedEndpointIndices = selectedEpIndices,
                         selectedSourceIndices = selectedSrcIndices,
                         selectedFlowIndices = selectedFlowIndices,
-                        selectedMacroIndices = emptySet()
+                        selectedMacroIndices = emptySet(),
+                        sourceUrl = entry?.sourceUrl
                     ).onSuccess { summary ->
                         if (endpoints.isEmpty()) {
                             pack.endpoints.firstOrNull()?.id?.takeIf { it.isNotBlank() }?.let {
@@ -3236,7 +3269,7 @@ private fun EditSimpleSourceDialog(
     )
 }
 
-private fun hasInternetCapability(context: Context): Boolean {
+internal fun hasInternetCapability(context: Context): Boolean {
     val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
     val active = cm.activeNetwork ?: return false
     val caps = cm.getNetworkCapabilities(active) ?: return false

@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,10 +22,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.mewx.nc.data.prefs.AppPreferencesStore
 import org.mewx.nc.data.prefs.AppSettingsState
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.flavor.FlavorPresetCatalog
@@ -39,6 +44,7 @@ import org.mewx.nc.ui.onboarding.OnboardingScreen
 import org.mewx.nc.ui.settings.SettingsScreen
 import org.mewx.nc.ui.share.IncomingShareSheet
 import org.mewx.nc.ui.stream.StreamScreen
+import org.mewx.nc.ui.stream.hasInternetCapability
 import org.mewx.nc.ui.terminal.TerminalScreen
 import org.mewx.nc.ui.theme.NetcatNgTheme
 
@@ -93,9 +99,49 @@ private fun NetcatRootApp(
     val sources by container.binarySourcesState.collectAsState()
     val flows by container.flowsState.collectAsState()
     val macros by container.macrosState.collectAsState()
+    val savedPresetPacks by container.savedPresetPacksState.collectAsState()
     val sharedUri by incomingShareFlow.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val hasAutoUpdatablePresets = remember(savedPresetPacks) {
+        savedPresetPacks.any { it.hasSourceUrl && it.autoUpdate }
+    }
+
+    // Silent app-level daily background refresh for URL-subscribed Preset Packs (ETag / 304).
+    // Updates only saved preset blueprints and badges — NEVER touches existing Stream library items.
+    LaunchedEffect(
+        settings.onboardingCompleted,
+        settings.autoCheckUpdatesDaily,
+        settings.lastPresetAutoSyncMs,
+        hasAutoUpdatablePresets,
+        lifecycleOwner
+    ) {
+        if (!settings.onboardingCompleted) return@LaunchedEffect
+        if (!AppPreferencesStore.shouldRunDailyPresetAutoSync(
+                enabled = settings.autoCheckUpdatesDaily,
+                lastSyncMs = settings.lastPresetAutoSyncMs,
+                nowMs = System.currentTimeMillis(),
+                hasAutoUpdatablePresets = hasAutoUpdatablePresets
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!hasInternetCapability(context)) return@repeatOnLifecycle
+            container.transferCoordinator.syncUrlPresetPacksBatch(
+                packs = container.savedPresetPacksState.value,
+                markUnreviewed = true
+            ) { summary ->
+                if (summary.checked > 0 && summary.failed < summary.checked) {
+                    scope.launch {
+                        container.repository.setLastPresetAutoSyncMs(System.currentTimeMillis())
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
         withContext(Dispatchers.Main.immediate) {
@@ -161,10 +207,13 @@ private fun NetcatRootApp(
                     onImportPresetJsonClick = {
                         showGlobalImportDialog = true
                     },
-                    onLoadStarterCommunityPack = FlavorPresetCatalog.builtInPresetPackJsonList().firstOrNull()?.let { packJson ->
+                    onLoadStarterCommunityPack = FlavorPresetCatalog.builtInPresetPacks().firstOrNull()?.let { starter ->
                         {
                             scope.launch {
-                                container.repository.importPresetPackJson(packJson).onSuccess {
+                                container.repository.importPresetPackJson(
+                                    rawJson = starter.rawJson,
+                                    sourceUrl = starter.sourceUrl
+                                ).onSuccess {
                                     Toast.makeText(
                                         context,
                                         context.getString(R.string.toast_loaded_pack, it.packName),
@@ -293,7 +342,8 @@ private fun NetcatRootApp(
                             selectedFlowIndices = flowIdxs,
                             selectedMacroIndices = macroIdxs,
                             sourceUrl = activeGlobalImport.sourceUrl,
-                            applyEnabledModules = !settings.onboardingCompleted
+                            applyEnabledModules = !settings.onboardingCompleted,
+                            etag = activeGlobalImport.etag
                         ).fold(
                             onSuccess = { s ->
                                 if (hadNoEndpoints) {
@@ -331,7 +381,8 @@ private fun NetcatRootApp(
                             pack = activeGlobalImport.pack,
                             rawJson = activeGlobalImport.rawJson,
                             sourceUrl = activeGlobalImport.sourceUrl,
-                            applyEnabledModules = !settings.onboardingCompleted
+                            applyEnabledModules = !settings.onboardingCompleted,
+                            etag = activeGlobalImport.etag
                         ).fold(
                             onSuccess = { s ->
                                 if (hadNoEndpoints) {
@@ -358,6 +409,32 @@ private fun NetcatRootApp(
                             }
                         )
                     }
+                },
+                onSavePresetOnly = if (activeGlobalImport.existingPackId == null) {
+                    {
+                        pendingGlobalImport = null
+                        scope.launch {
+                            container.repository.savePresetPackOnly(
+                                fullPack = activeGlobalImport.pack,
+                                fullRawJson = activeGlobalImport.rawJson,
+                                sourceUrl = activeGlobalImport.sourceUrl,
+                                existingPackId = activeGlobalImport.existingPackId,
+                                etag = activeGlobalImport.etag
+                            ).fold(
+                                onSuccess = { saved ->
+                                    showToast(context.getString(R.string.toast_preset_saved_only, saved.name))
+                                },
+                                onFailure = { err ->
+                                    showToast(
+                                        context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                        Toast.LENGTH_LONG
+                                    )
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    null
                 },
                 onDismiss = { pendingGlobalImport = null }
             )

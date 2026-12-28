@@ -674,4 +674,119 @@ class SheetsAndDialogsComposeRobolectricTest {
         composeRule.onNodeWithText("Save").performClick()
         assertEquals("Home Lab", savedName)
     }
+
+    @Test
+    fun presetPackCherryPickSheetAllowsZeroSelectionPureSaveAndMatchesNarrowedManualSources() {
+        val largePackRaw = """
+            {
+              "schemaVersion": 1,
+              "packName": "Large Remote Pack",
+              "remoteSources": [
+                { "id": "p-1", "name": "Alpha", "kind": "GITHUB_RELEASE", "repo": "demo/alpha", "assetPattern": "*alpha*.elf" },
+                { "id": "p-2", "name": "Beta", "kind": "GITHUB_RELEASE", "repo": "demo/beta", "assetPattern": "*beta*.elf" },
+                { "id": "p-3", "name": "Gamma", "kind": "GITHUB_RELEASE", "repo": "demo/gamma", "assetPattern": "*gamma*.elf" },
+                { "id": "p-4", "name": "Delta", "kind": "GITHUB_RELEASE", "repo": "demo/delta", "assetPattern": "*delta*.elf" },
+                { "id": "p-5", "name": "Epsilon", "kind": "GITHUB_RELEASE", "repo": "demo/epsilon", "assetPattern": "*epsilon*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val largePending = PendingPresetImport(
+            pack = PresetPackCodec.decode(largePackRaw).getOrThrow(),
+            rawJson = largePackRaw,
+            sourceUrl = "https://nc.mewx.org/presets/large.ncng.json"
+        )
+        // Manually added Alpha with narrowed concrete filename (should match *alpha*.elf and display Added!)
+        val manualAlpha = BinarySourceEntity(
+            id = "remote-manual-alpha",
+            name = "My Alpha",
+            kind = BinarySourceKind.GITHUB_RELEASE.name,
+            uriOrUrl = "demo/alpha",
+            assetPattern = "alpha.elf",
+            resolvedFileName = "alpha.elf"
+        )
+        var savedOnlyCount = 0
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                PresetPackCherryPickSheet(
+                    pending = largePending,
+                    existingSources = listOf(manualAlpha),
+                    hasAnyEndpoints = true,
+                    onImportSelected = { _, _, _, _ -> },
+                    onImportAll = {},
+                    onSavePresetOnly = { savedOnlyCount++ },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        // Large pack starts with 0 selected -> primary button is ENABLED as "Save Preset Only"
+        composeRule.onNodeWithText("Added").assertIsDisplayed()
+        composeRule.onNodeWithText("Save Preset Only").assertIsDisplayed().assertIsEnabled().performClick()
+        assertEquals(1, savedOnlyCount)
+    }
+
+    @Test
+    fun presetPackCherryPickSheetShowsSecondarySaveOnlyForAutoSelectedSmallPack() {
+        val smallPackRaw = """
+            {
+              "schemaVersion": 1,
+              "packName": "Small Lab Pack",
+              "remoteSources": [
+                { "id": "s-1", "name": "One", "kind": "GITHUB_RELEASE", "repo": "demo/one", "assetPattern": "*.elf" },
+                { "id": "s-2", "name": "Two", "kind": "GITHUB_RELEASE", "repo": "demo/two", "assetPattern": "*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val pending = PendingPresetImport(
+            pack = PresetPackCodec.decode(smallPackRaw).getOrThrow(),
+            rawJson = smallPackRaw,
+            sourceUrl = "https://nc.mewx.org/presets/small.ncng.json"
+        )
+        var savedOnlyCount = 0
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.DARK, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                PresetPackCherryPickSheet(
+                    pending = pending,
+                    hasAnyEndpoints = true,
+                    onImportSelected = { _, _, _, _ -> },
+                    onImportAll = {},
+                    onSavePresetOnly = { savedOnlyCount++ },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        // Small pack auto-selects 2 sources -> primary button is Import Selected (2), AND 1-tap skip-items button works
+        composeRule.onNodeWithText("Import Selected (2)").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithText("Save preset only (import items later)").assertIsDisplayed().performClick()
+        assertEquals(1, savedOnlyCount)
+    }
+
+    @Test
+    fun communityPresetPickerSupportsPureSaveWithCanonicalUrlInFossFlavor() {
+        if (!BuildConfig.IS_FOSS_FLAVOR) return
+        var savedPackName: String? = null
+        var savedUrl: String? = null
+
+        composeRule.setContent {
+            NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                CommunityPresetPickerSheet(
+                    initialPackIndex = 0,
+                    onLoadFullPack = { _, _ -> },
+                    onAddSelectedSources = { _, _ -> },
+                    onSavePresetOnly = { _, name, url ->
+                        savedPackName = name
+                        savedUrl = url
+                    },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Save Preset Only").assertIsDisplayed().assertIsEnabled().performClick()
+        assertNotNull(savedPackName)
+        assertEquals("https://nc.mewx.org/presets/ps5-core.ncng.json", savedUrl)
+    }
 }

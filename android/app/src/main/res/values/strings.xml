@@ -340,7 +340,7 @@
     <string name="hosts_load_all">Load All</string>
     <string name="preset_already_added">Added</string>
     <string name="settings_auto_update_title">Daily update check</string>
-    <string name="settings_auto_update_subtitle">Silently check downloaded GitHub releases once a day without overwriting pinned files</string>
+    <string name="settings_auto_update_subtitle">Silently check downloaded GitHub releases and URL presets once a day without modifying your library</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
     <string name="settings_report_bug">Report a Bug</string>
 
@@ -387,6 +387,21 @@
     <string name="toast_preset_refreshed">Refreshed “%1$s” (%2$d sources)</string>
     <string name="toast_preset_refresh_failed">Refresh failed: %1$s</string>
     <string name="toast_preset_deleted">Deleted preset “%1$s”</string>
+    <string name="preset_card_sources_in_library">%1$d/%2$d sources</string>
+    <string name="preset_card_updated_badge">Updated</string>
+    <string name="preset_card_updated_new_badge">Updated • +%1$d new</string>
+    <string name="preset_summary_hosts_segment">%1$s hosts</string>
+    <string name="preset_summary_sources_segment">%1$s sources</string>
+    <string name="preset_summary_flows_segment">%1$s flows</string>
+    <string name="preset_summary_macros_segment">%1$s macros</string>
+    <string name="preset_picker_save_only">Save Preset Only</string>
+    <string name="preset_picker_save_only_skip_items">Save preset only (import items later)</string>
+    <string name="preset_sync_all_tooltip">Check URL presets for updates</string>
+    <string name="toast_preset_saved_only">Saved preset “%1$s” (0 items imported)</string>
+    <string name="toast_preset_up_to_date">“%1$s” is already up to date</string>
+    <string name="toast_preset_updated_new">Updated “%1$s” (+%2$d new)</string>
+    <string name="toast_presets_batch_updated">Updated %1$d of %2$d preset(s)</string>
+    <string name="toast_presets_batch_up_to_date">All %1$d URL preset(s) are up to date</string>
 
     <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
     <string name="nc_opt_ip_family">IP Family</string>

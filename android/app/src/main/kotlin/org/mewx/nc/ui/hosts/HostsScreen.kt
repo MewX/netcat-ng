@@ -59,6 +59,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,10 +82,12 @@ import org.mewx.nc.data.PresetSyncOutcome
 import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.data.db.SavedPresetPackEntity
+import org.mewx.nc.data.preset.PresetLibraryMatch
 import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackV1
 import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
+import org.mewx.nc.engine.TextDocumentResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
@@ -126,6 +129,7 @@ fun HostsScreen(
     val macros by container.macrosState.collectAsState()
     val history by container.historyState.collectAsState()
     val savedPresetPacks by container.savedPresetPacksState.collectAsState()
+    val isSyncingPresets by container.transferCoordinator.isSyncingPresets.collectAsState()
     val lanStatus by container.networkBinder.status.collectAsState()
 
     var localSubTab by remember { mutableIntStateOf(0) } // 0=Endpoints, 1=Presets, 2=History
@@ -146,8 +150,10 @@ fun HostsScreen(
     var pingingEndpointIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val builtInPacks = remember {
-        FlavorPresetCatalog.builtInPresetPackJsonList().mapNotNull { raw ->
-            PresetPackCodec.decode(raw).getOrNull()?.let { raw to it }
+        FlavorPresetCatalog.builtInPresetPacks().mapNotNull { entry ->
+            PresetPackCodec.decode(entry.rawJson).getOrNull()?.let { decoded ->
+                Triple(entry.rawJson, entry.sourceUrl, decoded)
+            }
         }
     }
 
@@ -458,10 +464,64 @@ fun HostsScreen(
                         }
 
                         // Saved & Imported Presets manager (available in BOTH Play and FOSS flavors)
-                        Text(
-                            text = stringResource(R.string.preset_saved_section),
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                        val hasUrlPresets = remember(savedPresetPacks) { savedPresetPacks.any { it.hasSourceUrl } }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.preset_saved_section),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (hasUrlPresets) {
+                                if (isSyncingPresets) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp)
+                                            .size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    TooltipIconButton(
+                                        tooltip = stringResource(R.string.preset_sync_all_tooltip),
+                                        icon = Icons.Rounded.Refresh,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(34.dp),
+                                        iconModifier = Modifier.size(20.dp),
+                                        onClick = {
+                                            container.transferCoordinator.syncUrlPresetPacksBatch(
+                                                packs = savedPresetPacks,
+                                                markUnreviewed = true
+                                            ) { summary ->
+                                                scope.launch {
+                                                    if (summary.checked > 0 && summary.failed < summary.checked) {
+                                                        container.repository.setLastPresetAutoSyncMs(System.currentTimeMillis())
+                                                    }
+                                                    val msg = when {
+                                                        summary.updated > 0 -> context.getString(
+                                                            R.string.toast_presets_batch_updated,
+                                                            summary.updated,
+                                                            summary.checked
+                                                        )
+                                                        summary.failed > 0 && summary.failed == summary.checked -> context.getString(
+                                                            R.string.toast_preset_refresh_failed,
+                                                            "${summary.failed} failed"
+                                                        )
+                                                        else -> context.getString(
+                                                            R.string.toast_presets_batch_up_to_date,
+                                                            summary.checked
+                                                        )
+                                                    }
+                                                    showToast(msg)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         if (savedPresetPacks.isEmpty()) {
                             Card(
                                 shape = RoundedCornerShape(16.dp),
@@ -477,240 +537,297 @@ fun HostsScreen(
                             }
                         } else {
                             savedPresetPacks.forEach { savedPack ->
-                                val decodedPack = remember(savedPack.rawJson) {
-                                    PresetPackCodec.decode(savedPack.rawJson).getOrNull()
-                                }
-                                val linkedInLibrary = remember(savedPack, decodedPack, endpoints, sources, flows, macros) {
-                                    PresetPackCodec.countPackItemsInLibrary(
-                                        pack = decodedPack,
-                                        endpoints = endpoints,
-                                        sources = sources,
-                                        flows = flows,
-                                        macros = macros,
-                                        trackedEndpointIds = savedPack.endpointIdList(),
-                                        trackedSourceIds = savedPack.sourceIdList(),
-                                        trackedFlowIds = savedPack.flowIdList(),
-                                        trackedMacroIds = savedPack.macroIdList()
-                                    )
-                                }
-                                val isRefreshing = refreshingPackId == savedPack.id
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = savedPack.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (savedPack.hasSourceUrl) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.preset_card_url_badge),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
-                                            if (linkedInLibrary > 0) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = extended.online.copy(alpha = 0.14f)
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.preset_card_in_library, linkedInLibrary),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = extended.online,
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        savedPack.sourceUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                                            Text(
-                                                text = url,
-                                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (savedPack.description.isNotBlank()) {
-                                            Text(
-                                                text = savedPack.description,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        decodedPack?.let { dp ->
-                                            Text(
-                                                text = stringResource(
-                                                    R.string.preset_picker_summary,
-                                                    dp.endpoints.size,
-                                                    dp.remoteSources.size,
-                                                    dp.flows.size,
-                                                    dp.macros.size
-                                                ),
-                                                style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    if (decodedPack != null) {
-                                                        pendingImport = PendingPresetImport(
-                                                            pack = decodedPack,
-                                                            rawJson = savedPack.rawJson,
-                                                            sourceUrl = savedPack.sourceUrl,
-                                                            existingPackId = savedPack.id
+                                key(savedPack.id) {
+                                    val decodedPack = remember(savedPack.rawJson) {
+                                        PresetPackCodec.decode(savedPack.rawJson).getOrNull()
+                                    }
+                                    val libraryMatch = remember(savedPack, decodedPack, endpoints, sources, flows, macros) {
+                                        PresetPackCodec.resolvePackLibraryMatch(
+                                            pack = decodedPack,
+                                            endpoints = endpoints,
+                                            sources = sources,
+                                            flows = flows,
+                                            macros = macros,
+                                            trackedEndpointIds = savedPack.endpointIdList(),
+                                            trackedSourceIds = savedPack.sourceIdList(),
+                                            trackedFlowIds = savedPack.flowIdList(),
+                                            trackedMacroIds = savedPack.macroIdList()
+                                        )
+                                    }
+                                    val isRefreshing = refreshingPackId == savedPack.id
+                                    Card(
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                        border = if (savedPack.hasUnreviewedUpdate) {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = savedPack.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (savedPack.hasSourceUrl) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.preset_card_url_badge),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                                         )
                                                     }
-                                                },
-                                                enabled = decodedPack != null && !isRefreshing,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(40.dp),
-                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                                colors = ButtonDefaults.filledTonalButtonColors(
-                                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                                    contentColor = MaterialTheme.colorScheme.primary
-                                                )
-                                            ) {
-                                                Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
+                                                }
+                                                if (savedPack.hasUnreviewedUpdate) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = MaterialTheme.colorScheme.tertiaryContainer
+                                                    ) {
+                                                        Text(
+                                                            text = if (savedPack.pendingNewItemsCount > 0) {
+                                                                stringResource(R.string.preset_card_updated_new_badge, savedPack.pendingNewItemsCount)
+                                                            } else {
+                                                                stringResource(R.string.preset_card_updated_badge)
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                val libraryBadgeText = when {
+                                                    decodedPack != null && decodedPack.remoteSources.isNotEmpty() && libraryMatch.matchedSourceCount > 0 ->
+                                                        stringResource(
+                                                            R.string.preset_card_sources_in_library,
+                                                            libraryMatch.matchedSourceCount,
+                                                            decodedPack.remoteSources.size
+                                                        )
+                                                    libraryMatch.totalMatchedCount > 0 ->
+                                                        stringResource(R.string.preset_card_in_library, libraryMatch.totalMatchedCount)
+                                                    else -> null
+                                                }
+                                                if (libraryBadgeText != null) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = extended.online.copy(alpha = 0.14f)
+                                                    ) {
+                                                        Text(
+                                                            text = libraryBadgeText,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = extended.online,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            savedPack.sourceUrl?.takeIf { it.isNotBlank() }?.let { url ->
                                                 Text(
-                                                    text = stringResource(R.string.preset_card_pick_apply),
+                                                    text = url,
+                                                    style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                                    color = MaterialTheme.colorScheme.primary,
                                                     maxLines = 1,
-                                                    softWrap = false,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
+                                            if (savedPack.description.isNotBlank()) {
+                                                Text(
+                                                    text = savedPack.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            decodedPack?.let { dp ->
+                                                val liveSummary = formatPresetLiveSummary(dp, libraryMatch)
+                                                if (liveSummary.isNotBlank()) {
+                                                    Text(
+                                                        text = liveSummary,
+                                                        style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
                                             Row(
+                                                modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                if (savedPack.hasSourceUrl) {
-                                                    if (isRefreshing) {
-                                                        Box(
-                                                            modifier = Modifier.size(38.dp),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            CircularProgressIndicator(
-                                                                modifier = Modifier.size(18.dp),
-                                                                strokeWidth = 2.dp
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        if (decodedPack != null) {
+                                                            if (savedPack.hasUnreviewedUpdate) {
+                                                                scope.launch { container.repository.markPresetPackReviewed(savedPack.id) }
+                                                            }
+                                                            pendingImport = PendingPresetImport(
+                                                                pack = decodedPack,
+                                                                rawJson = savedPack.rawJson,
+                                                                sourceUrl = savedPack.sourceUrl,
+                                                                existingPackId = savedPack.id,
+                                                                etag = savedPack.cachedEtag
                                                             )
                                                         }
-                                                    } else {
-                                                        TooltipIconButton(
-                                                            tooltip = stringResource(R.string.preset_card_refresh_tooltip),
-                                                            icon = Icons.Rounded.Refresh,
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(38.dp),
-                                                            iconModifier = Modifier.size(20.dp),
-                                                            onClick = {
-                                                                val url = savedPack.sourceUrl ?: return@TooltipIconButton
-                                                                refreshingPackId = savedPack.id
-                                                                scope.launch {
-                                                                    runCatching {
-                                                                        val freshJson = container.remoteSourceFetcher.fetchTextDocument(url)
-                                                                        container.repository.updateSavedPresetPackFromRemote(savedPack.id, freshJson).getOrThrow()
-                                                                    }.fold(
-                                                                        onSuccess = { outcome ->
-                                                                            refreshingPackId = null
-                                                                            val updatedEntity = when (outcome) {
-                                                                                is PresetSyncOutcome.Updated -> outcome.entity
-                                                                                is PresetSyncOutcome.Unchanged -> outcome.entity
+                                                    },
+                                                    enabled = decodedPack != null && !isRefreshing,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(40.dp),
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                        contentColor = MaterialTheme.colorScheme.primary
+                                                    )
+                                                ) {
+                                                    Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.preset_card_pick_apply),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    if (savedPack.hasSourceUrl) {
+                                                        if (isRefreshing) {
+                                                            Box(
+                                                                modifier = Modifier.size(38.dp),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                CircularProgressIndicator(
+                                                                    modifier = Modifier.size(18.dp),
+                                                                    strokeWidth = 2.dp
+                                                                )
+                                                            }
+                                                        } else {
+                                                            TooltipIconButton(
+                                                                tooltip = stringResource(R.string.preset_card_refresh_tooltip),
+                                                                icon = Icons.Rounded.Refresh,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(38.dp),
+                                                                iconModifier = Modifier.size(20.dp),
+                                                                onClick = {
+                                                                    val url = savedPack.sourceUrl ?: return@TooltipIconButton
+                                                                    refreshingPackId = savedPack.id
+                                                                    scope.launch {
+                                                                        runCatching {
+                                                                            when (
+                                                                                val fetched = container.remoteSourceFetcher
+                                                                                    .fetchTextDocumentConditional(url, etag = savedPack.cachedEtag)
+                                                                            ) {
+                                                                                is TextDocumentResult.NotModified -> {
+                                                                                    container.repository.recordPresetPackNotModified(
+                                                                                        savedPack.id,
+                                                                                        fetched.etag
+                                                                                    )
+                                                                                    PresetSyncOutcome.Unchanged(savedPack)
+                                                                                }
+                                                                                is TextDocumentResult.Content -> {
+                                                                                    container.repository.updateSavedPresetPackFromRemote(
+                                                                                        packId = savedPack.id,
+                                                                                        rawJson = fetched.text,
+                                                                                        etag = fetched.etag,
+                                                                                        markUnreviewed = true
+                                                                                    ).getOrThrow()
+                                                                                }
                                                                             }
-                                                                            val freshPack = when (outcome) {
-                                                                                is PresetSyncOutcome.Updated -> outcome.pack
-                                                                                is PresetSyncOutcome.Unchanged -> PresetPackCodec.decode(updatedEntity.rawJson).getOrNull()
-                                                                            }
-                                                                            if (freshPack != null) {
+                                                                        }.fold(
+                                                                            onSuccess = { outcome ->
+                                                                                refreshingPackId = null
+                                                                                when (outcome) {
+                                                                                    is PresetSyncOutcome.Unchanged -> {
+                                                                                        showToast(
+                                                                                            context.getString(
+                                                                                                R.string.toast_preset_up_to_date,
+                                                                                                savedPack.name
+                                                                                            )
+                                                                                        )
+                                                                                    }
+                                                                                    is PresetSyncOutcome.Updated -> {
+                                                                                        val msg = if (outcome.diff.totalAddedItems > 0) {
+                                                                                            context.getString(
+                                                                                                R.string.toast_preset_updated_new,
+                                                                                                outcome.pack.packName,
+                                                                                                outcome.diff.totalAddedItems
+                                                                                            )
+                                                                                        } else {
+                                                                                            context.getString(
+                                                                                                R.string.toast_preset_refreshed,
+                                                                                                outcome.pack.packName,
+                                                                                                outcome.pack.remoteSources.size
+                                                                                            )
+                                                                                        }
+                                                                                        showToast(msg)
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            onFailure = { err ->
+                                                                                refreshingPackId = null
                                                                                 showToast(
                                                                                     context.getString(
-                                                                                        R.string.toast_preset_refreshed,
-                                                                                        freshPack.packName,
-                                                                                        freshPack.remoteSources.size
-                                                                                    )
-                                                                                )
-                                                                                pendingImport = PendingPresetImport(
-                                                                                    pack = freshPack,
-                                                                                    rawJson = updatedEntity.rawJson,
-                                                                                    sourceUrl = updatedEntity.sourceUrl,
-                                                                                    existingPackId = updatedEntity.id
+                                                                                        R.string.toast_preset_refresh_failed,
+                                                                                        err.message ?: err.javaClass.simpleName
+                                                                                    ),
+                                                                                    Toast.LENGTH_LONG
                                                                                 )
                                                                             }
-                                                                        },
-                                                                        onFailure = { err ->
-                                                                            refreshingPackId = null
-                                                                            showToast(
-                                                                                context.getString(
-                                                                                    R.string.toast_preset_refresh_failed,
-                                                                                    err.message ?: err.javaClass.simpleName
-                                                                                ),
-                                                                                Toast.LENGTH_LONG
-                                                                            )
-                                                                        }
-                                                                    )
+                                                                        )
+                                                                    }
                                                                 }
-                                                            }
-                                                        )
+                                                            )
+                                                        }
                                                     }
+                                                    TooltipIconButton(
+                                                        tooltip = stringResource(R.string.preset_card_copy_json_tooltip),
+                                                        icon = Icons.Rounded.ContentCopy,
+                                                        modifier = Modifier.size(38.dp),
+                                                        iconModifier = Modifier.size(20.dp),
+                                                        onClick = {
+                                                            val cm = context.getSystemService(ClipboardManager::class.java)
+                                                            cm.setPrimaryClip(ClipData.newPlainText(savedPack.name, savedPack.rawJson))
+                                                            Toast.makeText(context, context.getString(R.string.toast_preset_json_copied), Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    )
+                                                    TooltipIconButton(
+                                                        tooltip = stringResource(R.string.preset_card_export_tooltip),
+                                                        icon = Icons.Rounded.Download,
+                                                        modifier = Modifier.size(38.dp),
+                                                        iconModifier = Modifier.size(20.dp),
+                                                        onClick = {
+                                                            val safeSlug = savedPack.name.lowercase()
+                                                                .replace(Regex("[^a-z0-9]+"), "-")
+                                                                .trim('-')
+                                                                .ifBlank { "preset" }
+                                                            pendingExportJson = savedPack.rawJson
+                                                            exportLauncher.launch("$safeSlug.ncng.json")
+                                                        }
+                                                    )
+                                                    TooltipIconButton(
+                                                        tooltip = stringResource(R.string.action_delete),
+                                                        icon = Icons.Rounded.DeleteOutline,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(38.dp),
+                                                        iconModifier = Modifier.size(20.dp),
+                                                        onClick = { deletingPreset = savedPack }
+                                                    )
                                                 }
-                                                TooltipIconButton(
-                                                    tooltip = stringResource(R.string.preset_card_copy_json_tooltip),
-                                                    icon = Icons.Rounded.ContentCopy,
-                                                    modifier = Modifier.size(38.dp),
-                                                    iconModifier = Modifier.size(20.dp),
-                                                    onClick = {
-                                                        val cm = context.getSystemService(ClipboardManager::class.java)
-                                                        cm.setPrimaryClip(ClipData.newPlainText(savedPack.name, savedPack.rawJson))
-                                                        Toast.makeText(context, context.getString(R.string.toast_preset_json_copied), Toast.LENGTH_SHORT).show()
-                                                    }
-                                                )
-                                                TooltipIconButton(
-                                                    tooltip = stringResource(R.string.preset_card_export_tooltip),
-                                                    icon = Icons.Rounded.Download,
-                                                    modifier = Modifier.size(38.dp),
-                                                    iconModifier = Modifier.size(20.dp),
-                                                    onClick = {
-                                                        val safeSlug = savedPack.name.lowercase()
-                                                            .replace(Regex("[^a-z0-9]+"), "-")
-                                                            .trim('-')
-                                                            .ifBlank { "preset" }
-                                                        pendingExportJson = savedPack.rawJson
-                                                        exportLauncher.launch("$safeSlug.ncng.json")
-                                                    }
-                                                )
-                                                TooltipIconButton(
-                                                    tooltip = stringResource(R.string.action_delete),
-                                                    icon = Icons.Rounded.DeleteOutline,
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(38.dp),
-                                                    iconModifier = Modifier.size(20.dp),
-                                                    onClick = { deletingPreset = savedPack }
-                                                )
                                             }
                                         }
                                     }
@@ -721,60 +838,103 @@ fun HostsScreen(
                         // Built-in community preset packs (ONLY populated in `foss` flavor; empty in `play` flavor)
                         if (builtInPacks.isNotEmpty()) {
                             Text(stringResource(R.string.hosts_builtin_packs), style = MaterialTheme.typography.titleMedium)
-                            builtInPacks.forEachIndexed { idx, (raw, pack) ->
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(pack.packName, style = MaterialTheme.typography.titleSmall)
-                                        Text(pack.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                            FilledTonalButton(
-                                                onClick = { pickerPackIndex = idx },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(40.dp),
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                                                colors = ButtonDefaults.filledTonalButtonColors(
-                                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                                    contentColor = MaterialTheme.colorScheme.primary
-                                                )
+                            builtInPacks.forEachIndexed { idx, (raw, sourceUrl, pack) ->
+                                key("builtin-$idx-${pack.packName}") {
+                                    val builtInMatch = remember(pack, endpoints, sources, flows, macros) {
+                                        PresetPackCodec.resolvePackLibraryMatch(
+                                            pack = pack,
+                                            endpoints = endpoints,
+                                            sources = sources,
+                                            flows = flows,
+                                            macros = macros
+                                        )
+                                    }
+                                    Card(
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
                                                 Text(
-                                                    text = stringResource(R.string.hosts_pick_repos),
+                                                    text = pack.packName,
+                                                    style = MaterialTheme.typography.titleSmall,
                                                     maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
                                                 )
-                                            }
-                                            OutlinedButton(
-                                                onClick = {
-                                                    scope.launch {
-                                                        container.repository.importPresetPackJson(raw).onSuccess { s ->
-                                                            Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
-                                                        }
+                                                if (builtInMatch.matchedSourceCount > 0 && pack.remoteSources.isNotEmpty()) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = extended.online.copy(alpha = 0.14f)
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(
+                                                                R.string.preset_card_sources_in_library,
+                                                                builtInMatch.matchedSourceCount,
+                                                                pack.remoteSources.size
+                                                            ),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = extended.online,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        )
                                                     }
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(40.dp),
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                colors = ButtonDefaults.outlinedButtonColors(
-                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.hosts_load_all),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                }
+                                            }
+                                            Text(pack.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                FilledTonalButton(
+                                                    onClick = { pickerPackIndex = idx },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(40.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                        contentColor = MaterialTheme.colorScheme.primary
+                                                    )
+                                                ) {
+                                                    Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.hosts_pick_repos),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            container.repository.importPresetPackJson(
+                                                                rawJson = raw,
+                                                                sourceUrl = sourceUrl
+                                                            ).onSuccess { s ->
+                                                                Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
+                                                            }
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(40.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    colors = ButtonDefaults.outlinedButtonColors(
+                                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.hosts_load_all),
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -902,16 +1062,41 @@ fun HostsScreen(
             initialPackIndex = activePickerIdx,
             existingSourceIds = existingIds,
             existingSources = sources,
-            onLoadFullPack = { rawJson, _ ->
+            onLoadFullPack = { rawJson, packName ->
+                val matchedUrl = builtInPacks.firstOrNull { it.third.packName == packName }?.second
                 pickerPackIndex = null
                 scope.launch {
-                    container.repository.importPresetPackJson(rawJson).onSuccess { s ->
+                    container.repository.importPresetPackJson(
+                        rawJson = rawJson,
+                        sourceUrl = matchedUrl
+                    ).onSuccess { s ->
                         Toast.makeText(context, context.getString(R.string.toast_loaded_pack, s.packName), Toast.LENGTH_SHORT).show()
                     }
                 }
             },
+            onSavePresetOnly = { rawJson, packName, sourceUrl ->
+                pickerPackIndex = null
+                scope.launch {
+                    PresetPackCodec.decode(rawJson).fold(
+                        onSuccess = { decoded ->
+                            container.repository.savePresetPackOnly(
+                                fullPack = decoded,
+                                fullRawJson = rawJson,
+                                sourceUrl = sourceUrl
+                            ).onSuccess { saved ->
+                                showToast(context.getString(R.string.toast_preset_saved_only, saved.name))
+                            }
+                        },
+                        onFailure = { err ->
+                            showToast(context.getString(R.string.toast_preset_invalid, err.message.orEmpty()), Toast.LENGTH_LONG)
+                        }
+                    )
+                }
+            },
             onAddSelectedSources = { pack, pickedSources ->
-                val rawPackJson = builtInPacks.getOrNull(activePickerIdx)?.first ?: PresetPackCodec.encode(pack)
+                val builtInEntry = builtInPacks.firstOrNull { it.third.packName == pack.packName }
+                val rawPackJson = builtInEntry?.first ?: PresetPackCodec.encode(pack)
+                val builtInUrl = builtInEntry?.second
                 pickerPackIndex = null
                 scope.launch {
                     val pickedKeys = pickedSources.map { "${it.id}|${it.name}|${it.repo}|${it.url}" }.toSet()
@@ -932,7 +1117,8 @@ fun HostsScreen(
                         selectedEndpointIndices = selectedEpIndices,
                         selectedSourceIndices = selectedSrcIndices,
                         selectedFlowIndices = selectedFlowIndices,
-                        selectedMacroIndices = emptySet()
+                        selectedMacroIndices = emptySet(),
+                        sourceUrl = builtInUrl
                     ).onSuccess { summary ->
                         if (endpoints.isEmpty()) {
                             pack.endpoints.firstOrNull()?.id?.takeIf { it.isNotBlank() }?.let {
@@ -988,7 +1174,8 @@ fun HostsScreen(
                         selectedFlowIndices = flowIdxs,
                         selectedMacroIndices = macroIdxs,
                         sourceUrl = activePending.sourceUrl,
-                        existingPackId = activePending.existingPackId
+                        existingPackId = activePending.existingPackId,
+                        etag = activePending.etag
                     ).fold(
                         onSuccess = { s ->
                             if (hadNoEndpoints) {
@@ -1026,7 +1213,8 @@ fun HostsScreen(
                         pack = activePending.pack,
                         rawJson = activePending.rawJson,
                         sourceUrl = activePending.sourceUrl,
-                        existingPackId = activePending.existingPackId
+                        existingPackId = activePending.existingPackId,
+                        etag = activePending.etag
                     ).fold(
                         onSuccess = { s ->
                             if (hadNoEndpoints) {
@@ -1053,6 +1241,32 @@ fun HostsScreen(
                         }
                     )
                 }
+            },
+            onSavePresetOnly = if (activePending.existingPackId == null) {
+                {
+                    pendingImport = null
+                    scope.launch {
+                        container.repository.savePresetPackOnly(
+                            fullPack = activePending.pack,
+                            fullRawJson = activePending.rawJson,
+                            sourceUrl = activePending.sourceUrl,
+                            existingPackId = activePending.existingPackId,
+                            etag = activePending.etag
+                        ).fold(
+                            onSuccess = { saved ->
+                                showToast(context.getString(R.string.toast_preset_saved_only, saved.name))
+                            },
+                            onFailure = { err ->
+                                showToast(
+                                    context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                                    Toast.LENGTH_LONG
+                                )
+                            }
+                        )
+                    }
+                }
+            } else {
+                null
             },
             onDismiss = { pendingImport = null }
         )
@@ -1090,14 +1304,18 @@ fun HostsScreen(
     val activeDeleting = deletingPreset
     if (activeDeleting != null) {
         val linkedCount = remember(activeDeleting, endpoints, sources, flows, macros) {
-            val epIds = endpoints.map { it.id }.toSet()
-            val srcIds = sources.map { it.id }.toSet()
-            val flIds = flows.map { it.flow.id }.toSet()
-            val mcIds = macros.map { it.id }.toSet()
-            activeDeleting.endpointIdList().count { it in epIds } +
-                activeDeleting.sourceIdList().count { it in srcIds } +
-                activeDeleting.flowIdList().count { it in flIds } +
-                activeDeleting.macroIdList().count { it in mcIds }
+            val decoded = PresetPackCodec.decode(activeDeleting.rawJson).getOrNull()
+            PresetPackCodec.resolvePackLibraryMatch(
+                pack = decoded,
+                endpoints = endpoints,
+                sources = sources,
+                flows = flows,
+                macros = macros,
+                trackedEndpointIds = activeDeleting.endpointIdList(),
+                trackedSourceIds = activeDeleting.sourceIdList(),
+                trackedFlowIds = activeDeleting.flowIdList(),
+                trackedMacroIds = activeDeleting.macroIdList()
+            ).totalMatchedCount
         }
         DeletePresetDialog(
             pack = activeDeleting,
@@ -1188,4 +1406,24 @@ fun HostsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun formatPresetLiveSummary(pack: PresetPackV1, match: PresetLibraryMatch): String {
+    fun ratio(matched: Int, total: Int): String = if (matched > 0) "$matched/$total" else "$total"
+    val parts = buildList {
+        if (pack.endpoints.isNotEmpty()) {
+            add(stringResource(R.string.preset_summary_hosts_segment, ratio(match.matchedEndpointCount, pack.endpoints.size)))
+        }
+        if (pack.remoteSources.isNotEmpty()) {
+            add(stringResource(R.string.preset_summary_sources_segment, ratio(match.matchedSourceCount, pack.remoteSources.size)))
+        }
+        if (pack.flows.isNotEmpty()) {
+            add(stringResource(R.string.preset_summary_flows_segment, ratio(match.matchedFlowCount, pack.flows.size)))
+        }
+        if (pack.macros.isNotEmpty()) {
+            add(stringResource(R.string.preset_summary_macros_segment, ratio(match.matchedMacroCount, pack.macros.size)))
+        }
+    }
+    return parts.joinToString(" • ")
 }

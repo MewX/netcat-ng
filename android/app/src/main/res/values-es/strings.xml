@@ -335,7 +335,7 @@
     <string name="hosts_load_all">Cargar todo</string>
     <string name="preset_already_added">Añadido</string>
     <string name="settings_auto_update_title">Comprobación diaria de actualizaciones</string>
-    <string name="settings_auto_update_subtitle">Comprueba en segundo plano una vez al día los archivos de GitHub descargados sin sobrescribir tu versión</string>
+    <string name="settings_auto_update_subtitle">Comprueba en segundo plano una vez al día los archivos de GitHub descargados y los presets por URL sin modificar tu biblioteca</string>
     <string name="settings_privacy_policy">Política de privacidad</string>
     <string name="settings_report_bug">Reportar un error</string>
 
@@ -382,6 +382,21 @@
     <string name="toast_preset_refreshed">Actualizado “%1$s” (%2$d fuentes)</string>
     <string name="toast_preset_refresh_failed">Error al actualizar: %1$s</string>
     <string name="toast_preset_deleted">Preset “%1$s” eliminado</string>
+    <string name="preset_card_sources_in_library">%1$d/%2$d fuentes</string>
+    <string name="preset_card_updated_badge">Actualizado</string>
+    <string name="preset_card_updated_new_badge">Actualizado • +%1$d nuevos</string>
+    <string name="preset_summary_hosts_segment">%1$s hosts</string>
+    <string name="preset_summary_sources_segment">%1$s fuentes</string>
+    <string name="preset_summary_flows_segment">%1$s flujos</string>
+    <string name="preset_summary_macros_segment">%1$s macros</string>
+    <string name="preset_picker_save_only">Solo guardar preset</string>
+    <string name="preset_picker_save_only_skip_items">Solo guardar preset (importar elementos luego)</string>
+    <string name="preset_sync_all_tooltip">Buscar actualizaciones en presets por URL</string>
+    <string name="toast_preset_saved_only">Preset “%1$s” guardado (0 elementos importados)</string>
+    <string name="toast_preset_up_to_date">“%1$s” ya está actualizado</string>
+    <string name="toast_preset_updated_new">Actualizado “%1$s” (+%2$d nuevos)</string>
+    <string name="toast_presets_batch_updated">%1$d de %2$d preset(s) actualizados</string>
+    <string name="toast_presets_batch_up_to_date">Los %1$d preset(s) por URL están al día</string>
 
     <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
     <string name="nc_opt_ip_family">Familia IP</string>

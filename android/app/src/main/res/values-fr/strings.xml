@@ -335,7 +335,7 @@
     <string name="hosts_load_all">Tout charger</string>
     <string name="preset_already_added">Ajouté</string>
     <string name="settings_auto_update_title">Vérification quotidienne des mises à jour</string>
-    <string name="settings_auto_update_subtitle">Vérifie discrètement une fois par jour les versions GitHub téléchargées sans écraser les fichiers épinglés</string>
+    <string name="settings_auto_update_subtitle">Vérifie discrètement une fois par jour les versions GitHub téléchargées et les préréglages par URL sans modifier votre bibliothèque</string>
     <string name="settings_privacy_policy">Politique de confidentialité</string>
     <string name="settings_report_bug">Signaler un bug</string>
 
@@ -382,6 +382,21 @@
     <string name="toast_preset_refreshed">« %1$s » actualisé (%2$d sources)</string>
     <string name="toast_preset_refresh_failed">Échec de l\'actualisation : %1$s</string>
     <string name="toast_preset_deleted">Préréglage « %1$s » supprimé</string>
+    <string name="preset_card_sources_in_library">%1$d/%2$d sources</string>
+    <string name="preset_card_updated_badge">Mis à jour</string>
+    <string name="preset_card_updated_new_badge">Mis à jour • +%1$d nouveaux</string>
+    <string name="preset_summary_hosts_segment">%1$s hôtes</string>
+    <string name="preset_summary_sources_segment">%1$s sources</string>
+    <string name="preset_summary_flows_segment">%1$s flux</string>
+    <string name="preset_summary_macros_segment">%1$s macros</string>
+    <string name="preset_picker_save_only">Enregistrer uniquement le préréglage</string>
+    <string name="preset_picker_save_only_skip_items">Enregistrer le préréglage seul (importer plus tard)</string>
+    <string name="preset_sync_all_tooltip">Vérifier les mises à jour des préréglages URL</string>
+    <string name="toast_preset_saved_only">Préréglage « %1$s » enregistré (0 élément importé)</string>
+    <string name="toast_preset_up_to_date">« %1$s » est déjà à jour</string>
+    <string name="toast_preset_updated_new">« %1$s » mis à jour (+%2$d nouveaux)</string>
+    <string name="toast_presets_batch_updated">%1$d sur %2$d préréglage(s) mis à jour</string>
+    <string name="toast_presets_batch_up_to_date">Tous les %1$d préréglages URL sont à jour</string>
 
     <!-- Netcat CLI Pro Options, EOF, Hexdump & Command Import -->
     <string name="nc_opt_ip_family">Famille IP</string>
