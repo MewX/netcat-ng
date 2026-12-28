@@ -1,0 +1,29 @@
+Netcat NG 將經典的 Unix Netcat（nc / ncat）工作流程帶到現代 Android —— 以純 Kotlin 與 Material Design 3 Expressive 從零打造，完全在本機運作，無後端伺服器、無廣告、零遙測追蹤。
+
+無論是向嵌入式開發板、Linux 伺服器或家庭實驗室傳送原始 TCP/UDP 二進位與 ELF 檔案，或在區網中進行雙向 Socket 除錯，Netcat NG 皆可在俐落的「精簡傳送」與完整的「Pro 工具箱」之間彈性切換。
+
+原始 TCP/UDP 與 BIN/ELF 串流傳輸
+• 支援本機檔案（Android SAF）、固定版本的公開 GitHub / Forgejo Release 資源與 HTTPS 連結，透過原始 TCP / UDP Socket 高速傳送
+• 完整支援 TCP 半關閉（shutdownOutput / -N）、對端回應擷取（UTF-8 與十六進位）、即時速率、波浪進度條與端對端 SHA-256 驗證
+• 採用先下載再傳送與版本鎖定機制：首次下載、升級與切換版本皆驗證 GitHub API 的 SHA-256 雜湊，並搭配 Content-Length 防止截斷；提供不中斷的更新提示與一鍵離線回滾
+• 所有下載檔案僅視為外送網路位元組串流，絕不會在 Android 裝置上執行、動態載入或安裝
+
+OpenBSD nc / ncat 安全相容
+• 支援標準 nc / netcat / ncat 參數：TCP 與 UDP（-u）、IPv4/IPv6 雙堆疊（-4 / -6）、純 JDK TLS（-c / --ssl 與 SHA-256 憑證釘選 -H）、SOCKS4/5 與 HTTP CONNECT 代理（-X / -x）、持續監聽（-l -k）、半關閉（-N / -q）、逾時（-w）、延遲（-i）、來源位址繫結（-s / -p）及單埠探測（-z）
+• 支援貼上標準 nc 指令自動填入設定，亦可一鍵複製對應的命令列指令
+• 基於安全考量，主動封鎖 -e、--exec、--sh-exec 等遠端命令執行參數與多埠範圍掃描
+
+快速流程與區網監聽（nc -l）
+• 自由串接多步驟任務：等待連接埠開啟 → 傳送檔案 → 延遲 → 傳送封包
+• 可將接收到的原始 TCP 串流直接寫入本機 SAF 檔案，或開啟臨時 TCP/UDP 監聽服務，內建 QR 碼分享與 mDNS（_netcat-ng._tcp）探索
+• 互動式 Socket 終端機：提供 UTF-8 文字、十六進位（HEX）以及文字與十六進位同步對照檢視，支援自訂換行字元（LF / CRLF / 無）、常用巨集按鈕與工作階段日誌匯出
+
+專為 Android 實機區網打造
+• 強制繫結 Wi-Fi / 乙太網路路由，防止行動網路干擾區網私有 IP 連線
+• 支援 Android 17 本機網路權限診斷、前景服務防休眠與免定位權限區網掃描
+• 可攜式純文字 .ncng.json 預設管理：支援從剪貼簿貼上、HTTPS 網址（可一鍵重新整理）或本機檔案匯入，並於匯入前自由勾選項目
+
+100% 開源且重視隱私
+• Apache-2.0 開源授權：https://github.com/MewX/netcat-ng
+• 免帳號、無雲端同步、零資料收集，所有設定與紀錄均僅保留於裝置本機
+• 僅限用於您本人擁有或已取得明確授權的網路與裝置

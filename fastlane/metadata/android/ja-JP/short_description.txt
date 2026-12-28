@@ -1,0 +1,1 @@
+オープンソースの最新 Netcat：RAW TCP/UDP・BIN/ELF 送信、nc -l 待機、UTF-8/HEX 端末。

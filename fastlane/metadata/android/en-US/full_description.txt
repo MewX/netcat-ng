@@ -1,0 +1,29 @@
+Netcat NG brings the classic Unix Netcat (nc / ncat) workflow to modern Android — built from scratch in pure Kotlin and Material Design 3 Expressive, with zero backend servers, zero ads, and zero telemetry.
+
+Whether you need a fast raw TCP/UDP binary & ELF file streamer for embedded boards, Linux servers, and homelabs, or a full-featured interactive socket console on Wi-Fi LAN, Netcat NG switches cleanly between a simple 2-tab sender and a full Pro toolkit.
+
+RAW TCP/UDP & BIN/ELF STREAMING
+• Stream local files (via Android Storage Access Framework), version-pinned public GitHub/Forgejo Release assets, or HTTPS URLs directly over raw TCP or UDP sockets
+• Proper TCP half-close (shutdownOutput / -N), peer reply capture (UTF-8 & HEX), live throughput, wavy progress, and end-to-end SHA-256 verification
+• Download-first version pinning with GitHub API SHA-256 digest checks, Content-Length truncation protection, non-intrusive update notices, and 1-tap offline rollback
+• Downloaded files are handled strictly as opaque outgoing byte streams and are never executed, dynamically loaded, or installed on Android
+
+OPENBSD nc & ncat COMPATIBILITY
+• Supports standard nc / netcat / ncat flags: TCP & UDP (-u), IPv4/IPv6 (-4 / -6), pure-JDK TLS (-c / --ssl & SHA-256 cert pinning -H), SOCKS4/5 & HTTP CONNECT proxies (-X / -x), persistent listen (-l -k), half-close (-N / -q), timeouts (-w), delays (-i), source bind (-s / -p), and single-port probe (-z)
+• Paste standard nc commands to auto-fill UI options, or copy live CLI mirror commands
+• Remote command/shell execution flags (-e, --exec, --sh-exec) and multi-port range scanners are intentionally blocked for safety
+
+QUICK FLOWS & LAN LISTENER (nc -l)
+• Chain multi-step pipelines: Wait for Port → Send File → Delay → Send Packet
+• Receive raw TCP streams straight into any local SAF file, or run an ephemeral TCP/UDP log listener with QR sharing and mDNS (_netcat-ng._tcp)
+• Interactive socket console with UTF-8, HEX, and combined UTF-8 + HEX views, custom line endings (LF/CRLF/None), Macro Chips, and session log export
+
+BUILT FOR REAL ANDROID NETWORKS
+• Forced Wi-Fi / Ethernet LAN routing so cellular data never hijacks private LAN targets
+• Android 17 local-network diagnostics, foreground transfer service, and zero-location-permission LAN discovery
+• Portable plain-text .ncng.json Preset Manager: import via Clipboard, HTTPS URL (with 1-tap refresh), or File with selective cherry-pick
+
+100% OPEN SOURCE & PRIVATE
+• Apache-2.0 licensed: https://github.com/MewX/netcat-ng
+• Zero accounts, zero analytics, zero cloud sync — everything stays on your device
+• Intended strictly for networks and devices you own or have explicit authorization to access

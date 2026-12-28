@@ -1,0 +1,1 @@
+Netcat moderno y libre: envío TCP/UDP y BIN/ELF, receptor nc -l y consola HEX.

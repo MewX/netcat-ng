@@ -1,0 +1,1 @@
+Открытый Netcat: передача TCP/UDP и BIN/ELF, режим nc -l и HEX-консоль.

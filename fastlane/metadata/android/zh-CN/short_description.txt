@@ -1,0 +1,1 @@
+开源现代 Android Netcat：原始 TCP/UDP 与 BIN/ELF 传输、nc -l 监听及文本/HEX 终端。

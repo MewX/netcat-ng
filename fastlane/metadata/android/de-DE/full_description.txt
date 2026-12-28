@@ -1,0 +1,29 @@
+Netcat NG bringt das klassische Unix-Netcat (nc / ncat) in moderner Form auf Android — komplett neu entwickelt in reinem Kotlin und Material Design 3 Expressive, ohne Backend-Server, ohne Werbung und ohne Telemetrie.
+
+Ob schnelles RAW-TCP/UDP-Streaming von BIN/ELF-Dateien für Embedded-Boards, Linux-Server und Homelabs oder interaktive Socket-Diagnose im WLAN: Netcat NG wechselt nahtlos zwischen einem übersichtlichen 2-Tab-Sender und einem vollständigen Pro-Toolkit.
+
+RAW TCP/UDP & BIN/ELF-STREAMING
+• Lokale Dateien (über Android Storage Access Framework), versionsfixierte öffentliche GitHub-/Forgejo-Releases oder HTTPS-URLs direkt über RAW-TCP- oder UDP-Sockets senden
+• Korrektes TCP-Half-Close (shutdownOutput / -N), Erfassung von Gegenstellen-Antworten (UTF-8 & HEX), Live-Durchsatz, Wellen-Fortschrittsanzeige und durchgehende SHA-256-Prüfung
+• Download-first mit Versions-Pinning: Prüft beim erstmaligen Laden, Aktualisieren und Versionswechsel den SHA-256-Digest der GitHub-API sowie Content-Length gegen abgeschnittene Downloads; inklusive unaufdringlicher Update-Hinweise und 1-Tip-Offline-Rollback
+• Heruntergeladene Dateien werden strikt als reine Ausgabedaten für Netzwerk-Sockets behandelt und niemals auf Android ausgeführt, dynamisch geladen oder installiert
+
+OPENBSD-nc- & NCAT-KOMPATIBILITÄT
+• Unterstützt gängige nc-/netcat-/ncat-Flags: TCP & UDP (-u), IPv4/IPv6 (-4 / -6), reines JDK-TLS (-c / --ssl & SHA-256-Zertifikat-Pinning -H), SOCKS4/5- & HTTP-CONNECT-Proxys (-X / -x), dauerhaftes Lauschen (-l -k), Half-Close (-N / -q), Timeouts (-w), Verzögerungen (-i), Quellbindung (-s / -p) sowie Einzelport-Prüfung (-z)
+• Standard-nc-Befehle einfügen, um UI-Felder automatisch auszufüllen, oder passende CLI-Befehle direkt kopieren
+• Flags für Remote-Shell-/Befehlsausführung (-e, --exec, --sh-exec) sowie Portbereichs-Scanner sind aus Sicherheitsgründen bewusst gesperrt
+
+QUICK FLOWS & LAN-LISTENER (nc -l)
+• Mehrstufige Abläufe verketten: Auf Port warten → Datei senden → Pause → Paket senden
+• Eingehende RAW-TCP-Streams direkt in eine lokale SAF-Datei schreiben oder einen temporären TCP/UDP-Log-Server mit QR-Code-Freigabe und mDNS (_netcat-ng._tcp) starten
+• Interaktive Socket-Konsole mit UTF-8-, HEX- und kombinierter UTF-8+HEX-Ansicht, wählbaren Zeilenenden (LF/CRLF/Keine), Makro-Chips und Sitzungslog-Export
+
+FÜR ECHTE ANDROID-NETZWERKE ENTWICKELT
+• Erzwungenes WLAN-/Ethernet-LAN-Routing, damit Mobilfunk keine privaten LAN-Ziele abfängt
+• Lokale Netzwerk-Diagnose für Android 17, Foreground-Service für stabile Übertragungen und LAN-Erkennung komplett ohne Standortberechtigung
+• Portabler .ncng.json-Preset-Manager im Klartext: Import per Zwischenablage, HTTPS-URL (mit 1-Tip-Aktualisierung) oder Datei inkl. Einzelauswahl vor dem Import
+
+100 % OPEN SOURCE & PRIVATSPHÄRE
+• Apache-2.0-Lizenz: https://github.com/MewX/netcat-ng
+• Keine Konten, keine Analyse-SDKs, keine Cloud-Synchronisation — alle Daten bleiben lokal auf Ihrem Gerät
+• Ausschließlich für Netzwerke und Geräte bestimmt, die Ihnen gehören oder für die eine ausdrückliche Genehmigung vorliegt

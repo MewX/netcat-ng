@@ -1,0 +1,2 @@
+- Enabled F-Droid Reproducible Builds compatibility (removed APK dependency metadata & VCS info, aligned FOSS version name with release tags, and unified JDK 21 toolchain).
+- Preserved Google Play AAB bundle metadata and strict flavor isolation.

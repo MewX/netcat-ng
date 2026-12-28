@@ -1,0 +1,29 @@
+O Netcat NG traz o fluxo clássico do Unix Netcat (nc / ncat) para o Android moderno — desenvolvido do zero em Kotlin puro com Material Design 3 Expressive, sem servidores externos, sem anúncios e sem telemetria.
+
+Seja para enviar arquivos binários e ELF via TCP/UDP bruto para placas embarcadas, servidores Linux e homelabs, ou para depurar sockets em rede local Wi-Fi, o Netcat NG alterna com facilidade entre um modo enxuto de 2 abas e o kit Pro completo.
+
+TRANSMISSÃO BRUTA TCP/UDP E BIN/ELF
+• Envie arquivos locais (via Android Storage Access Framework), versões fixadas de releases públicas do GitHub/Forgejo ou URLs HTTPS diretamente por sockets TCP ou UDP
+• Half-close TCP padrão (shutdownOutput / -N), captura da resposta do destino (UTF-8 e HEX), taxa em tempo real, barra de progresso ondulada e verificação SHA-256 de ponta a ponta
+• Download prévio com fixação de versão: valida o hash SHA-256 da API do GitHub e o Content-Length contra downloads truncados, com avisos discretos de atualização e retorno offline em um toque
+• Arquivos baixados são tratados estritamente como fluxos opacos de bytes para saída em rede e nunca são executados, carregados dinamicamente ou instalados no Android
+
+COMPATIBILIDADE COM OPENBSD nc E ncat
+• Suporta flags padrão do nc / netcat / ncat: TCP e UDP (-u), IPv4/IPv6 (-4 / -6), TLS puro do JDK (-c / --ssl e fixação de certificado SHA-256 -H), proxies SOCKS4/5 e HTTP CONNECT (-X / -x), escuta persistente (-l -k), half-close (-N / -q), timeouts (-w), intervalos (-i), endereço de origem (-s / -p) e teste de porta única (-z)
+• Cole comandos nc para preencher a interface automaticamente ou copie o comando CLI equivalente
+• Por segurança, flags de execução remota (-e, --exec, --sh-exec) e varredores de faixas de portas são bloqueados intencionalmente
+
+FLUXOS RÁPIDOS E ESCUTA LAN (nc -l)
+• Encadeie etapas sequenciais: Aguardar porta → Enviar arquivo → Aguardar → Enviar pacote
+• Receba fluxos TCP brutos diretamente em qualquer arquivo local SAF ou ative um servidor TCP/UDP temporário com QR Code e descoberta mDNS (_netcat-ng._tcp)
+• Console interativo de sockets com modos UTF-8, HEX e visualização combinada (UTF-8 + HEX), quebras de linha configuráveis (LF/CRLF/Nenhuma), botões de macro e exportação de logs
+
+FEITO PARA REDES ANDROID REAIS
+• Roteamento forçado via Wi-Fi / Ethernet para que os dados móveis nunca desviem endereços privados da rede local
+• Diagnóstico de rede local no Android 17, serviço em primeiro plano para transferências estáveis e descoberta LAN sem permissão de localização
+• Gerenciador portátil de pacotes .ncng.json em texto puro: importe pela área de transferência, URL HTTPS (com atualização em um toque) ou arquivo, escolhendo exatamente o que importar
+
+100% OPEN SOURCE E PRIVADO
+• Licença Apache-2.0: https://github.com/MewX/netcat-ng
+• Sem contas, sem analytics e sem nuvem — tudo permanece exclusivamente no seu dispositivo
+• Destinado apenas a redes e dispositivos de sua propriedade ou com autorização explícita de acesso

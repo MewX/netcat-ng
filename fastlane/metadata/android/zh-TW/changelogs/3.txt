@@ -1,0 +1,2 @@
+- 新增 F-Droid Reproducible Builds（可重現建置）相容設定（移除 APK 加密相依中繼資料與本機 VCS 資訊、對齊 FOSS 版本名稱與 Release Tag、統一 JDK 21 工具鏈）。
+- 完整保留 Google Play 渠道 AAB 中繼資料與雙渠道隔離。
