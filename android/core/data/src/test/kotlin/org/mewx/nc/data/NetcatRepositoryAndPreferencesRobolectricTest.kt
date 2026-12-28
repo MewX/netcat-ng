@@ -613,4 +613,76 @@ class NetcatRepositoryAndPreferencesRobolectricTest {
             helper.close()
         }
     }
+
+    @Test
+    fun deduplicatesRepeatedPresetUrlsAcrossVariantsAndUpgradesLocalShadowCopies() = runBlocking {
+        val raw = """
+            {
+              "schemaVersion": 1,
+              "packName": "Demo Lab Pack",
+              "remoteSources": [
+                { "id": "d-1", "name": "Tool 1", "kind": "GITHUB_RELEASE", "repo": "demo/one", "assetPattern": "*.elf" }
+              ]
+            }
+        """.trimIndent()
+        val decoded = PresetPackCodec.decode(raw).getOrThrow()
+
+        // 1. First saved locally (e.g. JSON paste or older built-in) without sourceUrl
+        val localSaved = repo.savePresetPackOnly(decoded, raw, sourceUrl = null).getOrThrow()
+        assertEquals(1, repo.savedPresetPacks.first().size)
+
+        // 2. Now saved via URL -> upgrades the local copy in place (still 1 row!)
+        val urlSaved = repo.savePresetPackOnly(
+            decoded,
+            raw,
+            sourceUrl = "HTTPS://NC.MEWX.ORG:443/presets/demo-lab.ncng.json/#top",
+            etag = "\"v1\""
+        ).getOrThrow()
+        assertEquals(localSaved.id, urlSaved.id)
+        assertEquals("https://nc.mewx.org/presets/demo-lab.ncng.json", urlSaved.sourceUrl)
+        assertEquals(1, repo.savedPresetPacks.first().size)
+
+        // 3. Re-saving same URL via another variant -> zero duplicates!
+        val urlSavedAgain = repo.savePresetPackOnly(
+            decoded,
+            raw,
+            sourceUrl = "https://nc.mewx.org/presets/demo-lab.ncng.json"
+        ).getOrThrow()
+        assertEquals(urlSaved.id, urlSavedAgain.id)
+        assertEquals(1, repo.savedPresetPacks.first().size)
+
+        // 4. Seed pre-existing duplicate rows directly in DB (simulating legacy data) -> deduplicateSavedPresetPacks consolidates them!
+        db.presetPackDao().upsert(
+            org.mewx.nc.data.db.SavedPresetPackEntity(
+                id = "pack-dup-1",
+                name = "Demo Lab Pack",
+                sourceUrl = "HTTPS://NC.MEWX.ORG/presets/demo-lab.ncng.json/",
+                rawJson = raw,
+                sourceIdsCsv = "d-1",
+                importedAtMs = 100L,
+                updatedAtMs = 500L
+            )
+        )
+        db.presetPackDao().upsert(
+            org.mewx.nc.data.db.SavedPresetPackEntity(
+                id = "pack-dup-local",
+                name = "demo lab pack",
+                sourceUrl = null,
+                rawJson = raw,
+                flowIdsCsv = "f-legacy",
+                importedAtMs = 50L,
+                updatedAtMs = 200L
+            )
+        )
+        assertEquals(3, repo.savedPresetPacks.first().size)
+
+        val removed = repo.deduplicateSavedPresetPacks()
+        assertEquals(2, removed)
+        val remaining = repo.savedPresetPacks.first()
+        assertEquals(1, remaining.size)
+        assertEquals("https://nc.mewx.org/presets/demo-lab.ncng.json", remaining.single().sourceUrl)
+        assertTrue("d-1" in remaining.single().sourceIdList())
+        assertTrue("f-legacy" in remaining.single().flowIdList())
+        assertEquals(50L, remaining.single().importedAtMs)
+    }
 }

@@ -418,4 +418,20 @@ class PresetPackCodecTest {
         assertEquals(0, metaDiff.totalAddedItems)
         assertTrue(metaDiff.metadataChanged)
     }
+
+    @Test
+    fun normalizePresetUrlCanonicalizesCaseDefaultPortsTrailingSlashesAndFragments() {
+        val expected = "https://nc.mewx.org/presets/embedded-elf-demo.ncng.json"
+        assertEquals(expected, PresetPackCodec.normalizePresetUrl("  HTTPS://NC.MEWX.ORG/presets/embedded-elf-demo.ncng.json  "))
+        assertEquals(expected, PresetPackCodec.normalizePresetUrl("https://nc.mewx.org:443/presets/embedded-elf-demo.ncng.json/"))
+        assertEquals(expected, PresetPackCodec.normalizePresetUrl("https://nc.mewx.org/presets/embedded-elf-demo.ncng.json#top"))
+        assertEquals(
+            "https://nc.mewx.org/presets/embedded-elf-demo.ncng.json?v=2",
+            PresetPackCodec.normalizePresetUrl("HTTPS://NC.MEWX.ORG:443/presets/embedded-elf-demo.ncng.json/?v=2#frag")
+        )
+        assertEquals(
+            "http://127.0.0.1:8080/pack.ncng.json",
+            PresetPackCodec.normalizePresetUrl("http://127.0.0.1:8080/pack.ncng.json/")
+        )
+    }
 }

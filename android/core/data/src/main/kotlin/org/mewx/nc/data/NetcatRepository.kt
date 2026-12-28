@@ -498,7 +498,9 @@ class NetcatRepository(
         val portableSourceIds = sourcesList
             .filter { it.kindEnum() != BinarySourceKind.LOCAL_SAF }
             .map { it.id }
-        val existing = db.presetPackDao().findLocalByName(cleanName)
+        val existing = db.presetPackDao().getAll().firstOrNull {
+            it.sourceUrl.isNullOrBlank() && it.name.trim().equals(cleanName, ignoreCase = true)
+        }
         val now = System.currentTimeMillis()
         val entity = SavedPresetPackEntity(
             id = existing?.id ?: "pack-${UUID.randomUUID()}",
@@ -680,6 +682,80 @@ class NetcatRepository(
         }
     }
 
+    /**
+     * Merges and removes any duplicate saved preset pack records sharing the same canonical
+     * `sourceUrl` (including legacy entries with URL casing/trailing-slash/fragment differences or
+     * a local-only shadow copy sharing the same pack name as a URL-subscribed preset).
+     *
+     * @return number of redundant duplicate rows deleted.
+     */
+    suspend fun deduplicateSavedPresetPacks(): Int {
+        val allPacks = db.presetPackDao().getAll() // ordered by updatedAtMs DESC
+        if (allPacks.isEmpty()) return 0
+
+        val deletedIds = HashSet<String>()
+        val survivingUrlPacks = mutableListOf<SavedPresetPackEntity>()
+
+        // 1. Group all URL-backed presets by canonical URL and consolidate duplicates
+        val byCanonicalUrl = LinkedHashMap<String, MutableList<SavedPresetPackEntity>>()
+        for (pack in allPacks) {
+            val rawUrl = pack.sourceUrl?.takeIf { it.isNotBlank() } ?: continue
+            val canonical = PresetPackCodec.normalizePresetUrl(rawUrl)
+            byCanonicalUrl.getOrPut(canonical) { mutableListOf() }.add(pack)
+        }
+        for ((canonicalUrl, group) in byCanonicalUrl) {
+            val primary = group.first()
+            val needsNormalization = primary.sourceUrl != canonicalUrl
+            if (group.size == 1 && !needsNormalization) {
+                survivingUrlPacks += primary
+                continue
+            }
+            val merged = primary.copy(
+                sourceUrl = canonicalUrl,
+                endpointIdsCsv = SavedPresetPackEntity.joinIds(group.flatMap { it.endpointIdList() }),
+                sourceIdsCsv = SavedPresetPackEntity.joinIds(group.flatMap { it.sourceIdList() }),
+                flowIdsCsv = SavedPresetPackEntity.joinIds(group.flatMap { it.flowIdList() }),
+                macroIdsCsv = SavedPresetPackEntity.joinIds(group.flatMap { it.macroIdList() }),
+                importedAtMs = group.minOf { it.importedAtMs },
+                updatedAtMs = group.maxOf { it.updatedAtMs },
+                cachedEtag = group.firstNotNullOfOrNull { it.cachedEtag?.takeIf(String::isNotBlank) },
+                lastSyncedAtMs = group.maxOf { it.lastSyncedAtMs },
+                pendingNewItemsCount = group.maxOf { it.pendingNewItemsCount },
+                hasUnreviewedUpdate = group.any { it.hasUnreviewedUpdate }
+            )
+            db.presetPackDao().upsert(merged)
+            survivingUrlPacks += merged
+            group.drop(1).forEach { dup ->
+                db.presetPackDao().deleteById(dup.id)
+                deletedIds += dup.id
+            }
+        }
+
+        // 2. Merge any local-only shadow copy whose name matches a URL-subscribed preset
+        val localPacks = allPacks.filter { it.sourceUrl.isNullOrBlank() && it.id !in deletedIds }
+        for (local in localPacks) {
+            val urlMatchIdx = survivingUrlPacks.indexOfFirst {
+                it.name.trim().equals(local.name.trim(), ignoreCase = true)
+            }
+            if (urlMatchIdx >= 0) {
+                val primary = survivingUrlPacks[urlMatchIdx]
+                val merged = primary.copy(
+                    endpointIdsCsv = SavedPresetPackEntity.joinIds(primary.endpointIdList() + local.endpointIdList()),
+                    sourceIdsCsv = SavedPresetPackEntity.joinIds(primary.sourceIdList() + local.sourceIdList()),
+                    flowIdsCsv = SavedPresetPackEntity.joinIds(primary.flowIdList() + local.flowIdList()),
+                    macroIdsCsv = SavedPresetPackEntity.joinIds(primary.macroIdList() + local.macroIdList()),
+                    importedAtMs = minOf(primary.importedAtMs, local.importedAtMs)
+                )
+                db.presetPackDao().upsert(merged)
+                survivingUrlPacks[urlMatchIdx] = merged
+                db.presetPackDao().deleteById(local.id)
+                deletedIds += local.id
+            }
+        }
+
+        return deletedIds.size
+    }
+
     private suspend fun upsertSavedPresetPackRecord(
         fullPack: PresetPackV1,
         fullRawJson: String,
@@ -691,25 +767,54 @@ class NetcatRepository(
         existingPackId: String?,
         etag: String? = null
     ): SavedPresetPackEntity {
-        val normalizedUrl = sourceUrl?.trim()?.takeIf { it.isNotBlank() }
-        val existing = when {
-            !existingPackId.isNullOrBlank() -> db.presetPackDao().getById(existingPackId)
-            normalizedUrl != null -> db.presetPackDao().findBySourceUrl(normalizedUrl)
-            else -> db.presetPackDao().findLocalByName(fullPack.packName.trim())
+        val canonicalUrl = sourceUrl?.let { PresetPackCodec.normalizePresetUrl(it) }?.takeIf { it.isNotBlank() }
+        val trimmedName = fullPack.packName.trim()
+        val allPacks = db.presetPackDao().getAll()
+
+        val byId = existingPackId?.takeIf { it.isNotBlank() }?.let { id -> allPacks.firstOrNull { it.id == id } }
+        val byUrl = if (canonicalUrl != null) {
+            allPacks.filter { pack ->
+                pack.sourceUrl?.let { PresetPackCodec.normalizePresetUrl(it) } == canonicalUrl
+            }
+        } else {
+            emptyList()
         }
+        val byLocalName = allPacks.filter { pack ->
+            pack.sourceUrl.isNullOrBlank() && pack.name.trim().equals(trimmedName, ignoreCase = true)
+        }
+
+        val matchingRows = buildList {
+            if (byId != null) add(byId)
+            if (canonicalUrl != null) {
+                addAll(byUrl)
+                // Upgrade any local-only shadow with the same packName instead of creating a duplicate
+                addAll(byLocalName)
+            } else if (byId == null) {
+                addAll(byLocalName)
+            }
+        }.distinctBy { it.id }
+
+        val existing = byId ?: byUrl.firstOrNull() ?: if (canonicalUrl != null || byId == null) byLocalName.firstOrNull() else null
         val now = System.currentTimeMillis()
-        val effectiveUrl = normalizedUrl ?: existing?.sourceUrl
+        val existingCanonicalUrl = existing?.sourceUrl?.let { PresetPackCodec.normalizePresetUrl(it) }?.takeIf { it.isNotBlank() }
+        val effectiveUrl = canonicalUrl ?: existingCanonicalUrl
+
+        val mergedEndpointIds = matchingRows.flatMap { it.endpointIdList() } + importedEndpointIds
+        val mergedSourceIds = matchingRows.flatMap { it.sourceIdList() } + importedSourceIds
+        val mergedFlowIds = matchingRows.flatMap { it.flowIdList() } + importedFlowIds
+        val mergedMacroIds = matchingRows.flatMap { it.macroIdList() } + importedMacroIds
+
         val entity = SavedPresetPackEntity(
             id = existing?.id ?: "pack-${UUID.randomUUID()}",
-            name = fullPack.packName.trim(),
+            name = trimmedName,
             description = fullPack.description.trim(),
             sourceUrl = effectiveUrl,
             rawJson = fullRawJson,
-            endpointIdsCsv = SavedPresetPackEntity.joinIds((existing?.endpointIdList().orEmpty()) + importedEndpointIds),
-            sourceIdsCsv = SavedPresetPackEntity.joinIds((existing?.sourceIdList().orEmpty()) + importedSourceIds),
-            flowIdsCsv = SavedPresetPackEntity.joinIds((existing?.flowIdList().orEmpty()) + importedFlowIds),
-            macroIdsCsv = SavedPresetPackEntity.joinIds((existing?.macroIdList().orEmpty()) + importedMacroIds),
-            importedAtMs = existing?.importedAtMs ?: now,
+            endpointIdsCsv = SavedPresetPackEntity.joinIds(mergedEndpointIds),
+            sourceIdsCsv = SavedPresetPackEntity.joinIds(mergedSourceIds),
+            flowIdsCsv = SavedPresetPackEntity.joinIds(mergedFlowIds),
+            macroIdsCsv = SavedPresetPackEntity.joinIds(mergedMacroIds),
+            importedAtMs = matchingRows.minOfOrNull { it.importedAtMs } ?: now,
             updatedAtMs = now,
             cachedEtag = etag?.takeIf { it.isNotBlank() } ?: existing?.cachedEtag,
             autoUpdate = existing?.autoUpdate ?: true,
@@ -718,6 +823,11 @@ class NetcatRepository(
             hasUnreviewedUpdate = false
         )
         db.presetPackDao().upsert(entity)
+        for (redundant in matchingRows) {
+            if (redundant.id != entity.id) {
+                db.presetPackDao().deleteById(redundant.id)
+            }
+        }
         return entity
     }
 

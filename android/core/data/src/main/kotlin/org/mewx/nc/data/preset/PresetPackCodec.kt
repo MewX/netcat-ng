@@ -156,6 +156,27 @@ object PresetPackCodec {
         return json.encodeToString(PresetPackV1.serializer(), pack)
     }
 
+    /**
+     * Canonicalizes a remote preset pack URL so visually equivalent variants (uppercase scheme/host,
+     * default `:443`/`:80` port, trailing `/`, `#fragment`, surrounding whitespace) resolve to the
+     * exact same identity for deduplication.
+     */
+    fun normalizePresetUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        return runCatching {
+            val uri = java.net.URI(trimmed)
+            val scheme = uri.scheme?.lowercase() ?: return trimmed
+            val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return trimmed
+            val isDefaultPort = (scheme == "https" && uri.port == 443) || (scheme == "http" && uri.port == 80)
+            val portPart = if (uri.port > 0 && !isDefaultPort) ":${uri.port}" else ""
+            val rawPath = uri.rawPath.orEmpty()
+            val cleanPath = if (rawPath.length > 1) rawPath.trimEnd('/') else rawPath
+            val queryPart = uri.rawQuery?.takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
+            "$scheme://$host$portPart$cleanPath$queryPart"
+        }.getOrDefault(trimmed.trimEnd('/'))
+    }
+
     fun decode(rawJson: String): Result<PresetPackV1> = runCatching {
         val pack = json.decodeFromString(PresetPackV1.serializer(), rawJson)
         validate(pack)

@@ -65,6 +65,12 @@ class AppContainer(application: Application) {
     val savedPresetPacksState: StateFlow<List<SavedPresetPackEntity>> = repository.savedPresetPacks
         .stateIn(appScope, SharingStarted.Eagerly, emptyList())
 
+    init {
+        appScope.launch {
+            runCatching { repository.deduplicateSavedPresetPacks() }
+        }
+    }
+
     // Cached reachability per endpoint key so switching back to Stream displays the last known
     // Connected / NotAnswering state immediately without flashing "Checking…".
     private val _cachedTargetProbes = MutableStateFlow<Map<String, CachedTargetProbe>>(emptyMap())

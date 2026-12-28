@@ -119,21 +119,22 @@ fun ImportPresetDialog(
         errorMessage = null
         isFetching = true
         scope.launch {
+            val canonicalUrl = PresetPackCodec.normalizePresetUrl(trimmed)
             runCatching {
-                when (val fetched = fetcher.fetchTextDocumentConditional(trimmed)) {
+                when (val fetched = fetcher.fetchTextDocumentConditional(canonicalUrl)) {
                     is TextDocumentResult.Content -> {
                         val decoded = PresetPackCodec.decode(fetched.text).getOrThrow()
                         PendingPresetImport(
                             pack = decoded,
                             rawJson = fetched.text,
-                            sourceUrl = trimmed,
+                            sourceUrl = canonicalUrl,
                             etag = fetched.etag
                         )
                     }
                     is TextDocumentResult.NotModified -> {
-                        val doc = fetcher.fetchTextDocument(trimmed)
+                        val doc = fetcher.fetchTextDocument(canonicalUrl)
                         val decoded = PresetPackCodec.decode(doc).getOrThrow()
-                        PendingPresetImport(pack = decoded, rawJson = doc, sourceUrl = trimmed, etag = fetched.etag)
+                        PendingPresetImport(pack = decoded, rawJson = doc, sourceUrl = canonicalUrl, etag = fetched.etag)
                     }
                 }
             }.fold(
