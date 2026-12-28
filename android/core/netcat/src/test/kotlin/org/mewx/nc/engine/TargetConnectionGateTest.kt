@@ -92,4 +92,34 @@ class TargetConnectionGateTest {
         gate.clearSettle("192.168.86.131", 9021)
         assertFalse(gate.isTargetBusyOrSettling("192.168.86.131", 9021))
     }
+
+    @Test
+    fun reserveTargetsKeepsBusyAcrossNestedExclusiveCallsAndNormalizesIpv6Keys() = runBlocking {
+        var fakeClock = 10_000L
+        val gate = TargetConnectionGate(nowMs = { fakeClock })
+
+        val release = gate.reserveTargets(listOf("[::1]" to 9021, "::1" to 9021), settleAfterMs = 5_000L)
+        assertTrue(gate.isTargetBusy("::1", 9021))
+        assertTrue(gate.isTargetBusy("[::1]", 9021))
+
+        // Inner exclusive send on the same target must not deadlock with the outer reservation
+        gate.withExclusiveTarget("::1", 9021) {
+            assertTrue(gate.isTargetBusy("::1", 9021))
+        }
+        // Still busy after inner step exits (e.g. during Flow Delay step)
+        assertTrue(gate.isTargetBusy("::1", 9021))
+
+        // Release is idempotent and arms the settle window
+        release()
+        release()
+        assertFalse(gate.isTargetBusy("::1", 9021))
+        assertTrue(gate.isTargetBusyOrSettling("[::1]", 9021))
+        assertEquals(5_000L, gate.remainingSettleMs("::1", 9021))
+
+        // Probe-closed tracking window expires cleanly
+        gate.recordProbeClosed("192.168.86.131", 9021)
+        assertTrue(gate.wasRecentlyProbed("192.168.86.131", 9021, windowMs = 6_000L))
+        fakeClock += 6_001L
+        assertFalse(gate.wasRecentlyProbed("192.168.86.131", 9021, windowMs = 6_000L))
+    }
 }

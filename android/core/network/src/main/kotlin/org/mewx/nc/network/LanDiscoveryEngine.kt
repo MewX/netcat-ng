@@ -64,8 +64,12 @@ class LanDiscoveryEngine(
         port: Int,
         timeoutMs: Int = 1_500,
         bindToWifiLan: Boolean = true
-    ): ProbeResult =
-        sender.probePort(host = host, port = port, timeoutMs = timeoutMs, bindToWifiLan = bindToWifiLan)
+    ): ProbeResult {
+        if (targetGate.isTargetBusy(host, port)) {
+            return ProbeResult.Unreachable("Transfer in progress")
+        }
+        return sender.probePort(host = host, port = port, timeoutMs = timeoutMs, bindToWifiLan = bindToWifiLan)
+    }
 
     fun scanSinglePortOnPrivateSlash24(
         localIpv4: String,

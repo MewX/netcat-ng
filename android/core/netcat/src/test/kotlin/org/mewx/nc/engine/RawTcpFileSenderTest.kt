@@ -549,4 +549,166 @@ class RawTcpFileSenderTest {
             peerOutcome.startsWith("RESET:")
         )
     }
+
+    @Test
+    fun defaultConfigFollowsNcQ0AndCompletesImmediatelyWhenPeerKeepsOutputOpen() = runBlocking {
+        val defaultCfg = TcpSendConfig("127.0.0.1", 9021)
+        assertEquals(0, defaultCfg.readReplyTimeoutMs)
+
+        val payload = "NC_Q0_IMMEDIATE_CLOSE_PAYLOAD".toByteArray()
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val port = server.localPort
+        val peerReadDone = kotlinx.coroutines.CompletableDeferred<ByteArray>()
+        val serverJob = async(Dispatchers.IO) {
+            server.use { ss ->
+                ss.accept().use { sock ->
+                    val data = sock.getInputStream().readBytes()
+                    peerReadDone.complete(data)
+                    // Simulate a resident spawned payload that keeps stdout/stderr open for a long time
+                    Thread.sleep(2_000)
+                }
+            }
+        }
+
+        val startMs = System.currentTimeMillis()
+        val events = RawTcpFileSender().sendStream(
+            config = TcpSendConfig(host = "127.0.0.1", port = port, bindToWifiLan = false),
+            totalBytes = payload.size.toLong(),
+            openInputStream = { ByteArrayInputStream(payload) }
+        ).toList()
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        val completed = events.filterIsInstance<TransferEvent.Completed>().single()
+        assertEquals(payload.size.toLong(), completed.bytesSent)
+        assertTrue("Expected no WaitingReply event in nc -q 0 mode", events.none { it is TransferEvent.WaitingReply })
+        assertTrue("Expected immediate completion without waiting 2s for peer close, took ${elapsedMs}ms", elapsedMs < 1_000L)
+        assertArrayEquals(payload, peerReadDone.await())
+        serverJob.cancel()
+    }
+
+    @Test
+    fun writeStallWatchdogAbortsUnresponsivePeerWithReset() = runBlocking {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val port = server.localPort
+        val serverJob = async(Dispatchers.IO) {
+            server.use { ss ->
+                ss.accept().use {
+                    // Accept and intentionally never read so client write blocks once buffers fill
+                    Thread.sleep(4_000)
+                }
+            }
+        }
+
+        val hugeStream = object : java.io.InputStream() {
+            override fun read(): Int = 0x41
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                java.util.Arrays.fill(b, off, off + len, 0x41.toByte())
+                return len
+            }
+        }
+
+        val startMs = System.currentTimeMillis()
+        val events = RawTcpFileSender().sendStream(
+            config = TcpSendConfig(
+                host = "127.0.0.1",
+                port = port,
+                bindToWifiLan = false,
+                bufferSizeBytes = 16 * 1024,
+                writeStallTimeoutMs = 300L
+            ),
+            totalBytes = 128L * 1024 * 1024,
+            openInputStream = { hugeStream }
+        ).toList()
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        val failed = events.filterIsInstance<TransferEvent.Failed>().single()
+        assertTrue("Expected stall error message, got '${failed.message}'", failed.message.contains("stalled", ignoreCase = true))
+        assertTrue("Expected watchdog abort well under 3s, took ${elapsedMs}ms", elapsedMs < 3_000L)
+        serverJob.cancel()
+    }
+
+    @Test
+    fun cancellingBlockedStreamAbortsPromptlyInsteadOfHanging() = runBlocking {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val port = server.localPort
+        val accepted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val serverJob = async(Dispatchers.IO) {
+            server.use { ss ->
+                ss.accept().use {
+                    accepted.complete(Unit)
+                    Thread.sleep(5_000)
+                }
+            }
+        }
+
+        val blockingInput = object : java.io.InputStream() {
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                java.util.Arrays.fill(b, off, off + len, 0x55.toByte())
+                return len
+            }
+        }
+
+        val sendJob = launch(Dispatchers.IO) {
+            RawTcpFileSender().sendStream(
+                config = TcpSendConfig(
+                    host = "127.0.0.1",
+                    port = port,
+                    bindToWifiLan = false,
+                    bufferSizeBytes = 16 * 1024,
+                    writeStallTimeoutMs = 30_000L
+                ),
+                totalBytes = 128L * 1024 * 1024,
+                openInputStream = { blockingInput }
+            ).collect {}
+        }
+
+        accepted.await()
+        kotlinx.coroutines.delay(150L)
+        val cancelStart = System.currentTimeMillis()
+        sendJob.cancel()
+        sendJob.join()
+        val cancelElapsed = System.currentTimeMillis() - cancelStart
+        assertTrue("Cancelling a blocked write must unblock immediately, took ${cancelElapsed}ms", cancelElapsed < 1_500L)
+        serverJob.cancel()
+    }
+
+    @Test
+    fun retriesConnectionRefusedBrieflyAfterRecentManualProbe() = runBlocking {
+        // Reserve a free ephemeral port, close it temporarily (simulating elfldr's 3s sleep after probe RST),
+        // then re-open it 350ms later while sendStream retries ConnectException transparently.
+        val probeSocket = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val port = probeSocket.localPort
+        probeSocket.close()
+
+        val gate = TargetConnectionGate()
+        gate.recordProbeClosed("127.0.0.1", port)
+
+        val payload = "RECOVERED_AFTER_PROBE_SLEEP".toByteArray()
+        val serverJob = async(Dispatchers.IO) {
+            Thread.sleep(350)
+            ServerSocket(port, 1, InetAddress.getLoopbackAddress()).use { ss ->
+                ss.accept().use { sock ->
+                    sock.getInputStream().readBytes()
+                }
+            }
+        }
+
+        val sender = RawTcpFileSender(targetGate = gate)
+        val events = sender.sendStream(
+            config = TcpSendConfig(
+                host = "127.0.0.1",
+                port = port,
+                waitForPortTimeoutSec = 0,
+                bindToWifiLan = false,
+                refusedRetryAfterProbeMs = 3_000L
+            ),
+            totalBytes = payload.size.toLong(),
+            openInputStream = { ByteArrayInputStream(payload) }
+        ).toList()
+
+        val completed = events.filterIsInstance<TransferEvent.Completed>().single()
+        assertEquals(payload.size.toLong(), completed.bytesSent)
+        assertArrayEquals(payload, serverJob.await())
+    }
 }

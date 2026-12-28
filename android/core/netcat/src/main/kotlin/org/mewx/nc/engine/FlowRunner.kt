@@ -143,7 +143,16 @@ class FlowRunner(
         val results = mutableListOf<FlowStepResult>()
         val total = steps.size
         var handedOffSocket: Pair<FlowStepSpec.WaitForPort, Socket>? = null
+        val flowTargets = steps.mapNotNull { step ->
+            when (step) {
+                is FlowStepSpec.WaitForPort -> step.host to step.port
+                is FlowStepSpec.SendStream -> step.config.host to step.config.port
+                is FlowStepSpec.SendPacket -> if (step.protocol == TransportProtocol.TCP) step.host to step.port else null
+                is FlowStepSpec.Delay -> null
+            }
+        }
 
+        val releaseReservation = sender.targetGate.reserveTargets(flowTargets, settleAfterMs = 0L)
         try {
             for ((index, step) in steps.withIndex()) {
                 currentCoroutineContext().ensureActive()
@@ -430,6 +439,7 @@ class FlowRunner(
                 sender.abortSocketWithRst(sock)
                 handedOffSocket = null
             }
+            releaseReservation()
         }
 
         val totalDurationMs = ((System.nanoTime() - flowStartNs) / 1_000_000L).coerceAtLeast(1L)

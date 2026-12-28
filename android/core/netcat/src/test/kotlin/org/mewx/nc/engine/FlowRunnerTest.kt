@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -239,5 +240,73 @@ class FlowRunnerTest {
         assertEquals(2, completed.results.size)
         assertArrayEquals(payload, received)
         assertEquals(HexCodec.sha256Hex(payload), completed.results[1].sha256Hex)
+    }
+
+    @Test
+    fun keepsTargetReservedBusyInGateThroughoutFlowIncludingDelayStep() = runBlocking<Unit> {
+        val payload = "FLOW_GATE_PAYLOAD".toByteArray()
+        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val port = server.localPort
+        val serverJob = async(Dispatchers.IO) {
+            server.use { ss ->
+                repeat(2) {
+                    ss.accept().use { sock -> sock.getInputStream().readBytes() }
+                }
+            }
+        }
+
+        val gate = TargetConnectionGate()
+        val sender = RawTcpFileSender(targetGate = gate)
+        val runner = FlowRunner(sender = sender)
+        var busyDuringDelay = false
+
+        val events = runner.runFlow(
+            listOf(
+                FlowStepSpec.SendStream(
+                    label = "Step 1",
+                    config = TcpSendConfig("127.0.0.1", port, bindToWifiLan = false),
+                    totalBytes = payload.size.toLong(),
+                    openInputStream = { ByteArrayInputStream(payload) }
+                ),
+                FlowStepSpec.Delay("Pause", 200L),
+                FlowStepSpec.SendStream(
+                    label = "Step 2",
+                    config = TcpSendConfig("127.0.0.1", port, bindToWifiLan = false),
+                    totalBytes = payload.size.toLong(),
+                    openInputStream = { ByteArrayInputStream(payload) }
+                )
+            )
+        ).toList().also {
+            // Also verify busy flag via live collection below
+        }
+        assertTrue(events.any { it is FlowRunEvent.FlowCompleted })
+        serverJob.await()
+
+        // Run a second time collecting live events to inspect gate.isTargetBusy during Step 1 (Delay)
+        val server2 = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val port2 = server2.localPort
+        val serverJob2 = async(Dispatchers.IO) {
+            server2.use { ss ->
+                ss.accept().use { sock -> sock.getInputStream().readBytes() }
+            }
+        }
+        runner.runFlow(
+            listOf(
+                FlowStepSpec.SendStream(
+                    label = "Send",
+                    config = TcpSendConfig("127.0.0.1", port2, bindToWifiLan = false),
+                    totalBytes = payload.size.toLong(),
+                    openInputStream = { ByteArrayInputStream(payload) }
+                ),
+                FlowStepSpec.Delay("Wait", 150L)
+            )
+        ).collect { ev ->
+            if (ev is FlowRunEvent.StepProgress && ev.stepIndex == 1) {
+                busyDuringDelay = gate.isTargetBusy("127.0.0.1", port2)
+            }
+        }
+        serverJob2.await()
+        assertTrue("Target must remain busy in TargetConnectionGate during Flow Delay step", busyDuringDelay)
+        assertFalse("Target busy reservation must clear after flow ends", gate.isTargetBusy("127.0.0.1", port2))
     }
 }

@@ -1,21 +1,28 @@
 package org.mewx.nc.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLSocket
 
 data class TcpSendConfig(
@@ -23,7 +30,7 @@ data class TcpSendConfig(
     val port: Int,
     val connectTimeoutMs: Int = 5_000,
     val halfCloseOnEof: Boolean = true,
-    val readReplyTimeoutMs: Int = 1_500,
+    val readReplyTimeoutMs: Int = 0,
     val waitForPortTimeoutSec: Int = 0,
     val waitForPortPollIntervalMs: Long = 1_000L,
     val bindToWifiLan: Boolean = true,
@@ -35,7 +42,9 @@ data class TcpSendConfig(
     val chunkDelayMs: Long = 0L,
     val socketReceiveBufferBytes: Int = 0,
     val tlsConfig: TlsConfig? = null,
-    val proxyConfig: ProxyConfig? = null
+    val proxyConfig: ProxyConfig? = null,
+    val writeStallTimeoutMs: Long = 20_000L,
+    val refusedRetryAfterProbeMs: Long = 4_000L
 ) {
     init {
         require(host.isNotBlank()) { "Host must not be blank" }
@@ -49,6 +58,8 @@ data class TcpSendConfig(
         require(sourcePort in 0..65535) { "sourcePort must be between 0 and 65535, got $sourcePort" }
         require(chunkDelayMs >= 0L) { "chunkDelayMs must be >= 0" }
         require(socketReceiveBufferBytes >= 0) { "socketReceiveBufferBytes must be >= 0" }
+        require(writeStallTimeoutMs >= 0L) { "writeStallTimeoutMs must be >= 0" }
+        require(refusedRetryAfterProbeMs >= 0L) { "refusedRetryAfterProbeMs must be >= 0" }
     }
 }
 
@@ -120,7 +131,7 @@ sealed interface ProbeResult {
  */
 class RawTcpFileSender(
     private val socketProvider: SocketProvider = DefaultSocketProvider,
-    private val targetGate: TargetConnectionGate = TargetConnectionGate()
+    internal val targetGate: TargetConnectionGate = TargetConnectionGate()
 ) {
     suspend fun probePort(
         host: String,
@@ -134,19 +145,31 @@ class RawTcpFileSender(
         }
         targetGate.withProbePermit(host, port) {
             val startNs = System.nanoTime()
+            var connected = false
             try {
                 val resolved = NetcatAddresses.resolve(host, ipFamily)
-                socketProvider.createSocket(host, bindToWifiLan).use { socket ->
-                    socket.connect(InetSocketAddress(resolved, port), timeoutMs)
-                    // Close 0-byte reachability probes with TCP RST (SO_LINGER=0) instead of FIN
-                    // so single-shot loaders never mistake an empty probe for a 0-byte payload EOF.
-                    runCatching { socket.setSoLinger(true, 0) }
+                val socket = socketProvider.createSocket(host, bindToWifiLan)
+                try {
+                    withSocketCancelAbort(socket) {
+                        socket.use { active ->
+                            active.connect(InetSocketAddress(resolved, port), timeoutMs)
+                            connected = true
+                            // Close 0-byte reachability probes with TCP RST (SO_LINGER=0) instead of FIN
+                            // so single-shot loaders never mistake an empty probe for a 0-byte payload EOF.
+                            runCatching { active.setSoLinger(true, 0) }
+                        }
+                    }
+                } finally {
+                    if (connected) {
+                        targetGate.recordProbeClosed(host, port)
+                    }
                 }
                 val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
                 ProbeResult.Reachable(rttMs)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
+                currentCoroutineContext().ensureActive()
                 ProbeResult.Unreachable(t.message ?: t.javaClass.simpleName)
             }
         }
@@ -170,13 +193,16 @@ class RawTcpFileSender(
                 ?: return@withProbePermit null
             val socket = socketProvider.createSocket(host, bindToWifiLan)
             try {
-                socket.connect(InetSocketAddress(resolved, port), timeoutMs)
+                withSocketCancelAbort(socket) {
+                    socket.connect(InetSocketAddress(resolved, port), timeoutMs)
+                }
                 val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
                 socket to rttMs
             } catch (ce: CancellationException) {
-                runCatching { socket.close() }
+                abortSocketWithRst(socket)
                 throw ce
             } catch (_: Throwable) {
+                currentCoroutineContext().ensureActive()
                 runCatching { socket.close() }
                 null
             }
@@ -190,6 +216,33 @@ class RawTcpFileSender(
             }
         }
         runCatching { socket.close() }
+    }
+
+    private suspend inline fun <T> withSocketCancelAbort(
+        socket: Socket,
+        crossinline useRstOnCancel: () -> Boolean = { true },
+        crossinline block: suspend () -> T
+    ): T = coroutineScope {
+        val completedNormally = AtomicBoolean(false)
+        val cancelWatcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!completedNormally.get()) {
+                    if (useRstOnCancel()) {
+                        abortSocketWithRst(socket)
+                    } else {
+                        runCatching { socket.close() }
+                    }
+                }
+            }
+        }
+        try {
+            block()
+        } finally {
+            completedNormally.set(true)
+            cancelWatcher.cancel()
+        }
     }
 
     fun sendStream(
@@ -237,90 +290,125 @@ class RawTcpFileSender(
 
             val startNs = System.nanoTime()
             val digest = MessageDigest.getInstance("SHA-256")
-            var payloadFinishedCleanly = false
+            val payloadFinishedCleanly = AtomicBoolean(false)
+            val stalledByWatchdog = AtomicBoolean(false)
             try {
-                socket.tcpNoDelay = false
-                runCatching { socket.sendBufferSize = config.bufferSizeBytes }
-                if (config.socketReceiveBufferBytes > 0) {
-                    runCatching { socket.receiveBufferSize = config.socketReceiveBufferBytes }
-                }
+                withSocketCancelAbort(socket, useRstOnCancel = { !payloadFinishedCleanly.get() }) {
+                    socket.tcpNoDelay = false
+                    runCatching { socket.sendBufferSize = config.bufferSizeBytes }
+                    if (config.socketReceiveBufferBytes > 0) {
+                        runCatching { socket.receiveBufferSize = config.socketReceiveBufferBytes }
+                    }
 
-                var sent = 0L
-                var lastEmitNs = startNs
-                var bytesSinceLastEmit = 0L
-                var chunkIndex = 0L
-                val buffer = ByteArray(config.bufferSizeBytes)
+                    var sent = 0L
+                    var lastEmitNs = startNs
+                    var bytesSinceLastEmit = 0L
+                    var chunkIndex = 0L
+                    val buffer = ByteArray(config.bufferSizeBytes)
+                    val lastProgressNs = AtomicLong(startNs)
 
-                openInputStream().use { input ->
-                    val out = socket.getOutputStream()
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        if (read == 0) continue
-
-                        if (config.chunkDelayMs > 0L && chunkIndex > 0L) {
-                            delay(config.chunkDelayMs)
+                    coroutineScope {
+                        val watchdogJob = if (config.writeStallTimeoutMs > 0L) {
+                            val stallNs = config.writeStallTimeoutMs * 1_000_000L
+                            val checkEveryMs = minOf(1_000L, (config.writeStallTimeoutMs / 4L).coerceAtLeast(25L))
+                            launch {
+                                while (true) {
+                                    delay(checkEveryMs)
+                                    if (System.nanoTime() - lastProgressNs.get() >= stallNs) {
+                                        stalledByWatchdog.set(true)
+                                        abortSocketWithRst(socket)
+                                        break
+                                    }
+                                }
+                            }
+                        } else {
+                            null
                         }
-                        chunkIndex++
+                        try {
+                            openInputStream().use { input ->
+                                val out = socket.getOutputStream()
+                                while (true) {
+                                    currentCoroutineContext().ensureActive()
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    if (read == 0) continue
 
-                        out.write(buffer, 0, read)
-                        if (config.chunkDelayMs > 0L) {
-                            out.flush()
-                        }
-                        digest.update(buffer, 0, read)
-                        sent += read
-                        bytesSinceLastEmit += read
+                                    if (config.chunkDelayMs > 0L && chunkIndex > 0L) {
+                                        delay(config.chunkDelayMs)
+                                        lastProgressNs.set(System.nanoTime())
+                                    }
+                                    chunkIndex++
 
-                        val nowNs = System.nanoTime()
-                        val deltaNs = nowNs - lastEmitNs
-                        if (deltaNs >= 100_000_000L) {
-                            val bps = (bytesSinceLastEmit * 1_000_000_000L) / deltaNs.coerceAtLeast(1L)
-                            emit(TransferEvent.Streaming(sent, totalBytes, bps))
-                            lastEmitNs = nowNs
-                            bytesSinceLastEmit = 0L
+                                    out.write(buffer, 0, read)
+                                    if (config.chunkDelayMs > 0L) {
+                                        out.flush()
+                                    }
+                                    lastProgressNs.set(System.nanoTime())
+                                    digest.update(buffer, 0, read)
+                                    sent += read
+                                    bytesSinceLastEmit += read
+
+                                    val nowNs = System.nanoTime()
+                                    val deltaNs = nowNs - lastEmitNs
+                                    if (deltaNs >= 100_000_000L) {
+                                        val bps = (bytesSinceLastEmit * 1_000_000_000L) / deltaNs.coerceAtLeast(1L)
+                                        emit(TransferEvent.Streaming(sent, totalBytes, bps))
+                                        lastEmitNs = nowNs
+                                        bytesSinceLastEmit = 0L
+                                    }
+                                }
+                                out.flush()
+                                lastProgressNs.set(System.nanoTime())
+                            }
+                        } finally {
+                            watchdogJob?.cancel()
                         }
                     }
-                    out.flush()
-                }
 
-                val elapsedAllNs = (System.nanoTime() - startNs).coerceAtLeast(1L)
-                val finalBps = (sent * 1_000_000_000L) / elapsedAllNs
-                emit(TransferEvent.Streaming(sent, if (totalBytes > 0) totalBytes else sent, finalBps))
+                    val elapsedAllNs = (System.nanoTime() - startNs).coerceAtLeast(1L)
+                    val finalBps = (sent * 1_000_000_000L) / elapsedAllNs
+                    emit(TransferEvent.Streaming(sent, if (totalBytes > 0) totalBytes else sent, finalBps))
 
-                if (config.halfCloseOnEof && socket !is SSLSocket && !socket.isOutputShutdown) {
-                    socket.shutdownOutput()
-                }
-                payloadFinishedCleanly = true
-
-                val peerCertSha = if (socket is SSLSocket) {
-                    TlsSupport.extractPeerInfo(socket)?.sha256Hex
-                } else {
-                    null
-                }
-
-                val replyBytes = if (config.readReplyTimeoutMs > 0 && config.maxReplyBytes > 0) {
-                    emit(TransferEvent.WaitingReply(sent))
-                    readPeerReply(socket, config.readReplyTimeoutMs, config.maxReplyBytes)
-                } else {
-                    if (socket is SSLSocket) {
-                        // Drain any post-handshake TLS 1.3 NewSessionTicket records sitting in the
-                        // receive buffer so closing the SSLSocket sends clean close_notify + FIN
-                        // rather than a TCP RST caused by unread kernel rx bytes.
-                        runCatching { readPeerReply(socket, timeoutMs = 40, maxBytes = 4096) }
+                    if (config.halfCloseOnEof && socket !is SSLSocket && !socket.isOutputShutdown) {
+                        socket.shutdownOutput()
                     }
-                    ByteArray(0)
-                }
+                    payloadFinishedCleanly.set(true)
 
-                val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-                val shaHex = HexCodec.encode(digest.digest(), spaced = false)
-                emit(TransferEvent.Completed(sent, durationMs, shaHex, replyBytes, peerCertSha))
+                    val peerCertSha = if (socket is SSLSocket) {
+                        TlsSupport.extractPeerInfo(socket)?.sha256Hex
+                    } else {
+                        null
+                    }
+
+                    val replyBytes = if (config.readReplyTimeoutMs > 0 && config.maxReplyBytes > 0) {
+                        emit(TransferEvent.WaitingReply(sent))
+                        readPeerReply(socket, config.readReplyTimeoutMs, config.maxReplyBytes)
+                    } else {
+                        if (socket is SSLSocket) {
+                            // Drain any post-handshake TLS 1.3 NewSessionTicket records sitting in the
+                            // receive buffer so closing the SSLSocket sends clean close_notify + FIN
+                            // rather than a TCP RST caused by unread kernel rx bytes.
+                            runCatching { readPeerReply(socket, timeoutMs = 40, maxBytes = 4096) }
+                        }
+                        ByteArray(0)
+                    }
+
+                    val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                    val shaHex = HexCodec.encode(digest.digest(), spaced = false)
+                    emit(TransferEvent.Completed(sent, durationMs, shaHex, replyBytes, peerCertSha))
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                emit(TransferEvent.Failed(t.message ?: "Stream failed", t))
+                currentCoroutineContext().ensureActive()
+                val errMsg = if (stalledByWatchdog.get()) {
+                    "Send stalled: peer stopped reading for ${config.writeStallTimeoutMs} ms"
+                } else {
+                    t.message ?: "Stream failed"
+                }
+                emit(TransferEvent.Failed(errMsg, t))
             } finally {
-                if (!payloadFinishedCleanly) {
+                if (!payloadFinishedCleanly.get()) {
                     // Abort incomplete stream with TCP RST (SO_LINGER=0) instead of FIN so
                     // lengthless binary receivers never try to execute a truncated payload.
                     abortSocketWithRst(socket)
@@ -331,7 +419,7 @@ class RawTcpFileSender(
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun openConfiguredSocket(config: TcpSendConfig, connectTimeoutMs: Int): Socket {
+    private suspend fun openConfiguredSocket(config: TcpSendConfig, connectTimeoutMs: Int): Socket {
         val rawSocket = if (config.proxyConfig != null) {
             ProxyTunnel.connect(
                 socketProvider = socketProvider,
@@ -348,19 +436,25 @@ class RawTcpFileSender(
             val remoteAddr = NetcatAddresses.resolve(config.host, config.ipFamily)
             val s = socketProvider.createSocket(config.host, config.bindToWifiLan)
             try {
-                if (!config.sourceAddress.isNullOrBlank() || config.sourcePort > 0) {
-                    runCatching { s.reuseAddress = true }
-                    val localAddr = if (!config.sourceAddress.isNullOrBlank()) {
-                        NetcatAddresses.resolve(config.sourceAddress, config.ipFamily)
-                    } else {
-                        null
+                withSocketCancelAbort(s) {
+                    if (!config.sourceAddress.isNullOrBlank() || config.sourcePort > 0) {
+                        runCatching { s.reuseAddress = true }
+                        val localAddr = if (!config.sourceAddress.isNullOrBlank()) {
+                            NetcatAddresses.resolve(config.sourceAddress, config.ipFamily)
+                        } else {
+                            null
+                        }
+                        s.bind(InetSocketAddress(localAddr, config.sourcePort))
                     }
-                    s.bind(InetSocketAddress(localAddr, config.sourcePort))
+                    s.connect(InetSocketAddress(remoteAddr, config.port), connectTimeoutMs)
                 }
-                s.connect(InetSocketAddress(remoteAddr, config.port), connectTimeoutMs)
                 s
+            } catch (ce: CancellationException) {
+                abortSocketWithRst(s)
+                throw ce
             } catch (t: Throwable) {
                 runCatching { s.close() }
+                currentCoroutineContext().ensureActive()
                 throw t
             }
         }
@@ -386,7 +480,29 @@ class RawTcpFileSender(
         val waitTimeoutMs = config.waitForPortTimeoutSec.coerceAtLeast(0) * 1000L
         if (waitTimeoutMs <= 0L) {
             emitEvent(TransferEvent.Connecting)
-            return openConfiguredSocket(config, config.connectTimeoutMs)
+            val retryBudgetMs = if (config.refusedRetryAfterProbeMs > 0L &&
+                targetGate.wasRecentlyProbed(config.host, config.port)
+            ) {
+                config.refusedRetryAfterProbeMs
+            } else {
+                0L
+            }
+            if (retryBudgetMs <= 0L) {
+                return openConfiguredSocket(config, config.connectTimeoutMs)
+            }
+            val deadlineMs = System.currentTimeMillis() + retryBudgetMs
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    return openConfiguredSocket(config, config.connectTimeoutMs)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (refused: ConnectException) {
+                    val remainingMs = deadlineMs - System.currentTimeMillis()
+                    if (remainingMs <= 0L) throw refused
+                    delay(minOf(500L, remainingMs))
+                }
+            }
         }
 
         val startMs = System.currentTimeMillis()

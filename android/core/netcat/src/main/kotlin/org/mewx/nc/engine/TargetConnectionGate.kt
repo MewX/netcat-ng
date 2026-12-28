@@ -22,6 +22,7 @@ class TargetConnectionGate(
     private val targetMutexes = ConcurrentHashMap<String, Mutex>()
     private val activeCounts = ConcurrentHashMap<String, AtomicInteger>()
     private val settlingUntilMs = ConcurrentHashMap<String, Long>()
+    private val lastProbeClosedMs = ConcurrentHashMap<String, Long>()
 
     private fun mutexFor(key: String): Mutex = targetMutexes.computeIfAbsent(key) { Mutex() }
 
@@ -55,6 +56,50 @@ class TargetConnectionGate(
     }
 
     /**
+     * Reserves one or more `(host, port)` targets as actively owned across a multi-step pipeline
+     * (including socket handoffs and inter-step delays) without holding the inner per-connection
+     * mutexes. Returns an idempotent release lambda to invoke in `finally`.
+     */
+    fun reserveTargets(
+        targets: Collection<Pair<String, Int>>,
+        settleAfterMs: Long = 0L
+    ): () -> Unit {
+        val uniqueTargets = targets.distinctBy { (h, p) -> targetKey(h, p) }
+        if (uniqueTargets.isEmpty()) return {}
+
+        val counters = uniqueTargets.map { (h, p) -> activeCounterFor(targetKey(h, p)) }
+        counters.forEach { it.incrementAndGet() }
+        val released = java.util.concurrent.atomic.AtomicBoolean(false)
+        return {
+            if (released.compareAndSet(false, true)) {
+                counters.forEach { it.decrementAndGet() }
+                if (settleAfterMs > 0L) {
+                    for ((host, port) in uniqueTargets) {
+                        markSettling(host, port, settleAfterMs)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Marks one or more `(host, port)` targets as actively owned across [block] without holding
+     * the inner per-connection mutexes.
+     */
+    suspend fun <T> withTargetReservation(
+        targets: Collection<Pair<String, Int>>,
+        settleAfterMs: Long = 0L,
+        block: suspend () -> T
+    ): T {
+        val release = reserveTargets(targets, settleAfterMs)
+        return try {
+            block()
+        } finally {
+            release()
+        }
+    }
+
+    /**
      * Serializes a lightweight probe against active transfers and other probes for `(host, port)`.
      */
     suspend fun <T> withProbePermit(
@@ -64,6 +109,30 @@ class TargetConnectionGate(
     ): T {
         val key = targetKey(host, port)
         return mutexFor(key).withLock { block() }
+    }
+
+    /**
+     * Records that a 0-byte reachability probe just connected and closed (with RST) on `(host, port)`.
+     * Single-threaded listeners like PS5 `elfldr` may close and sleep ~3s after a reset `accept()`.
+     */
+    fun recordProbeClosed(host: String, port: Int) {
+        lastProbeClosedMs[targetKey(host, port)] = nowMs()
+    }
+
+    fun wasRecentlyProbed(
+        host: String,
+        port: Int,
+        windowMs: Long = RECENT_PROBE_WINDOW_MS
+    ): Boolean {
+        if (windowMs <= 0L) return false
+        val key = targetKey(host, port)
+        val ts = lastProbeClosedMs[key] ?: return false
+        val elapsed = nowMs() - ts
+        if (elapsed > windowMs) {
+            lastProbeClosedMs.remove(key, ts)
+            return false
+        }
+        return elapsed >= 0L
     }
 
     fun markSettling(
@@ -102,8 +171,9 @@ class TargetConnectionGate(
 
     companion object {
         const val DEFAULT_SETTLE_WINDOW_MS: Long = 15_000L
+        const val RECENT_PROBE_WINDOW_MS: Long = 6_000L
 
         fun targetKey(host: String, port: Int): String =
-            "${host.trim().lowercase(Locale.ROOT)}:$port"
+            "${NetcatAddresses.normalizeHostLiteral(host).lowercase(Locale.ROOT)}:$port"
     }
 }
