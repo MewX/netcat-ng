@@ -131,10 +131,20 @@ class SheetsAndDialogsComposeRobolectricTest {
             downloadUrl = "https://example.com/v1.06/tool.elf",
             size = 2_094_664L
         )
+        val binAlt = GithubAssetInfo(
+            name = "tool.bin",
+            downloadUrl = "https://example.com/v1.06/tool.bin",
+            size = 1_048_576L
+        )
         val shaFile = GithubAssetInfo(
             name = "tool.elf.sha256",
             downloadUrl = "https://example.com/v1.06/tool.elf.sha256",
             size = 77L
+        )
+        val zipFile = GithubAssetInfo(
+            name = "tool-src.zip",
+            downloadUrl = "https://example.com/v1.06/tool-src.zip",
+            size = 900_000L
         )
         val releases = listOf(
             GithubReleaseSummary(
@@ -144,8 +154,8 @@ class SheetsAndDialogsComposeRobolectricTest {
                 htmlUrl = "https://github.com/demo/tool/releases/tag/v1.06",
                 publishedAt = "2026-12-28T00:00:00Z",
                 prerelease = false,
-                matchingAssets = listOf(elf14xx, elfBase),
-                allAssets = listOf(elf14xx, elfBase, shaFile),
+                matchingAssets = listOf(elf14xx, elfBase, binAlt),
+                allAssets = listOf(elf14xx, elfBase, binAlt, shaFile, zipFile),
                 canonicalRepo = "demo/tool",
                 releaseNotes = "## Pick your build\n| Target | File |\n|---|---|\n| Standard | `tool.elf` |\n| Alt | `tool-14xx.elf` |"
             )
@@ -164,20 +174,24 @@ class SheetsAndDialogsComposeRobolectricTest {
             }
         }
 
-        // Release notes + multi-file notice are visible automatically; non-ELF `.sha256` is hidden by default
+        // Release notes + multi-file notice are visible automatically; known `.elf` & `.bin` files show by default,
+        // while `.sha256` & `.zip` stay collapsed!
         composeRule.onNodeWithText("Release Notes", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Pick your build", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("contains 2 payload files", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("contains 3 payload files", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("tool.elf").assertIsDisplayed()
         composeRule.onNodeWithText("tool-14xx.elf").assertIsDisplayed()
+        composeRule.onNodeWithText("tool.bin").performScrollTo().assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("tool.elf.sha256").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("tool-src.zip").fetchSemanticsNodes().isEmpty())
 
-        // Primary CTA MUST stay disabled until user explicitly selects one ELF
+        // Primary CTA MUST stay disabled until user explicitly selects a file
         composeRule.onNodeWithText("Select a file").assertIsNotEnabled()
 
-        // Expanding "Other release files" reveals `.sha256`
-        composeRule.onNodeWithText("Show other release files (1)").performScrollTo().performClick()
+        // Expanding "Other release files" reveals `.sha256` & `.zip`
+        composeRule.onNodeWithText("Show other release files (2)").performScrollTo().performClick()
         composeRule.onNodeWithText("tool.elf.sha256").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("tool-src.zip").performScrollTo().assertIsDisplayed()
 
         // Selecting `tool.elf` unlocks the CTA and pins the exact chosen file
         composeRule.onNodeWithText("tool.elf").performScrollTo().performClick()

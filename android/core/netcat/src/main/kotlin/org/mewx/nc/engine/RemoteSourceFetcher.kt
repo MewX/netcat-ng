@@ -677,14 +677,27 @@ open class DefaultRemoteSourceFetcher(
             return replaced.replace(Regex("\\*{2,}"), "*")
         }
 
-        private val RUNNABLE_PAYLOAD_EXTENSIONS = listOf(".elf", ".bin", ".lua", ".js", ".jar")
+        /**
+         * Known streamable binary / firmware / payload file extensions shown by default in the
+         * release asset picker (in display priority order). All other release artifacts such as
+         * checksums (`.sha256`), archives (`.zip`, `.7z`, `.tar.xz`), and docs stay collapsed.
+         */
+        val KNOWN_PAYLOAD_EXTENSIONS: List<String> = listOf(
+            ".elf", ".bin", ".hex", ".uf2", ".lua", ".js", ".jar"
+        )
 
         fun isElfAsset(fileName: String): Boolean =
             fileName.trim().endsWith(".elf", ignoreCase = true)
 
         fun isRunnablePayloadAsset(fileName: String): Boolean {
             val lower = fileName.trim().lowercase()
-            return RUNNABLE_PAYLOAD_EXTENSIONS.any { lower.endsWith(it) }
+            return KNOWN_PAYLOAD_EXTENSIONS.any { lower.endsWith(it) }
+        }
+
+        fun knownPayloadExtensionPriority(fileName: String): Int {
+            val lower = fileName.trim().lowercase()
+            val idx = KNOWN_PAYLOAD_EXTENSIONS.indexOfFirst { lower.endsWith(it) }
+            return if (idx >= 0) idx else KNOWN_PAYLOAD_EXTENSIONS.size
         }
 
         fun matchesAssetPattern(fileName: String, pattern: String): Boolean {

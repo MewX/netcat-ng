@@ -450,6 +450,8 @@ class RemoteSourceFetcherTest {
         assertTrue(DefaultRemoteSourceFetcher.isElfAsset("KSTUFF.ELF"))
         assertFalse(DefaultRemoteSourceFetcher.isElfAsset("kstuff.elf.sha256"))
         assertTrue(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("etaHEN-2.5B.bin"))
+        assertTrue(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("debugprobe.uf2"))
+        assertTrue(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("firmware.hex"))
         assertFalse(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("archive.zip"))
         assertFalse(DefaultRemoteSourceFetcher.isRunnablePayloadAsset("SHA256SUMS.txt"))
 

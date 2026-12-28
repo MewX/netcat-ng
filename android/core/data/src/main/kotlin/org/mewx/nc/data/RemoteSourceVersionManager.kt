@@ -1168,11 +1168,10 @@ class RemoteSourceVersionManager(
         }
 
         /**
-         * Returns the primary runnable candidate assets to present for selection in [release]:
-         * - Prefer `.elf` assets matching [assetPattern] (if any `.elf` exists in the match set).
-         * - Otherwise runnable binaries (`.bin`/`.lua`/`.js`/`.jar`) matching [assetPattern].
-         * - Falls back to all `.elf` / runnable assets in [release] when [assetPattern] matched nothing
-         *   (e.g. `N -> 1` consolidation or renamed build).
+         * Returns the known streamable payload candidates (`.elf`, `.bin`, `.hex`, `.uf2`, `.lua`,
+         * `.js`, `.jar`) to present for selection in [release], scoped by [assetPattern] when it
+         * matches and falling back to all known payload files when [assetPattern] matched nothing
+         * (e.g. `N -> 1` consolidation or renamed build).
          */
         fun primarySelectableCandidates(
             release: GithubReleaseSummary,
@@ -1188,10 +1187,16 @@ class RemoteSourceVersionManager(
                     release.allAssets
                 }
             }
-            val elfs = scoped.filter { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
-            if (elfs.isNotEmpty()) return elfs
-            val runnable = scoped.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
-            if (runnable.isNotEmpty()) return runnable
+            val known = scoped.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
+            if (known.isNotEmpty()) {
+                return known.sortedWith(
+                    compareBy<GithubAssetInfo>(
+                        { DefaultRemoteSourceFetcher.knownPayloadExtensionPriority(it.name) },
+                        { it.name.length },
+                        { it.name.lowercase() }
+                    )
+                )
+            }
             return scoped
         }
 
@@ -1225,18 +1230,10 @@ class RemoteSourceVersionManager(
             pinnedRel: GithubReleaseSummary?,
             targetRel: GithubReleaseSummary
         ): AssetSelectionPromptReason? {
-            val targetAllElfs = targetRel.allAssets.filter { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
-            val targetPrimary = if (targetAllElfs.isNotEmpty()) {
-                targetAllElfs
-            } else {
-                targetRel.allAssets.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
-            }
+            val targetPrimary = targetRel.allAssets.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
             if (targetPrimary.isEmpty()) return null
 
-            val pinnedPrimary = pinnedRel?.let { rel ->
-                val elfs = rel.allAssets.filter { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
-                if (elfs.isNotEmpty()) elfs else rel.allAssets.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
-            }
+            val pinnedPrimary = pinnedRel?.allAssets?.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
 
             val pinnedFile = source.resolvedFileName.trim()
             val targetTemplates = targetPrimary.map {
@@ -1297,10 +1294,11 @@ class RemoteSourceVersionManager(
             return when {
                 lower.endsWith(".elf") -> 0
                 lower.endsWith(".bin") -> 1
-                lower.endsWith(".lua") || lower.endsWith(".js") -> 2
-                ARCHIVE_EXTENSIONS.any { lower.endsWith(it) } -> 4
-                CHECKSUM_OR_TEXT_EXTENSIONS.any { lower.endsWith(it) } -> 5
-                else -> 3
+                lower.endsWith(".hex") || lower.endsWith(".uf2") -> 2
+                lower.endsWith(".lua") || lower.endsWith(".js") || lower.endsWith(".jar") -> 3
+                ARCHIVE_EXTENSIONS.any { lower.endsWith(it) } -> 5
+                CHECKSUM_OR_TEXT_EXTENSIONS.any { lower.endsWith(it) } -> 6
+                else -> 4
             }
         }
 

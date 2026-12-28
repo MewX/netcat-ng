@@ -84,38 +84,28 @@ internal data class PartitionedReleaseAssets(
 )
 
 /**
- * Partitions a release's files so `.elf` builds appear first by default and all non-`.elf`
- * files (`.sha256`, `.zip`, `.txt`, `.bin`, etc.) stay hidden behind a manual expand toggle.
- * If a release contains zero `.elf` files (e.g. `.bin`-only repos), runnable payload binaries
- * are shown by default and sidecar files remain hidden.
+ * Partitions a release's files so known streamable payload/firmware file types (`.elf`, `.bin`,
+ * `.hex`, `.uf2`, `.lua`, `.js`, `.jar`) appear by default—ordered by extension priority and
+ * shortest filename—while all remaining release files (`.sha256`, `.zip`, `.7z`, `.txt`, etc.)
+ * stay collapsed behind the manual expand toggle.
  */
 internal fun partitionReleaseAssets(allAssets: List<GithubAssetInfo>): PartitionedReleaseAssets {
-    val sortByCanonicalName = compareBy<GithubAssetInfo>({ it.name.length }, { it.name.lowercase() })
-    val elfAssets = allAssets
-        .filter { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
-        .sortedWith(sortByCanonicalName)
-    if (elfAssets.isNotEmpty()) {
-        val others = allAssets
-            .filterNot { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
-            .sortedBy { it.name.lowercase() }
-        return PartitionedReleaseAssets(
-            primaryAssets = elfAssets,
-            otherAssets = others,
-            isElfOnlyPrimary = true
-        )
-    }
-
-    val runnableAssets = allAssets
+    val sortByPriorityAndName = compareBy<GithubAssetInfo>(
+        { DefaultRemoteSourceFetcher.knownPayloadExtensionPriority(it.name) },
+        { it.name.length },
+        { it.name.lowercase() }
+    )
+    val knownAssets = allAssets
         .filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
-        .sortedWith(sortByCanonicalName)
-    if (runnableAssets.isNotEmpty()) {
+        .sortedWith(sortByPriorityAndName)
+    if (knownAssets.isNotEmpty()) {
         val others = allAssets
             .filterNot { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
             .sortedBy { it.name.lowercase() }
         return PartitionedReleaseAssets(
-            primaryAssets = runnableAssets,
+            primaryAssets = knownAssets,
             otherAssets = others,
-            isElfOnlyPrimary = false
+            isElfOnlyPrimary = knownAssets.all { DefaultRemoteSourceFetcher.isElfAsset(it.name) }
         )
     }
 
