@@ -342,9 +342,8 @@
     <!-- Preset Manager & Multi-source Importer -->
     <string name="preset_save_current">現在を保存</string>
     <string name="preset_saved_section">保存・インポート済みプリセット</string>
-    <string name="preset_saved_empty">保存済みプリセットはありません。クリップボード、HTTPS URL、またはファイルから .ncng.json をインポートするか、現在の構成を保存してください。</string>
+    <string name="preset_saved_empty">保存済みプリセットはありません。HTTPS URL、JSON の貼り付け、またはファイルから .ncng.json をインポートするか、現在の構成を保存してください。</string>
     <string name="preset_import_dialog_title">プリセットパックをインポート</string>
-    <string name="preset_import_paste_clipboard">クリップボードから貼り付け</string>
     <string name="preset_import_tab_url">HTTPS URL</string>
     <string name="preset_import_tab_json">JSONを貼り付け</string>
     <string name="preset_import_url_label">プリセット JSON URL (https://…)</string>
@@ -353,7 +352,6 @@
     <string name="preset_import_pick_file">.ncng.json ファイルを選択</string>
     <string name="preset_import_preview">プレビューして選択</string>
     <string name="preset_import_fetching">プリセットを取得中…</string>
-    <string name="preset_import_clipboard_empty">クリップボードが空です</string>
     <string name="preset_picker_summary">ホスト %1$d • ソース %2$d • フロー %3$d • マクロ %4$d</string>
     <string name="preset_picker_section_hosts">エンドポイント (%1$d)</string>
     <string name="preset_picker_section_sources">リモートソース (%1$d)</string>

@@ -1,6 +1,5 @@
 package org.mewx.nc.ui.hosts
 
-import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
@@ -32,7 +30,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -88,10 +85,9 @@ data class PendingPresetImport(
 
 /**
  * Unified entry dialog for importing a `.ncng.json` Preset Pack via:
- * 1. One-tap smart Clipboard Paste (auto-detects either an `https://` preset URL or raw JSON),
- * 2. Manual HTTPS URL entry,
- * 3. Manual JSON paste/edit, or
- * 4. System file picker (`.ncng.json`).
+ * 1. Manual HTTPS URL entry,
+ * 2. Pasting/editing raw JSON, or
+ * 3. System file picker (`.ncng.json`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -167,30 +163,6 @@ fun ImportPresetDialog(
         )
     }
 
-    fun pasteSmartFromClipboard() {
-        val cm = context.getSystemService(ClipboardManager::class.java)
-        val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)
-            ?.coerceToText(context)
-            ?.toString()
-            ?.trim()
-            .orEmpty()
-        if (clipText.isBlank()) {
-            errorMessage = context.getString(R.string.preset_import_clipboard_empty)
-            return
-        }
-        val lower = clipText.lowercase()
-        if (lower.startsWith("https://") || lower.startsWith("http://127.0.0.1") || lower.startsWith("http://localhost")) {
-            mode = 0
-            urlInput = clipText
-            fetchUrl(clipText)
-        } else {
-            mode = 1
-            jsonInput = clipText
-            parseJson(clipText)
-        }
-    }
-
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
@@ -211,24 +183,6 @@ fun ImportPresetDialog(
                 text = stringResource(R.string.preset_import_dialog_title),
                 style = MaterialTheme.typography.titleLarge
             )
-
-            FilledTonalButton(
-                onClick = { pasteSmartFromClipboard() },
-                enabled = !isFetching,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            ) {
-                Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.preset_import_paste_clipboard),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
 
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(

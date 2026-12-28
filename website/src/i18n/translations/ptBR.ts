@@ -110,7 +110,7 @@ export const ptBR: TranslationDict = {
 
   'presets.catalog.title': 'Catálogo de Presets prontos para importar',
   'presets.catalog.subtitle': 'Copie uma URL HTTPS atualizável, copie o JSON, baixe .ncng.json ou carregue qualquer pacote no construtor para escolher repositórios — funciona igual na edição Google Play e GitHub FOSS.',
-  'presets.catalog.importHint': 'Dica: toque em "Copiar URL" (habilita atualização em 1 toque) ou "Copiar JSON" → abra o Netcat NG → Hosts → Presets → Importar → Colar da área de transferência. Você pode selecionar apenas os repos que deseja.',
+  'presets.catalog.importHint': 'Dica: toque em "Copiar URL" (habilita atualização em 1 toque) ou "Copiar JSON" → abra o Netcat NG → Hosts → Presets → Importar e cole em URL HTTPS ou Colar JSON. Você pode selecionar apenas os repos que deseja.',
   'presets.catalog.copyUrl': 'Copiar URL',
   'presets.catalog.urlCopied': 'URL copiada!',
   'presets.catalog.copyJson': 'Copiar JSON',

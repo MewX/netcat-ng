@@ -110,7 +110,7 @@ export const zhTW: TranslationDict = {
 
   'presets.catalog.title': '開箱即用預設目錄',
   'presets.catalog.subtitle': '一鍵複製可重新整理的 HTTPS 連結、複製完整 JSON、下載 .ncng.json，或載入下方建構器自行刪減儲存庫 —— Google Play 版與 GitHub FOSS 版皆可直接匯入。',
-  'presets.catalog.importHint': '快速提示：點擊「複製連結」（支援後續一鍵更新）或「複製 JSON」→ 開啟 Netcat NG → 主機 → 預設 → 匯入 → 從剪貼簿貼上，匯入前可自由勾選個別項目。',
+  'presets.catalog.importHint': '快速提示：點擊「複製連結」（支援後續一鍵更新）或「複製 JSON」→ 開啟 Netcat NG → 主機 → 預設 → 匯入，於「HTTPS 網址」或「貼上 JSON」貼上即可，匯入前可自由勾選個別項目。',
   'presets.catalog.copyUrl': '複製連結',
   'presets.catalog.urlCopied': '連結已複製！',
   'presets.catalog.copyJson': '複製 JSON',

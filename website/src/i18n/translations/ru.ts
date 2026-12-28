@@ -110,7 +110,7 @@ export const ru: TranslationDict = {
 
   'presets.catalog.title': 'Готовый каталог пресетов',
   'presets.catalog.subtitle': 'Скопируйте обновляемый HTTPS URL, скопируйте JSON, скачайте .ncng.json или загрузите пакет в конструктор для выборочного импорта — работает одинаково в версиях Google Play и GitHub FOSS.',
-  'presets.catalog.importHint': 'Совет: нажмите «Копировать URL» (поддерживает обновление в 1 касание) или «Копировать JSON» → Netcat NG → Узлы → Пресеты → Импорт → Вставить из буфера. Перед импортом можно выбрать нужные репозитории.',
+  'presets.catalog.importHint': 'Совет: нажмите «Копировать URL» (поддерживает обновление в 1 касание) или «Копировать JSON» → Netcat NG → Узлы → Пресеты → Импорт и вставьте во вкладку HTTPS URL или Вставить JSON. Перед импортом можно выбрать нужные репозитории.',
   'presets.catalog.copyUrl': 'Копировать URL',
   'presets.catalog.urlCopied': 'URL скопирован!',
   'presets.catalog.copyJson': 'Копировать JSON',

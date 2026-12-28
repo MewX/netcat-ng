@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -565,12 +566,23 @@ class SheetsAndDialogsComposeRobolectricTest {
         }
 
         composeRule.onNodeWithText("Import Preset Pack").assertIsDisplayed()
-        composeRule.onNodeWithText("Paste from Clipboard").assertIsDisplayed()
+        composeRule.onNodeWithText("Paste from Clipboard").assertDoesNotExist()
+        composeRule.onNodeWithText("HTTPS URL").assertIsDisplayed()
+        composeRule.onNodeWithText("Paste JSON").assertIsDisplayed()
+        composeRule.onNodeWithText("Pick .ncng.json File").assertIsDisplayed()
         composeRule.onNode(hasSetTextAction()).performTextReplacement("https://nc.mewx.org/presets/embedded-elf-demo.ncng.json")
         composeRule.onNodeWithText("Preview & Pick").performClick()
         composeRule.waitUntil(3_000) { loaded != null }
         assertEquals("Remote Lab Pack", loaded?.pack?.packName)
         assertEquals("https://nc.mewx.org/presets/embedded-elf-demo.ncng.json", loaded?.sourceUrl)
+
+        loaded = null
+        composeRule.onNodeWithText("Paste JSON").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement(sampleJson)
+        composeRule.onNodeWithText("Preview & Pick").performClick()
+        composeRule.waitUntil(3_000) { loaded != null }
+        assertEquals("Remote Lab Pack", loaded?.pack?.packName)
+        assertNull(loaded?.sourceUrl)
     }
 
     @Test

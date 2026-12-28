@@ -342,9 +342,8 @@
     <!-- Preset Manager & Multi-source Importer -->
     <string name="preset_save_current">儲存目前設定</string>
     <string name="preset_saved_section">已儲存與匯入的預設</string>
-    <string name="preset_saved_empty">尚無已儲存預設。可從剪貼簿、HTTPS 網址或檔案匯入 .ncng.json，或將目前設定儲存為預設。</string>
+    <string name="preset_saved_empty">尚無已儲存預設。可透過 HTTPS 網址、貼上 JSON 或檔案匯入 .ncng.json，或將目前設定儲存為預設。</string>
     <string name="preset_import_dialog_title">匯入預設包</string>
-    <string name="preset_import_paste_clipboard">從剪貼簿貼上</string>
     <string name="preset_import_tab_url">HTTPS 網址</string>
     <string name="preset_import_tab_json">貼上 JSON</string>
     <string name="preset_import_url_label">預設 JSON 網址 (https://…)</string>
@@ -353,7 +352,6 @@
     <string name="preset_import_pick_file">選擇 .ncng.json 檔案</string>
     <string name="preset_import_preview">預覽並勾選</string>
     <string name="preset_import_fetching">正在取得預設…</string>
-    <string name="preset_import_clipboard_empty">剪貼簿為空</string>
     <string name="preset_picker_summary">%1$d 台主機 • %2$d 個來源 • %3$d 條流程 • %4$d 個巨集</string>
     <string name="preset_picker_section_hosts">主機清單 (%1$d)</string>
     <string name="preset_picker_section_sources">遠端來源 (%1$d)</string>

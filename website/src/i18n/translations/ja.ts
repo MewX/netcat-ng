@@ -110,7 +110,7 @@ export const ja: TranslationDict = {
 
   'presets.catalog.title': 'すぐ使えるプリセットカタログ',
   'presets.catalog.subtitle': '更新可能な HTTPS URL のコピー、JSON のコピー、.ncng.json のダウンロード、ビルダーでのカスタマイズに対応。Google Play 版・GitHub FOSS 版のどちらでもそのままインポートできます。',
-  'presets.catalog.importHint': 'ヒント：「URL をコピー」または「JSON をコピー」→ Netcat NG → ホスト → プリセット → インポート → クリップボードから貼り付け。インポート前に必要なリポジトリだけ選択できます。',
+  'presets.catalog.importHint': 'ヒント：「URL をコピー」または「JSON をコピー」→ Netcat NG → ホスト → プリセット → インポートを開き、HTTPS URL または JSON を貼り付けタブに貼り付けます。インポート前に必要なリポジトリだけ選択できます。',
   'presets.catalog.copyUrl': 'URL をコピー',
   'presets.catalog.urlCopied': 'URL をコピー済！',
   'presets.catalog.copyJson': 'JSON をコピー',

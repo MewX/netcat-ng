@@ -114,7 +114,7 @@ export const en = {
 
   'presets.catalog.title': 'Ready-to-Import Preset Catalog',
   'presets.catalog.subtitle': 'Copy a subscribable HTTPS URL, copy raw JSON, download .ncng.json, or load any pack into the Builder below to cherry-pick repositories — works identically on both Google Play and GitHub FOSS editions.',
-  'presets.catalog.importHint': 'Quick tip: Tap "Copy URL" (enables 1-tap Refresh) or "Copy JSON" → open Netcat NG → Hosts → Presets → Import → Paste from Clipboard. You can cherry-pick individual repos before importing.',
+  'presets.catalog.importHint': 'Quick tip: Tap "Copy URL" (enables 1-tap Refresh) or "Copy JSON" → open Netcat NG → Hosts → Presets → Import, then paste into HTTPS URL or Paste JSON. You can cherry-pick individual repos before importing.',
   'presets.catalog.copyUrl': 'Copy URL',
   'presets.catalog.urlCopied': 'URL Copied!',
   'presets.catalog.copyJson': 'Copy JSON',

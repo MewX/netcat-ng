@@ -110,7 +110,7 @@ export const zhCN: TranslationDict = {
 
   'presets.catalog.title': '开箱即用预设目录',
   'presets.catalog.subtitle': '一键复制可刷新 HTTPS 订阅链接、复制完整 JSON、下载 .ncng.json，或直接载入下方构造器自行删减仓库 —— Google Play 版与 GitHub FOSS 版均可通用导入。',
-  'presets.catalog.importHint': '快捷提示：点击「复制链接」（支持后续一键刷新）或「复制 JSON」→ 打开 Netcat NG → 主机 → 预设 → 导入 → 从剪贴板粘贴，导入前支持按需勾选单个仓库（例如只选 kstuff-ng + ShadowMount+）。',
+  'presets.catalog.importHint': '快捷提示：点击「复制链接」（支持后续一键刷新）或「复制 JSON」→ 打开 Netcat NG → 主机 → 预设 → 导入，在「HTTPS 链接」或「粘贴 JSON」中粘贴即可，导入前支持按需勾选单个仓库（例如只选 kstuff-ng + ShadowMount+）。',
   'presets.catalog.copyUrl': '复制链接',
   'presets.catalog.urlCopied': '链接已复制！',
   'presets.catalog.copyJson': '复制 JSON',

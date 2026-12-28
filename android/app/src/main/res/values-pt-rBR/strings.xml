@@ -342,9 +342,8 @@
     <!-- Preset Manager & Multi-source Importer -->
     <string name="preset_save_current">Salvar atual</string>
     <string name="preset_saved_section">Presets salvos e importados</string>
-    <string name="preset_saved_empty">Nenhum preset salvo ainda. Importe um pacote .ncng.json da área de transferência, URL HTTPS ou arquivo, ou salve sua configuração atual.</string>
+    <string name="preset_saved_empty">Nenhum preset salvo ainda. Importe um pacote .ncng.json por URL HTTPS, JSON colado ou arquivo, ou salve sua configuração atual.</string>
     <string name="preset_import_dialog_title">Importar pacote de preset</string>
-    <string name="preset_import_paste_clipboard">Colar da área de transferência</string>
     <string name="preset_import_tab_url">URL HTTPS</string>
     <string name="preset_import_tab_json">Colar JSON</string>
     <string name="preset_import_url_label">URL do JSON do preset (https://…)</string>
@@ -353,7 +352,6 @@
     <string name="preset_import_pick_file">Escolher arquivo .ncng.json</string>
     <string name="preset_import_preview">Visualizar e escolher</string>
     <string name="preset_import_fetching">Buscando preset…</string>
-    <string name="preset_import_clipboard_empty">Área de transferência vazia</string>
     <string name="preset_picker_summary">%1$d hosts • %2$d fontes • %3$d fluxos • %4$d macros</string>
     <string name="preset_picker_section_hosts">Hosts (%1$d)</string>
     <string name="preset_picker_section_sources">Fontes remotas (%1$d)</string>

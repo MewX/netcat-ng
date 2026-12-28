@@ -16,7 +16,7 @@ Portable, plain-text **Schema v1** `.ncng.json` preset packs for **Netcat NG: TC
 ## How to Import (Both Google Play & FOSS Editions)
 
 1. Copy any pack's **HTTPS URL** (supports 1-tap **Refresh** later) or raw **JSON** (also available with an interactive builder at [`https://nc.mewx.org/presets`](https://nc.mewx.org/presets)).
-2. Open **Netcat NG → Hosts → Presets → Import → Paste from Clipboard** (or choose **Pick `.ncng.json` File**).
+2. Open **Netcat NG → Hosts → Presets → Import**, then paste into **HTTPS URL** or **Paste JSON** (or choose **Pick `.ncng.json` File**).
 3. Cherry-pick only the repositories/flows you need in the preview sheet, or tap **Import All**.
 
 ## Single-Source-of-Truth Sync

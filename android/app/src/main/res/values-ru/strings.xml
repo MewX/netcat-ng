@@ -342,9 +342,8 @@
     <!-- Preset Manager & Multi-source Importer -->
     <string name="preset_save_current">Сохранить текущее</string>
     <string name="preset_saved_section">Сохранённые и импортированные пресеты</string>
-    <string name="preset_saved_empty">Сохранённых пресетов пока нет. Импортируйте .ncng.json из буфера обмена, по HTTPS-ссылке или из файла, либо сохраните текущую конфигурацию.</string>
+    <string name="preset_saved_empty">Сохранённых пресетов пока нет. Импортируйте .ncng.json по HTTPS-ссылке, через вставку JSON или из файла, либо сохраните текущую конфигурацию.</string>
     <string name="preset_import_dialog_title">Импорт пакета пресетов</string>
-    <string name="preset_import_paste_clipboard">Вставить из буфера</string>
     <string name="preset_import_tab_url">HTTPS URL</string>
     <string name="preset_import_tab_json">Вставить JSON</string>
     <string name="preset_import_url_label">URL пресета JSON (https://…)</string>
@@ -353,7 +352,6 @@
     <string name="preset_import_pick_file">Выбрать файл .ncng.json</string>
     <string name="preset_import_preview">Просмотр и выбор</string>
     <string name="preset_import_fetching">Загрузка пресета…</string>
-    <string name="preset_import_clipboard_empty">Буфер обмена пуст</string>
     <string name="preset_picker_summary">%1$d хостов • %2$d источн. • %3$d потоков • %4$d макросов</string>
     <string name="preset_picker_section_hosts">Узлы (%1$d)</string>
     <string name="preset_picker_section_sources">Удалённые источники (%1$d)</string>
