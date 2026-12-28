@@ -29,6 +29,7 @@ import org.mewx.nc.engine.RawTcpFileSender
 import org.mewx.nc.engine.RawUdpFileSender
 import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.SessionMode
+import org.mewx.nc.engine.TargetConnectionGate
 import org.mewx.nc.engine.TcpFileReceiver
 import org.mewx.nc.network.LanDiscoveryEngine
 import org.mewx.nc.network.LocalNetworkBinder
@@ -103,12 +104,13 @@ class AppContainer(application: Application) {
             return (nowMs - cached.checkedAtMs) >= PROBE_CACHE_TTL_MS
         }
     }
-    val tcpSender: RawTcpFileSender = RawTcpFileSender(networkBinder)
+    val targetGate: TargetConnectionGate = TargetConnectionGate()
+    val tcpSender: RawTcpFileSender = RawTcpFileSender(networkBinder, targetGate)
     val udpSender: RawUdpFileSender = RawUdpFileSender(networkBinder)
     val remoteSourceFetcher: RemoteSourceFetcher = DefaultRemoteSourceFetcher()
     val flowRunner: FlowRunner = FlowRunner(tcpSender, networkBinder)
     val tcpReceiver: TcpFileReceiver = TcpFileReceiver()
-    val lanDiscovery: LanDiscoveryEngine = LanDiscoveryEngine(networkBinder)
+    val lanDiscovery: LanDiscoveryEngine = LanDiscoveryEngine(networkBinder, targetGate = targetGate)
     val terminalSession: InteractiveSocketSession = InteractiveSocketSession(
         socketProvider = networkBinder,
         onSessionEnded = { summary ->
@@ -140,7 +142,8 @@ class AppContainer(application: Application) {
         sender = tcpSender,
         remoteFetcher = remoteSourceFetcher,
         flowRunner = flowRunner,
-        udpSender = udpSender
+        udpSender = udpSender,
+        targetGate = targetGate
     )
 
     fun close() {

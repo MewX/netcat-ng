@@ -1018,22 +1018,58 @@ class RemoteSourceVersionManager(
             return if (cleaned.isBlank() || cleaned.none { it.isLetterOrDigit() }) fallback else cleaned
         }
 
+        private val CHECKSUM_OR_TEXT_EXTENSIONS = listOf(
+            ".sha256", ".sha512", ".sha1", ".md5", ".sig", ".asc", ".txt"
+        )
+        private val ARCHIVE_EXTENSIONS = listOf(
+            ".zip", ".7z", ".tar.gz", ".tgz", ".tar.xz", ".rar"
+        )
+
+        private fun assetExtensionPriority(fileName: String): Int {
+            val lower = fileName.lowercase()
+            return when {
+                lower.endsWith(".elf") -> 0
+                lower.endsWith(".bin") -> 1
+                lower.endsWith(".lua") || lower.endsWith(".js") -> 2
+                ARCHIVE_EXTENSIONS.any { lower.endsWith(it) } -> 4
+                CHECKSUM_OR_TEXT_EXTENSIONS.any { lower.endsWith(it) } -> 5
+                else -> 3
+            }
+        }
+
+        /**
+         * Deterministically picks the canonical binary asset when multiple files match [pattern].
+         *
+         * Ranking order (prevents alphabetical hazards where suffixed builds like `tool-alt.elf`
+         * or `daemon-install.elf` sort before `tool.elf` / `daemon.elf` because '-' < '.'):
+         * 1. Exact case-insensitive literal match when [pattern] contains no wildcards.
+         * 2. Binary extension priority (`.elf` > `.bin` > `.lua`/`.js` > other > archives > checksums).
+         * 3. Shortest filename first (canonical base build over suffixed/special-variant builds).
+         * 4. Case-insensitive lexicographical tie-breaker.
+         */
         fun selectPreferredAsset(
             matching: List<GithubAssetInfo>,
             all: List<GithubAssetInfo>,
             pattern: String
         ): GithubAssetInfo? {
-            if (matching.isNotEmpty()) {
-                return matching.firstOrNull { it.name.endsWith(".elf", ignoreCase = true) }
-                    ?: matching.firstOrNull { it.name.endsWith(".bin", ignoreCase = true) }
-                    ?: matching.first()
+            val trimmedPattern = pattern.trim()
+            val candidates = when {
+                matching.isNotEmpty() -> matching
+                trimmedPattern == "*" || trimmedPattern.isEmpty() -> all
+                else -> return null
             }
-            if (pattern.trim() == "*" || pattern.isBlank()) {
-                return all.firstOrNull { it.name.endsWith(".elf", ignoreCase = true) }
-                    ?: all.firstOrNull { it.name.endsWith(".bin", ignoreCase = true) }
-                    ?: all.firstOrNull()
-            }
-            return null
+            if (candidates.isEmpty()) return null
+
+            val isLiteralPattern = trimmedPattern.isNotEmpty() &&
+                !trimmedPattern.contains('*') &&
+                !trimmedPattern.contains('?')
+            val comparator = compareBy<GithubAssetInfo>(
+                { if (isLiteralPattern && it.name.equals(trimmedPattern, ignoreCase = true)) 0 else 1 },
+                { assetExtensionPriority(it.name) },
+                { it.name.length },
+                { it.name.lowercase() }
+            )
+            return candidates.minWithOrNull(comparator)
         }
     }
 }

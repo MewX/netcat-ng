@@ -119,7 +119,8 @@ sealed interface ProbeResult {
  * - Optionally reads peer reply bytes up to [TcpSendConfig.maxReplyBytes].
  */
 class RawTcpFileSender(
-    private val socketProvider: SocketProvider = DefaultSocketProvider
+    private val socketProvider: SocketProvider = DefaultSocketProvider,
+    private val targetGate: TargetConnectionGate = TargetConnectionGate()
 ) {
     suspend fun probePort(
         host: String,
@@ -131,43 +132,117 @@ class RawTcpFileSender(
         if (host.isBlank() || port !in 1..65535) {
             return@withContext ProbeResult.Unreachable("Invalid host or port")
         }
-        val startNs = System.nanoTime()
-        try {
-            val resolved = NetcatAddresses.resolve(host, ipFamily)
-            socketProvider.createSocket(host, bindToWifiLan).use { socket ->
-                socket.connect(InetSocketAddress(resolved, port), timeoutMs)
+        targetGate.withProbePermit(host, port) {
+            val startNs = System.nanoTime()
+            try {
+                val resolved = NetcatAddresses.resolve(host, ipFamily)
+                socketProvider.createSocket(host, bindToWifiLan).use { socket ->
+                    socket.connect(InetSocketAddress(resolved, port), timeoutMs)
+                    // Close 0-byte reachability probes with TCP RST (SO_LINGER=0) instead of FIN
+                    // so single-shot loaders never mistake an empty probe for a 0-byte payload EOF.
+                    runCatching { socket.setSoLinger(true, 0) }
+                }
+                val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                ProbeResult.Reachable(rttMs)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                ProbeResult.Unreachable(t.message ?: t.javaClass.simpleName)
             }
-            val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-            ProbeResult.Reachable(rttMs)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            ProbeResult.Unreachable(t.message ?: t.javaClass.simpleName)
         }
+    }
+
+    /**
+     * Opens a connected TCP socket intended to be handed straight into [sendStream] without a
+     * throwaway 0-byte probe connection. Returns null when unreachable within [timeoutMs].
+     */
+    internal suspend fun tryConnectForReuse(
+        host: String,
+        port: Int,
+        timeoutMs: Int = 1_500,
+        bindToWifiLan: Boolean = true,
+        ipFamily: IpAddressFamily = IpAddressFamily.AUTO
+    ): Pair<Socket, Long>? = withContext(Dispatchers.IO) {
+        if (host.isBlank() || port !in 1..65535) return@withContext null
+        targetGate.withProbePermit(host, port) {
+            val startNs = System.nanoTime()
+            val resolved = runCatching { NetcatAddresses.resolve(host, ipFamily) }.getOrNull()
+                ?: return@withProbePermit null
+            val socket = socketProvider.createSocket(host, bindToWifiLan)
+            try {
+                socket.connect(InetSocketAddress(resolved, port), timeoutMs)
+                val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                socket to rttMs
+            } catch (ce: CancellationException) {
+                runCatching { socket.close() }
+                throw ce
+            } catch (_: Throwable) {
+                runCatching { socket.close() }
+                null
+            }
+        }
+    }
+
+    internal fun abortSocketWithRst(socket: Socket) {
+        runCatching {
+            if (!socket.isClosed) {
+                socket.setSoLinger(true, 0)
+            }
+        }
+        runCatching { socket.close() }
     }
 
     fun sendStream(
         config: TcpSendConfig,
         totalBytes: Long = -1L,
         openInputStream: () -> InputStream
-    ): Flow<TransferEvent> = flow {
-        val socket = try {
-            connectWithOptionalWait(config) { event -> emit(event) }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            emit(TransferEvent.Failed(t.message ?: "Failed to connect to ${NetcatAddresses.formatHostPort(config.host, config.port)}", t))
-            return@flow
-        }
+    ): Flow<TransferEvent> = sendStreamInternal(
+        config = config,
+        totalBytes = totalBytes,
+        openInputStream = openInputStream,
+        preconnectedSocket = null
+    )
 
-        val startNs = System.nanoTime()
-        val digest = MessageDigest.getInstance("SHA-256")
-        try {
-            socket.use { activeSocket ->
-                activeSocket.tcpNoDelay = false
-                runCatching { activeSocket.sendBufferSize = config.bufferSizeBytes }
+    internal fun sendStreamWithPreconnectedSocket(
+        config: TcpSendConfig,
+        totalBytes: Long = -1L,
+        preconnectedSocket: Socket,
+        openInputStream: () -> InputStream
+    ): Flow<TransferEvent> = sendStreamInternal(
+        config = config,
+        totalBytes = totalBytes,
+        openInputStream = openInputStream,
+        preconnectedSocket = preconnectedSocket
+    )
+
+    private fun sendStreamInternal(
+        config: TcpSendConfig,
+        totalBytes: Long,
+        openInputStream: () -> InputStream,
+        preconnectedSocket: Socket?
+    ): Flow<TransferEvent> = flow {
+        targetGate.withExclusiveTarget(config.host, config.port, settleAfterMs = 0L) {
+            val socket = if (preconnectedSocket != null) {
+                preconnectedSocket
+            } else {
+                try {
+                    connectWithOptionalWait(config) { event -> emit(event) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    emit(TransferEvent.Failed(t.message ?: "Failed to connect to ${NetcatAddresses.formatHostPort(config.host, config.port)}", t))
+                    return@withExclusiveTarget
+                }
+            }
+
+            val startNs = System.nanoTime()
+            val digest = MessageDigest.getInstance("SHA-256")
+            var payloadFinishedCleanly = false
+            try {
+                socket.tcpNoDelay = false
+                runCatching { socket.sendBufferSize = config.bufferSizeBytes }
                 if (config.socketReceiveBufferBytes > 0) {
-                    runCatching { activeSocket.receiveBufferSize = config.socketReceiveBufferBytes }
+                    runCatching { socket.receiveBufferSize = config.socketReceiveBufferBytes }
                 }
 
                 var sent = 0L
@@ -177,7 +252,7 @@ class RawTcpFileSender(
                 val buffer = ByteArray(config.bufferSizeBytes)
 
                 openInputStream().use { input ->
-                    val out = activeSocket.getOutputStream()
+                    val out = socket.getOutputStream()
                     while (true) {
                         currentCoroutineContext().ensureActive()
                         val read = input.read(buffer)
@@ -213,31 +288,46 @@ class RawTcpFileSender(
                 val finalBps = (sent * 1_000_000_000L) / elapsedAllNs
                 emit(TransferEvent.Streaming(sent, if (totalBytes > 0) totalBytes else sent, finalBps))
 
-                if (config.halfCloseOnEof && activeSocket !is SSLSocket && !activeSocket.isOutputShutdown) {
-                    activeSocket.shutdownOutput()
+                if (config.halfCloseOnEof && socket !is SSLSocket && !socket.isOutputShutdown) {
+                    socket.shutdownOutput()
                 }
+                payloadFinishedCleanly = true
 
-                val peerCertSha = if (activeSocket is SSLSocket) {
-                    TlsSupport.extractPeerInfo(activeSocket)?.sha256Hex
+                val peerCertSha = if (socket is SSLSocket) {
+                    TlsSupport.extractPeerInfo(socket)?.sha256Hex
                 } else {
                     null
                 }
 
                 val replyBytes = if (config.readReplyTimeoutMs > 0 && config.maxReplyBytes > 0) {
                     emit(TransferEvent.WaitingReply(sent))
-                    readPeerReply(activeSocket, config.readReplyTimeoutMs, config.maxReplyBytes)
+                    readPeerReply(socket, config.readReplyTimeoutMs, config.maxReplyBytes)
                 } else {
+                    if (socket is SSLSocket) {
+                        // Drain any post-handshake TLS 1.3 NewSessionTicket records sitting in the
+                        // receive buffer so closing the SSLSocket sends clean close_notify + FIN
+                        // rather than a TCP RST caused by unread kernel rx bytes.
+                        runCatching { readPeerReply(socket, timeoutMs = 40, maxBytes = 4096) }
+                    }
                     ByteArray(0)
                 }
 
                 val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
                 val shaHex = HexCodec.encode(digest.digest(), spaced = false)
                 emit(TransferEvent.Completed(sent, durationMs, shaHex, replyBytes, peerCertSha))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                emit(TransferEvent.Failed(t.message ?: "Stream failed", t))
+            } finally {
+                if (!payloadFinishedCleanly) {
+                    // Abort incomplete stream with TCP RST (SO_LINGER=0) instead of FIN so
+                    // lengthless binary receivers never try to execute a truncated payload.
+                    abortSocketWithRst(socket)
+                } else {
+                    runCatching { socket.close() }
+                }
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            emit(TransferEvent.Failed(t.message ?: "Stream failed", t))
         }
     }.flowOn(Dispatchers.IO)
 

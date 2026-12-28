@@ -746,4 +746,51 @@ class RemoteSourceVersionManagerTest {
         assertEquals("v1.8.0", RemoteSourceVersionManager.sanitizeSegment("v1.8.0", "latest"))
         assertEquals("release_2026_12", RemoteSourceVersionManager.sanitizeSegment("release/2026:12", "latest"))
     }
+
+    @Test
+    fun selectPreferredAssetPrefersCanonicalBaseElfOverAlphabeticallyEarlierVariantSuffixes() {
+        // Real-world hazard: GitHub lists `kstuff-14xx.elf` BEFORE `kstuff.elf` because '-' (45) < '.' (46).
+        // Wildcard matching MUST pick canonical `kstuff.elf`, while exact pattern picks `kstuff-14xx.elf`.
+        val kstuff14xx = GithubAssetInfo("kstuff-14xx.elf", "https://dl.test/kstuff-14xx.elf", 2_173_752)
+        val kstuff14xxSha = GithubAssetInfo("kstuff-14xx.elf.sha256", "https://dl.test/kstuff-14xx.elf.sha256", 82)
+        val kstuffBase = GithubAssetInfo("kstuff.elf", "https://dl.test/kstuff.elf", 2_094_664)
+        val kstuffSha = GithubAssetInfo("kstuff.elf.sha256", "https://dl.test/kstuff.elf.sha256", 77)
+        val kstuffAll = listOf(kstuff14xx, kstuff14xxSha, kstuffBase, kstuffSha)
+
+        val wildcardPick = RemoteSourceVersionManager.selectPreferredAsset(
+            matching = listOf(kstuff14xx, kstuffBase),
+            all = kstuffAll,
+            pattern = "*kstuff*.elf"
+        )
+        assertEquals("kstuff.elf", wildcardPick?.name)
+
+        val exact14xxPick = RemoteSourceVersionManager.selectPreferredAsset(
+            matching = listOf(kstuff14xx),
+            all = kstuffAll,
+            pattern = "kstuff-14xx.elf"
+        )
+        assertEquals("kstuff-14xx.elf", exact14xxPick?.name)
+
+        // Second real-world hazard: `ftpsrv-ps5-install.elf` sorts before `ftpsrv-ps5.elf`
+        val ftpInstall = GithubAssetInfo("ftpsrv-ps5-install.elf", "https://dl.test/ftpsrv-ps5-install.elf", 100)
+        val ftpBase = GithubAssetInfo("ftpsrv-ps5.elf", "https://dl.test/ftpsrv-ps5.elf", 100)
+        val ftpPick = RemoteSourceVersionManager.selectPreferredAsset(
+            matching = listOf(ftpInstall, ftpBase),
+            all = listOf(ftpInstall, ftpBase),
+            pattern = "*ftpsrv*ps5*.elf"
+        )
+        assertEquals("ftpsrv-ps5.elf", ftpPick?.name)
+
+        // Third real-world hazard: mixed release with tar.xz, SHA256SUMS.txt, and base + variant ELFs
+        val tar = GithubAssetInfo("fgng-lsfg4-kit-2.tar.xz", "https://dl.test/kit.tar.xz", 500)
+        val variant = GithubAssetInfo("ps5-fg-ng-1.0.0-lsfg4.elf", "https://dl.test/variant.elf", 500)
+        val base = GithubAssetInfo("ps5-fg-ng-1.0.0.elf", "https://dl.test/base.elf", 500)
+        val sums = GithubAssetInfo("SHA256SUMS.txt", "https://dl.test/SHA256SUMS.txt", 100)
+        val mixedPick = RemoteSourceVersionManager.selectPreferredAsset(
+            matching = emptyList(),
+            all = listOf(tar, variant, base, sums),
+            pattern = "*"
+        )
+        assertEquals("ps5-fg-ng-1.0.0.elf", mixedPick?.name)
+    }
 }

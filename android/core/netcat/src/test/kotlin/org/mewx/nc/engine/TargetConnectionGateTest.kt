@@ -1,0 +1,95 @@
+package org.mewx.nc.engine
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+
+class TargetConnectionGateTest {
+
+    @Test
+    fun serializesTransfersAndProbesStrictlyPerTarget() = runBlocking {
+        val gate = TargetConnectionGate()
+        val concurrent = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
+        val events = mutableListOf<String>()
+
+        val transferJob = async(Dispatchers.Default) {
+            gate.withExclusiveTarget("192.168.1.50", 9021, settleAfterMs = 0L) {
+                val now = concurrent.incrementAndGet()
+                maxConcurrent.accumulateAndGet(now, ::maxOf)
+                synchronized(events) { events += "transfer-start" }
+                assertTrue(gate.isTargetBusy("192.168.1.50", 9021))
+                delay(120L)
+                synchronized(events) { events += "transfer-end" }
+                concurrent.decrementAndGet()
+            }
+        }
+
+        // Wait until transfer owns the lock, then issue a probe + second transfer to the SAME host:port
+        delay(25L)
+        val probeJob = async(Dispatchers.Default) {
+            gate.withProbePermit("192.168.1.50", 9021) {
+                val now = concurrent.incrementAndGet()
+                maxConcurrent.accumulateAndGet(now, ::maxOf)
+                synchronized(events) { events += "probe" }
+                delay(20L)
+                concurrent.decrementAndGet()
+            }
+        }
+        val secondTransferJob = async(Dispatchers.Default) {
+            gate.withExclusiveTarget("192.168.1.50", 9021) {
+                val now = concurrent.incrementAndGet()
+                maxConcurrent.accumulateAndGet(now, ::maxOf)
+                synchronized(events) { events += "second-transfer" }
+                concurrent.decrementAndGet()
+            }
+        }
+
+        awaitAll(transferJob, probeJob, secondTransferJob)
+
+        assertEquals(1, maxConcurrent.get())
+        assertFalse(gate.isTargetBusy("192.168.1.50", 9021))
+        assertEquals("transfer-start", events[0])
+        assertEquals("transfer-end", events[1])
+    }
+
+    @Test
+    fun tracksSettleWindowAndExpiresCleanly() = runBlocking {
+        var fakeClock = 1_000L
+        val gate = TargetConnectionGate(nowMs = { fakeClock })
+
+        assertFalse(gate.isTargetBusyOrSettling("192.168.86.131", 9021))
+        assertEquals(0L, gate.remainingSettleMs("192.168.86.131", 9021))
+
+        gate.withExclusiveTarget("192.168.86.131", 9021, settleAfterMs = 15_000L) {
+            assertTrue(gate.isTargetBusy("192.168.86.131", 9021))
+            assertTrue(gate.isTargetBusyOrSettling("192.168.86.131", 9021))
+        }
+
+        assertFalse(gate.isTargetBusy("192.168.86.131", 9021))
+        assertTrue(gate.isTargetBusyOrSettling("192.168.86.131", 9021))
+        assertEquals(15_000L, gate.remainingSettleMs("192.168.86.131", 9021))
+
+        // Different port on same host is NOT blocked
+        assertFalse(gate.isTargetBusyOrSettling("192.168.86.131", 9020))
+
+        fakeClock += 10_000L
+        assertEquals(5_000L, gate.remainingSettleMs("192.168.86.131", 9021))
+
+        fakeClock += 5_000L
+        assertFalse(gate.isTargetBusyOrSettling("192.168.86.131", 9021))
+        assertEquals(0L, gate.remainingSettleMs("192.168.86.131", 9021))
+
+        gate.markSettling("192.168.86.131", 9021, 5_000L)
+        assertTrue(gate.isTargetBusyOrSettling("192.168.86.131", 9021))
+        gate.clearSettle("192.168.86.131", 9021)
+        assertFalse(gate.isTargetBusyOrSettling("192.168.86.131", 9021))
+    }
+}

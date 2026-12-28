@@ -12,7 +12,7 @@
       "kind": "GITHUB_RELEASE",
       "tag": "PS5 ELF",
       "repo": "Swordpdf/ps5-mvfg",
-      "assetPattern": "*auto-mvfg120*.elf"
+      "assetPattern": "*fg-ng*.elf"
     },
     {
       "id": "ps5-app-dumper",

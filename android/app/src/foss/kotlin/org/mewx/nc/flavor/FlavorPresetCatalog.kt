@@ -33,7 +33,7 @@ object FlavorPresetCatalog {
               "kind": "GITHUB_RELEASE",
               "tag": "PS5 ELF",
               "repo": "EchoStretch/kstuff-ng",
-              "assetPattern": "*kstuff*.elf"
+              "assetPattern": "kstuff.elf"
             },
             {
               "id": "ps5-shadowmountplus",
@@ -57,7 +57,7 @@ object FlavorPresetCatalog {
               "kind": "GITHUB_RELEASE",
               "tag": "PS5 ELF",
               "repo": "EchoStretch/kstuff-lite",
-              "assetPattern": "*kstuff*.elf"
+              "assetPattern": "kstuff.elf"
             },
             {
               "id": "ps5-kstuff-drakmor",
@@ -65,7 +65,15 @@ object FlavorPresetCatalog {
               "kind": "GITHUB_RELEASE",
               "tag": "PS5 ELF",
               "repo": "drakmor/kstuff-lite",
-              "assetPattern": "*kstuff*.elf"
+              "assetPattern": "kstuff.elf"
+            },
+            {
+              "id": "ps5-kstuff-ng-14xx",
+              "name": "kstuff-ng (FW 14.xx only)",
+              "kind": "GITHUB_RELEASE",
+              "tag": "PS5 ELF",
+              "repo": "EchoStretch/kstuff-ng",
+              "assetPattern": "kstuff-14xx.elf"
             },
             {
               "id": "ps5-etahen",
@@ -105,7 +113,7 @@ object FlavorPresetCatalog {
               "kind": "GITHUB_RELEASE",
               "tag": "PS5 ELF",
               "repo": "ps5-payload-dev/ftpsrv",
-              "assetPattern": "*ftpsrv*ps5*.elf"
+              "assetPattern": "ftpsrv-ps5.elf"
             },
             {
               "id": "ps5-websrv",
@@ -161,7 +169,7 @@ object FlavorPresetCatalog {
               "kind": "GITHUB_RELEASE",
               "tag": "PS5 ELF",
               "repo": "Swordpdf/ps5-mvfg",
-              "assetPattern": "*auto-mvfg120*.elf"
+              "assetPattern": "*fg-ng*.elf"
             },
             {
               "id": "ps5-app-dumper",

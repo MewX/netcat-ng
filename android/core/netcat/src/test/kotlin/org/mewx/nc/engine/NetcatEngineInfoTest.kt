@@ -5,7 +5,7 @@ import org.junit.Test
 
 class NetcatEngineInfoTest {
     @Test
-    fun defaultBufferSizeIs128KiB() {
-        assertEquals(131_072, NetcatEngineInfo.DEFAULT_BUFFER_SIZE_BYTES)
+    fun defaultBufferSizeIs64KiB() {
+        assertEquals(65_536, NetcatEngineInfo.DEFAULT_BUFFER_SIZE_BYTES)
     }
 }

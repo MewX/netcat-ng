@@ -333,9 +333,12 @@ class NetcatRepository(
             if (match != null) {
                 sourceIdRemap[incoming.id] = match.id
                 // Preserve ALL downloaded/version-pinned/rollback/integrity state on existing rows!
+                // If no local copy has been downloaded yet, allow updated preset assetPattern fixes to apply.
+                val keepExistingPattern = RemoteSourceVersionManager.hasUsableLocalCopy(match)
                 match.copy(
                     name = incoming.name.ifBlank { match.name },
                     tag = incoming.tag.ifBlank { match.tag },
+                    assetPattern = if (keepExistingPattern) match.assetPattern else incoming.assetPattern,
                     pinnedTag = match.pinnedTag?.takeIf { it.isNotBlank() }
                         ?: match.cachedTag?.takeIf { it.isNotBlank() }
                         ?: incoming.pinnedTag

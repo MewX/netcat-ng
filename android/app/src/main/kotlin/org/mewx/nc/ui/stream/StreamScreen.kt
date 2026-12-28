@@ -298,9 +298,16 @@ fun StreamScreen(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var isFirstLoop = true
             while (true) {
-                if (isTransferActive) {
+                if (isTransferActive || container.targetGate.isTargetBusy(ep.host, ep.port)) {
                     delay(2_000)
                     continue
+                }
+                if (!(isManualTrigger && isFirstLoop)) {
+                    val settleRemainingMs = container.targetGate.remainingSettleMs(ep.host, ep.port)
+                    if (settleRemainingMs > 0L) {
+                        delay(settleRemainingMs.coerceAtMost(15_000L))
+                        continue
+                    }
                 }
                 val latestCached = container.cachedTargetProbes.value[key]
                 if (isFirstLoop) {
@@ -367,9 +374,8 @@ fun StreamScreen(
                 }
             }
             TransferPhase.FAILED -> {
-                if (activeTransfer.errorDetail != "Cancelled by user") {
-                    manualProbeNonce++
-                }
+                // Do not auto-probe immediately after a transfer error so single-threaded listeners
+                // are never hit with an extra socket right after a dropped/timed-out connection.
             }
             else -> Unit
         }
@@ -2083,6 +2089,17 @@ private fun ActiveTransferHeroCard(
                             )
                         }
                     }
+                    val bannerFileName = state.fileName
+                        ?.takeIf { it.isNotBlank() && !it.equals(state.title, ignoreCase = true) }
+                    if (bannerFileName != null) {
+                        Text(
+                            text = bannerFileName,
+                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = "${state.targetLabel} • ${state.statusLine}",
                         style = MaterialTheme.typography.bodySmall,
@@ -2650,6 +2667,17 @@ private fun BinarySourceCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val resolvedFile = source.resolvedFileName
+                        .takeIf { it.isNotBlank() && !it.equals(source.name, ignoreCase = true) }
+                    if (resolvedFile != null && hasLocalFile) {
+                        Text(
+                            text = resolvedFile,
+                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 if (!selectionMode) {

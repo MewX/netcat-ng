@@ -489,4 +489,64 @@ class RawTcpFileSenderTest {
         assertEquals("PROXY-TLS-OK", done.replyBytes.toString(Charsets.UTF_8))
         assertEquals(srvBundle.sha256Hex, done.peerCertSha256)
     }
+
+    @Test
+    fun midStreamReadFailureAbortsSocketWithResetInsteadOfCleanEof() = runBlocking {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val port = server.localPort
+        val serverJob = async(Dispatchers.IO) {
+            server.use { ss ->
+                ss.accept().use { sock ->
+                    sock.soTimeout = 3_000
+                    try {
+                        val buf = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val n = sock.getInputStream().read(buf)
+                            if (n == -1) return@async "EOF:$total"
+                            total += n
+                        }
+                        @Suppress("UNREACHABLE_CODE")
+                        "EOF:$total"
+                    } catch (e: java.io.IOException) {
+                        "RESET:${e.javaClass.simpleName}"
+                    }
+                }
+            }
+        }
+
+        val failingInput = object : java.io.InputStream() {
+            private var emittedFirstChunk = false
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (!emittedFirstChunk) {
+                    emittedFirstChunk = true
+                    val head = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 2, 3, 4)
+                    System.arraycopy(head, 0, b, off, head.size)
+                    return head.size
+                }
+                throw java.io.IOException("Simulated disk read error mid-ELF")
+            }
+        }
+
+        val events = RawTcpFileSender().sendStream(
+            config = TcpSendConfig(
+                host = "127.0.0.1",
+                port = port,
+                halfCloseOnEof = true,
+                readReplyTimeoutMs = 0,
+                bindToWifiLan = false,
+                bufferSizeBytes = 4096
+            ),
+            totalBytes = 1024L,
+            openInputStream = { failingInput }
+        ).toList()
+
+        val peerOutcome = serverJob.await()
+        assertTrue("Expected Failed event on mid-stream read error", events.any { it is TransferEvent.Failed })
+        assertTrue(
+            "Expected server to observe TCP RST (IOException) instead of clean EOF, got '$peerOutcome'",
+            peerOutcome.startsWith("RESET:")
+        )
+    }
 }

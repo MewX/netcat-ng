@@ -21,6 +21,7 @@ import org.mewx.nc.engine.DefaultSocketProvider
 import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.engine.RawTcpFileSender
 import org.mewx.nc.engine.SocketProvider
+import org.mewx.nc.engine.TargetConnectionGate
 import java.io.Closeable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -53,9 +54,10 @@ data class SubnetScanProgress(
  */
 class LanDiscoveryEngine(
     private val socketProvider: SocketProvider = DefaultSocketProvider,
-    private val maxConcurrency: Int = 40
+    private val maxConcurrency: Int = 16,
+    private val targetGate: TargetConnectionGate = TargetConnectionGate()
 ) {
-    private val sender = RawTcpFileSender(socketProvider)
+    private val sender = RawTcpFileSender(socketProvider, targetGate)
 
     suspend fun pingEndpoint(
         host: String,
@@ -82,13 +84,17 @@ class LanDiscoveryEngine(
         val found = mutableListOf<DiscoveredLanHost>()
         emit(SubnetScanProgress(0, total, emptyList(), isFinished = false))
 
-        val semaphore = Semaphore(maxConcurrency.coerceIn(4, 64))
-        // Process in batches of 32 so progress updates stream smoothly to the wavy indicator
-        for (chunk in peers.chunked(32)) {
+        val semaphore = Semaphore(maxConcurrency.coerceIn(4, 32))
+        // Process in modest batches of 16 so home routers and embedded TCP stacks aren't flooded
+        for (chunk in peers.chunked(16)) {
             val hits = coroutineScope {
                 chunk.map { ip ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
+                            if (targetGate.isTargetBusyOrSettling(ip, port)) {
+                                completed.incrementAndGet()
+                                return@withPermit null
+                            }
                             val result = sender.probePort(ip, port, timeoutMs, bindToWifiLan = true)
                             completed.incrementAndGet()
                             if (result is ProbeResult.Reachable) {

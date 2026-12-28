@@ -33,7 +33,16 @@ class FlavorIsolationTest {
                 ps5Core.remoteSources.none { it.id == "ps5-ps5upload" }
             )
             assertEquals("ps5-kstuff-ng", ps5Core.remoteSources[0].id)
+            assertEquals("kstuff.elf", ps5Core.remoteSources[0].assetPattern)
             assertEquals("ps5-shadowmountplus", ps5Core.remoteSources[1].id)
+            assertEquals(
+                "kstuff-14xx.elf",
+                ps5Core.remoteSources.firstOrNull { it.id == "ps5-kstuff-ng-14xx" }?.assetPattern
+            )
+            assertEquals(
+                "ftpsrv-ps5.elf",
+                ps5Core.remoteSources.firstOrNull { it.id == "ps5-ftpsrv" }?.assetPattern
+            )
 
             val starterFlow = ps5Core.flows.firstOrNull { it.id == "foss-ps5-boot-flow" }
             assertTrue("Expected starter Quick Flow in PS5 Core pack", starterFlow != null)

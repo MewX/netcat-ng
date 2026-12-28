@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.flowOn
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.net.DatagramPacket
+import java.net.Socket
 import java.net.SocketTimeoutException
 
 sealed interface FlowStepSpec {
@@ -141,222 +142,293 @@ class FlowRunner(
         val flowStartNs = System.nanoTime()
         val results = mutableListOf<FlowStepResult>()
         val total = steps.size
+        var handedOffSocket: Pair<FlowStepSpec.WaitForPort, Socket>? = null
 
-        for ((index, step) in steps.withIndex()) {
-            currentCoroutineContext().ensureActive()
-            emit(FlowRunEvent.StepStarted(index, total, step.label))
-            val stepStartNs = System.nanoTime()
+        try {
+            for ((index, step) in steps.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                emit(FlowRunEvent.StepStarted(index, total, step.label))
+                val stepStartNs = System.nanoTime()
 
-            try {
-                when (step) {
-                    is FlowStepSpec.WaitForPort -> {
-                        val deadlineMs = System.currentTimeMillis() + step.timeoutSec.coerceAtLeast(1) * 1000L
-                        var attempt = 0
-                        var reachableRtt = -1L
-                        val displayTarget = NetcatAddresses.formatHostPort(step.host, step.port)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            attempt++
-                            val now = System.currentTimeMillis()
-                            val remaining = deadlineMs - now
-                            val fraction = (1f - (remaining.toFloat() / (step.timeoutSec.coerceAtLeast(1) * 1000f))).coerceIn(0f, 1f)
-                            emit(
-                                FlowRunEvent.StepProgress(
-                                    index,
-                                    total,
-                                    "Probing $displayTarget (attempt #$attempt)",
-                                    fraction
-                                )
-                            )
-                            val probe = sender.probePort(
-                                host = step.host,
-                                port = step.port,
-                                timeoutMs = minOf(1_500L, remaining.coerceAtLeast(300L)).toInt(),
-                                bindToWifiLan = step.bindToWifiLan,
-                                ipFamily = step.ipFamily
-                            )
-                            if (probe is ProbeResult.Reachable) {
-                                reachableRtt = probe.rttMs
-                                break
+                try {
+                    when (step) {
+                        is FlowStepSpec.WaitForPort -> {
+                            handedOffSocket?.let { (_, stale) ->
+                                sender.abortSocketWithRst(stale)
+                                handedOffSocket = null
                             }
-                            if (System.currentTimeMillis() >= deadlineMs) {
+                            val nextStream = steps.getOrNull(index + 1) as? FlowStepSpec.SendStream
+                            val canReuseForNextStream = nextStream != null &&
+                                nextStream.config.host.equals(step.host, ignoreCase = true) &&
+                                nextStream.config.port == step.port &&
+                                nextStream.config.bindToWifiLan == step.bindToWifiLan &&
+                                nextStream.config.ipFamily == step.ipFamily &&
+                                nextStream.config.proxyConfig == null &&
+                                nextStream.config.tlsConfig?.enabled != true &&
+                                nextStream.config.sourceAddress.isNullOrBlank() &&
+                                nextStream.config.sourcePort == 0
+
+                            val deadlineMs = System.currentTimeMillis() + step.timeoutSec.coerceAtLeast(1) * 1000L
+                            var attempt = 0
+                            var reachableRtt = -1L
+                            val displayTarget = NetcatAddresses.formatHostPort(step.host, step.port)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                attempt++
+                                val now = System.currentTimeMillis()
+                                val remaining = deadlineMs - now
+                                val fraction = (1f - (remaining.toFloat() / (step.timeoutSec.coerceAtLeast(1) * 1000f))).coerceIn(0f, 1f)
                                 emit(
-                                    FlowRunEvent.FlowFailed(
+                                    FlowRunEvent.StepProgress(
                                         index,
-                                        step.label,
-                                        "Port $displayTarget did not open within ${step.timeoutSec}s"
+                                        total,
+                                        "Probing $displayTarget (attempt #$attempt)",
+                                        fraction
                                     )
                                 )
-                                return@flow
-                            }
-                            delay(minOf(step.pollIntervalMs, (deadlineMs - System.currentTimeMillis()).coerceAtLeast(50L)))
-                        }
-                        val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
-                        val res = FlowStepResult(index, step.label, "Port open (${reachableRtt} ms)", dur)
-                        results += res
-                        emit(FlowRunEvent.StepCompleted(index, total, res))
-                    }
-
-                    is FlowStepSpec.SendStream -> {
-                        var completed: TransferEvent.Completed? = null
-                        var failed: TransferEvent.Failed? = null
-                        sender.sendStream(step.config, step.totalBytes, step.openInputStream).collect { ev ->
-                            when (ev) {
-                                is TransferEvent.WaitingForPort -> {
-                                    val frac = if (ev.timeoutMs > 0) (ev.elapsedMs.toFloat() / ev.timeoutMs).coerceIn(0f, 1f) else -1f
-                                    emit(FlowRunEvent.StepProgress(index, total, "Waiting for port (#${ev.attempt})", frac))
-                                }
-                                is TransferEvent.Connecting -> {
-                                    emit(FlowRunEvent.StepProgress(index, total, "Connecting…", -1f))
-                                }
-                                is TransferEvent.Streaming -> {
-                                    emit(
-                                        FlowRunEvent.StepProgress(
-                                            index,
-                                            total,
-                                            "${HexCodec.formatBytesReadable(ev.bytesSent)} · ${HexCodec.formatSpeedReadable(ev.bytesPerSec)}",
-                                            ev.fraction
-                                        )
-                                    )
-                                }
-                                is TransferEvent.WaitingReply -> {
-                                    emit(FlowRunEvent.StepProgress(index, total, "Half-closed · waiting for reply…", 1f))
-                                }
-                                is TransferEvent.Completed -> completed = ev
-                                is TransferEvent.Failed -> failed = ev
-                            }
-                        }
-                        val err = failed
-                        if (err != null) {
-                            emit(FlowRunEvent.FlowFailed(index, step.label, err.message, err.cause))
-                            return@flow
-                        }
-                        val done = completed ?: run {
-                            emit(FlowRunEvent.FlowFailed(index, step.label, "Stream ended unexpectedly"))
-                            return@flow
-                        }
-                        val res = FlowStepResult(
-                            stepIndex = index,
-                            label = step.label,
-                            summary = "Sent ${HexCodec.formatBytesReadable(done.bytesSent)} in ${done.durationMs} ms",
-                            durationMs = done.durationMs,
-                            sha256Hex = done.sha256Hex,
-                            bytesTransferred = done.bytesSent,
-                            replyBytes = done.replyBytes
-                        )
-                        results += res
-                        emit(FlowRunEvent.StepCompleted(index, total, res))
-                    }
-
-                    is FlowStepSpec.Delay -> {
-                        val totalMs = step.durationMs.coerceAtLeast(0L)
-                        val delayStart = System.currentTimeMillis()
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val elapsed = System.currentTimeMillis() - delayStart
-                            if (elapsed >= totalMs) break
-                            val remainingSec = (totalMs - elapsed) / 1000.0
-                            val frac = if (totalMs > 0) (elapsed.toFloat() / totalMs).coerceIn(0f, 1f) else 1f
-                            emit(
-                                FlowRunEvent.StepProgress(
-                                    index,
-                                    total,
-                                    String.format(java.util.Locale.US, "Waiting %.1fs…", remainingSec),
-                                    frac
-                                )
-                            )
-                            delay(minOf(100L, totalMs - elapsed))
-                        }
-                        val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
-                        val res = FlowStepResult(index, step.label, "Waited ${totalMs} ms", dur)
-                        results += res
-                        emit(FlowRunEvent.StepCompleted(index, total, res))
-                    }
-
-                    is FlowStepSpec.SendPacket -> {
-                        when (step.protocol) {
-                            TransportProtocol.TCP -> {
-                                var completed: TransferEvent.Completed? = null
-                                var failed: TransferEvent.Failed? = null
-                                sender.sendStream(
-                                    config = TcpSendConfig(
+                                val attemptTimeoutMs = minOf(1_500L, remaining.coerceAtLeast(300L)).toInt()
+                                if (canReuseForNextStream) {
+                                    // Connect once and hand the live socket directly to the following SendStream step
+                                    // so single-connection listeners never see a throwaway 0-byte probe before the ELF.
+                                    val connected = sender.tryConnectForReuse(
                                         host = step.host,
                                         port = step.port,
-                                        halfCloseOnEof = true,
-                                        readReplyTimeoutMs = step.waitForReplyMs,
+                                        timeoutMs = attemptTimeoutMs,
                                         bindToWifiLan = step.bindToWifiLan,
                                         ipFamily = step.ipFamily
-                                    ),
-                                    totalBytes = step.payload.size.toLong(),
-                                    openInputStream = { ByteArrayInputStream(step.payload) }
-                                ).collect { ev ->
-                                    if (ev is TransferEvent.Completed) completed = ev
-                                    if (ev is TransferEvent.Failed) failed = ev
-                                }
-                                val err = failed
-                                if (err != null) {
-                                    emit(FlowRunEvent.FlowFailed(index, step.label, err.message, err.cause))
-                                    return@flow
-                                }
-                                val done = completed ?: run {
-                                    emit(FlowRunEvent.FlowFailed(index, step.label, "TCP packet stream ended unexpectedly"))
-                                    return@flow
-                                }
-                                val res = FlowStepResult(
-                                    stepIndex = index,
-                                    label = step.label,
-                                    summary = "Sent ${done.bytesSent} B TCP",
-                                    durationMs = done.durationMs,
-                                    sha256Hex = done.sha256Hex,
-                                    bytesTransferred = done.bytesSent,
-                                    replyBytes = done.replyBytes
-                                )
-                                results += res
-                                emit(FlowRunEvent.StepCompleted(index, total, res))
-                            }
-
-                            TransportProtocol.UDP -> {
-                                var replyBytes = ByteArray(0)
-                                socketProvider.createDatagramSocket(step.host, step.bindToWifiLan).use { ds ->
-                                    if (step.broadcast) {
-                                        runCatching { ds.broadcast = true }
+                                    )
+                                    if (connected != null) {
+                                        handedOffSocket = step to connected.first
+                                        reachableRtt = connected.second
+                                        break
                                     }
-                                    val addr = NetcatAddresses.resolve(step.host, step.ipFamily)
-                                    val pkt = DatagramPacket(step.payload, step.payload.size, addr, step.port)
-                                    ds.send(pkt)
-                                    if (step.waitForReplyMs > 0) {
-                                        ds.soTimeout = step.waitForReplyMs
-                                        val rxBuf = ByteArray(8192)
-                                        val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
-                                        try {
-                                            ds.receive(rxPkt)
-                                            replyBytes = rxPkt.data.copyOfRange(rxPkt.offset, rxPkt.offset + rxPkt.length)
-                                        } catch (_: SocketTimeoutException) {
-                                            // No reply received within window
+                                } else {
+                                    val probe = sender.probePort(
+                                        host = step.host,
+                                        port = step.port,
+                                        timeoutMs = attemptTimeoutMs,
+                                        bindToWifiLan = step.bindToWifiLan,
+                                        ipFamily = step.ipFamily
+                                    )
+                                    if (probe is ProbeResult.Reachable) {
+                                        reachableRtt = probe.rttMs
+                                        break
+                                    }
+                                }
+                                if (System.currentTimeMillis() >= deadlineMs) {
+                                    emit(
+                                        FlowRunEvent.FlowFailed(
+                                            index,
+                                            step.label,
+                                            "Port $displayTarget did not open within ${step.timeoutSec}s"
+                                        )
+                                    )
+                                    return@flow
+                                }
+                                delay(minOf(step.pollIntervalMs, (deadlineMs - System.currentTimeMillis()).coerceAtLeast(50L)))
+                            }
+                            val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
+                            val res = FlowStepResult(index, step.label, "Port open (${reachableRtt} ms)", dur)
+                            results += res
+                            emit(FlowRunEvent.StepCompleted(index, total, res))
+                        }
+
+                        is FlowStepSpec.SendStream -> {
+                            val reusedSocket = handedOffSocket?.let { (origin, sock) ->
+                                handedOffSocket = null
+                                if (origin.host.equals(step.config.host, ignoreCase = true) &&
+                                    origin.port == step.config.port &&
+                                    !sock.isClosed
+                                ) {
+                                    sock
+                                } else {
+                                    sender.abortSocketWithRst(sock)
+                                    null
+                                }
+                            }
+                            var completed: TransferEvent.Completed? = null
+                            var failed: TransferEvent.Failed? = null
+                            val streamFlow = if (reusedSocket != null) {
+                                sender.sendStreamWithPreconnectedSocket(
+                                    config = step.config,
+                                    totalBytes = step.totalBytes,
+                                    preconnectedSocket = reusedSocket,
+                                    openInputStream = step.openInputStream
+                                )
+                            } else {
+                                sender.sendStream(step.config, step.totalBytes, step.openInputStream)
+                            }
+                            streamFlow.collect { ev ->
+                                when (ev) {
+                                    is TransferEvent.WaitingForPort -> {
+                                        val frac = if (ev.timeoutMs > 0) (ev.elapsedMs.toFloat() / ev.timeoutMs).coerceIn(0f, 1f) else -1f
+                                        emit(FlowRunEvent.StepProgress(index, total, "Waiting for port (#${ev.attempt})", frac))
+                                    }
+                                    is TransferEvent.Connecting -> {
+                                        emit(FlowRunEvent.StepProgress(index, total, "Connecting…", -1f))
+                                    }
+                                    is TransferEvent.Streaming -> {
+                                        emit(
+                                            FlowRunEvent.StepProgress(
+                                                index,
+                                                total,
+                                                "${HexCodec.formatBytesReadable(ev.bytesSent)} · ${HexCodec.formatSpeedReadable(ev.bytesPerSec)}",
+                                                ev.fraction
+                                            )
+                                        )
+                                    }
+                                    is TransferEvent.WaitingReply -> {
+                                        emit(FlowRunEvent.StepProgress(index, total, "Half-closed · waiting for reply…", 1f))
+                                    }
+                                    is TransferEvent.Completed -> completed = ev
+                                    is TransferEvent.Failed -> failed = ev
+                                }
+                            }
+                            val err = failed
+                            if (err != null) {
+                                emit(FlowRunEvent.FlowFailed(index, step.label, err.message, err.cause))
+                                return@flow
+                            }
+                            val done = completed ?: run {
+                                emit(FlowRunEvent.FlowFailed(index, step.label, "Stream ended unexpectedly"))
+                                return@flow
+                            }
+                            val res = FlowStepResult(
+                                stepIndex = index,
+                                label = step.label,
+                                summary = "Sent ${HexCodec.formatBytesReadable(done.bytesSent)} in ${done.durationMs} ms",
+                                durationMs = done.durationMs,
+                                sha256Hex = done.sha256Hex,
+                                bytesTransferred = done.bytesSent,
+                                replyBytes = done.replyBytes
+                            )
+                            results += res
+                            emit(FlowRunEvent.StepCompleted(index, total, res))
+                        }
+
+                        is FlowStepSpec.Delay -> {
+                            handedOffSocket?.let { (_, stale) ->
+                                sender.abortSocketWithRst(stale)
+                                handedOffSocket = null
+                            }
+                            val totalMs = step.durationMs.coerceAtLeast(0L)
+                            val delayStart = System.currentTimeMillis()
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val elapsed = System.currentTimeMillis() - delayStart
+                                if (elapsed >= totalMs) break
+                                val remainingSec = (totalMs - elapsed) / 1000.0
+                                val frac = if (totalMs > 0) (elapsed.toFloat() / totalMs).coerceIn(0f, 1f) else 1f
+                                emit(
+                                    FlowRunEvent.StepProgress(
+                                        index,
+                                        total,
+                                        String.format(java.util.Locale.US, "Waiting %.1fs…", remainingSec),
+                                        frac
+                                    )
+                                )
+                                delay(minOf(100L, totalMs - elapsed))
+                            }
+                            val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
+                            val res = FlowStepResult(index, step.label, "Waited ${totalMs} ms", dur)
+                            results += res
+                            emit(FlowRunEvent.StepCompleted(index, total, res))
+                        }
+
+                        is FlowStepSpec.SendPacket -> {
+                            handedOffSocket?.let { (_, stale) ->
+                                sender.abortSocketWithRst(stale)
+                                handedOffSocket = null
+                            }
+                            when (step.protocol) {
+                                TransportProtocol.TCP -> {
+                                    var completed: TransferEvent.Completed? = null
+                                    var failed: TransferEvent.Failed? = null
+                                    sender.sendStream(
+                                        config = TcpSendConfig(
+                                            host = step.host,
+                                            port = step.port,
+                                            halfCloseOnEof = true,
+                                            readReplyTimeoutMs = step.waitForReplyMs,
+                                            bindToWifiLan = step.bindToWifiLan,
+                                            ipFamily = step.ipFamily
+                                        ),
+                                        totalBytes = step.payload.size.toLong(),
+                                        openInputStream = { ByteArrayInputStream(step.payload) }
+                                    ).collect { ev ->
+                                        if (ev is TransferEvent.Completed) completed = ev
+                                        if (ev is TransferEvent.Failed) failed = ev
+                                    }
+                                    val err = failed
+                                    if (err != null) {
+                                        emit(FlowRunEvent.FlowFailed(index, step.label, err.message, err.cause))
+                                        return@flow
+                                    }
+                                    val done = completed ?: run {
+                                        emit(FlowRunEvent.FlowFailed(index, step.label, "TCP packet stream ended unexpectedly"))
+                                        return@flow
+                                    }
+                                    val res = FlowStepResult(
+                                        stepIndex = index,
+                                        label = step.label,
+                                        summary = "Sent ${done.bytesSent} B TCP",
+                                        durationMs = done.durationMs,
+                                        sha256Hex = done.sha256Hex,
+                                        bytesTransferred = done.bytesSent,
+                                        replyBytes = done.replyBytes
+                                    )
+                                    results += res
+                                    emit(FlowRunEvent.StepCompleted(index, total, res))
+                                }
+
+                                TransportProtocol.UDP -> {
+                                    var replyBytes = ByteArray(0)
+                                    socketProvider.createDatagramSocket(step.host, step.bindToWifiLan).use { ds ->
+                                        if (step.broadcast) {
+                                            runCatching { ds.broadcast = true }
+                                        }
+                                        val addr = NetcatAddresses.resolve(step.host, step.ipFamily)
+                                        val pkt = DatagramPacket(step.payload, step.payload.size, addr, step.port)
+                                        ds.send(pkt)
+                                        if (step.waitForReplyMs > 0) {
+                                            ds.soTimeout = step.waitForReplyMs
+                                            val rxBuf = ByteArray(8192)
+                                            val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
+                                            try {
+                                                ds.receive(rxPkt)
+                                                replyBytes = rxPkt.data.copyOfRange(rxPkt.offset, rxPkt.offset + rxPkt.length)
+                                            } catch (_: SocketTimeoutException) {
+                                                // No reply received within window
+                                            }
                                         }
                                     }
+                                    val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
+                                    val res = FlowStepResult(
+                                        stepIndex = index,
+                                        label = step.label,
+                                        summary = "Sent ${step.payload.size} B UDP",
+                                        durationMs = dur,
+                                        sha256Hex = HexCodec.sha256Hex(step.payload),
+                                        bytesTransferred = step.payload.size.toLong(),
+                                        replyBytes = replyBytes
+                                    )
+                                    results += res
+                                    emit(FlowRunEvent.StepCompleted(index, total, res))
                                 }
-                                val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
-                                val res = FlowStepResult(
-                                    stepIndex = index,
-                                    label = step.label,
-                                    summary = "Sent ${step.payload.size} B UDP",
-                                    durationMs = dur,
-                                    sha256Hex = HexCodec.sha256Hex(step.payload),
-                                    bytesTransferred = step.payload.size.toLong(),
-                                    replyBytes = replyBytes
-                                )
-                                results += res
-                                emit(FlowRunEvent.StepCompleted(index, total, res))
                             }
                         }
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    emit(FlowRunEvent.FlowFailed(index, step.label, t.message ?: "Step failed", t))
+                    return@flow
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                emit(FlowRunEvent.FlowFailed(index, step.label, t.message ?: "Step failed", t))
-                return@flow
+            }
+        } finally {
+            handedOffSocket?.let { (_, sock) ->
+                sender.abortSocketWithRst(sock)
+                handedOffSocket = null
             }
         }
 

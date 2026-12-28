@@ -34,12 +34,13 @@ class FlowRunnerTest {
         val tcpJob = async(Dispatchers.IO) {
             val captured = mutableListOf<ByteArray>()
             tcpServer.use { ss ->
-                // 1) WaitForPort probe, 2) fileA, 3) fileB, 4) TCP SendPacket (with reply)
-                repeat(4) { idx ->
+                // 1) WaitForPort hands live socket straight to fileA (ZERO throwaway 0-byte probe!),
+                // 2) fileB, 3) TCP SendPacket (with reply)
+                repeat(3) { idx ->
                     ss.accept().use { s ->
                         val bytes = s.getInputStream().readBytes()
                         if (bytes.isNotEmpty()) captured += bytes
-                        if (idx == 3) {
+                        if (idx == 2) {
                             s.getOutputStream().write("TCP-PONG".toByteArray())
                             s.getOutputStream().flush()
                         }
@@ -198,5 +199,45 @@ class FlowRunnerTest {
         assertEquals(r1, r2)
         assertEquals(r1.hashCode(), r2.hashCode())
         assertTrue(r1 != r3)
+    }
+
+    @Test
+    fun waitForPortHandsLiveSocketToNextSendStreamWithoutThrowawayProbeConnection() = runBlocking {
+        val payload = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()) +
+            "SINGLE_SHOT_LOADER_PAYLOAD".repeat(128).toByteArray(Charsets.UTF_8)
+
+        // Single-shot listener that accepts EXACTLY ONE connection (like `nc -l` or a single-shot loader).
+        // If WaitForPort sent a throwaway 0-byte probe first, SendStream would fail with Connection Refused!
+        val singleShotServer = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val port = singleShotServer.localPort
+        val acceptedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val serverJob = async(Dispatchers.IO) {
+            singleShotServer.use { ss ->
+                ss.accept().use { sock ->
+                    acceptedCount.incrementAndGet()
+                    sock.getInputStream().readBytes()
+                }
+            }
+        }
+
+        val runner = FlowRunner()
+        val events = runner.runFlow(
+            listOf(
+                FlowStepSpec.WaitForPort("Connect", "127.0.0.1", port, timeoutSec = 3, bindToWifiLan = false),
+                FlowStepSpec.SendStream(
+                    label = "Send ELF",
+                    config = TcpSendConfig("127.0.0.1", port, readReplyTimeoutMs = 0, bindToWifiLan = false),
+                    totalBytes = payload.size.toLong(),
+                    openInputStream = { ByteArrayInputStream(payload) }
+                )
+            )
+        ).toList()
+
+        val received = serverJob.await()
+        val completed = events.filterIsInstance<FlowRunEvent.FlowCompleted>().single()
+        assertEquals(1, acceptedCount.get())
+        assertEquals(2, completed.results.size)
+        assertArrayEquals(payload, received)
+        assertEquals(HexCodec.sha256Hex(payload), completed.results[1].sha256Hex)
     }
 }
