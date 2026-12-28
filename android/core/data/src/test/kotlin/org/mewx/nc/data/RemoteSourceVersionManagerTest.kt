@@ -936,4 +936,109 @@ class RemoteSourceVersionManagerTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun clearLocalCacheDeletesBlobsRevertsToNotDownloadedAndOrphanDetectionWorks() = runBlocking {
+        val tmpDir = Files.createTempDirectory("ncng-clear-cache-test").toFile()
+        try {
+            val bytesV1 = "ELF_V1_CACHE".toByteArray()
+            val bytesV2 = "ELF_V2_CACHE".toByteArray()
+            val fetcher = FakeFetcher().apply {
+                blobsByUrl["https://dl.test/v1.0/tool.elf"] = bytesV1
+                blobsByUrl["https://dl.test/v2.0/tool.elf"] = bytesV2
+            }
+            var saved: BinarySourceEntity? = null
+            val manager = RemoteSourceVersionManager(
+                storageRootDir = tmpDir,
+                fetcher = fetcher,
+                persistSource = { saved = it },
+                nowMs = { 9_000_000L }
+            )
+            val assetV1 = GithubAssetInfo("tool.elf", "https://dl.test/v1.0/tool.elf", bytesV1.size.toLong())
+            val assetV2 = GithubAssetInfo("tool.elf", "https://dl.test/v2.0/tool.elf", bytesV2.size.toLong())
+            val base = BinarySourceEntity(
+                id = "src-cache",
+                name = "Cache Tool",
+                kind = BinarySourceKind.GITHUB_RELEASE.name,
+                uriOrUrl = "owner/tool",
+                assetPattern = "*tool*.elf"
+            )
+
+            // Install v1.0 then v2.0 so both current & previous blobs exist on disk
+            val pinnedV1 = manager.installSpecificRelease(base, "v1.0", assetV1)
+            val pinnedV2 = manager.installSpecificRelease(pinnedV1, "v2.0", assetV2)
+                .copy(
+                    upstreamStatus = UpstreamSyncStatus.UPDATE_AVAILABLE.name,
+                    latestAvailableTag = "v3.0"
+                )
+            assertTrue(RemoteSourceVersionManager.hasUsableLocalCopy(pinnedV2))
+            assertFalse(RemoteSourceVersionManager.isLocalCopyOrphan(pinnedV2))
+
+            // Orphan detection: yanked tag missing from full fetched release list
+            val onlyV3 = listOf(
+                GithubReleaseSummary(
+                    repo = "owner/tool",
+                    tagName = "v3.0",
+                    releaseName = "v3.0",
+                    htmlUrl = "https://github.com/owner/tool/releases/tag/v3.0",
+                    publishedAt = "2026-12-28T00:00:00Z",
+                    prerelease = false,
+                    matchingAssets = listOf(assetV2),
+                    allAssets = listOf(assetV2)
+                )
+            )
+            assertTrue(RemoteSourceVersionManager.isLocalCopyOrphan(pinnedV2, fetchedReleases = onlyV3))
+            assertTrue(
+                RemoteSourceVersionManager.isLocalCopyOrphan(
+                    pinnedV2.copy(upstreamStatus = UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED.name)
+                )
+            )
+            assertTrue(
+                RemoteSourceVersionManager.isLocalCopyOrphan(
+                    pinnedV2.copy(upstreamStatus = UpstreamSyncStatus.SAME_TAG_BINARY_CHANGED.name)
+                )
+            )
+
+            // Clear cache removes blobs on disk, preserves identity/assetPattern, and reverts to NOT_DOWNLOADED
+            val cleared = manager.clearLocalCache(pinnedV2)
+            assertFalse(File(pinnedV2.cachedBlobPath!!).exists())
+            assertFalse(File(pinnedV1.cachedBlobPath!!).exists())
+            assertFalse(RemoteSourceVersionManager.hasUsableLocalCopy(cleared))
+            assertEquals(BinarySourceLifecycleState.NOT_DOWNLOADED, RemoteSourceVersionManager.computeLifecycleState(cleared))
+            assertNull(cleared.cachedBlobPath)
+            assertNull(cleared.pinnedTag)
+            assertNull(cleared.cachedTag)
+            assertNull(cleared.sha256Hex)
+            assertNull(cleared.previousBlobPath)
+            assertNull(cleared.latestAvailableTag)
+            assertEquals("", cleared.resolvedFileName)
+            assertEquals(-1L, cleared.sizeBytes)
+            assertEquals("*tool*.elf", cleared.assetPattern)
+            assertEquals(UpstreamSyncStatus.NORMAL.name, cleared.upstreamStatus)
+            assertEquals(cleared, saved)
+
+            // Repo-level alerts (DMCA / REPO_TRANSFERRED) stay intact after clearLocalCache
+            val dmcaCleared = manager.clearLocalCache(
+                pinnedV2.copy(
+                    upstreamStatus = UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED.name,
+                    upstreamStatusDetail = "HTTP 451",
+                    latestAvailableTag = null
+                )
+            )
+            assertEquals(UpstreamSyncStatus.UPSTREAM_DMCA_BLOCKED.name, dmcaCleared.upstreamStatus)
+            assertEquals(BinarySourceLifecycleState.BLOCKED_NEEDS_REVIEW, RemoteSourceVersionManager.computeLifecycleState(dmcaCleared))
+
+            val xferCleared = manager.clearLocalCache(
+                pinnedV2.copy(
+                    upstreamStatus = UpstreamSyncStatus.REPO_TRANSFERRED.name,
+                    redirectedRepo = "other/tool"
+                )
+            )
+            assertEquals(UpstreamSyncStatus.REPO_TRANSFERRED.name, xferCleared.upstreamStatus)
+            assertEquals("other/tool", xferCleared.redirectedRepo)
+            assertEquals(BinarySourceLifecycleState.BLOCKED_NEEDS_REVIEW, RemoteSourceVersionManager.computeLifecycleState(xferCleared))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

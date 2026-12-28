@@ -980,6 +980,55 @@ class RemoteSourceVersionManager(
     }
 
     /**
+     * Deletes all locally cached binaries for [source] under `<storageRoot>/<safeId>` and resets
+     * cached/pinned metadata so the source cleanly transitions back to `NOT_DOWNLOADED` (switching
+     * the card action from `Send` back to `Download`).
+     *
+     * Preserves source identity (`name`, `uriOrUrl`, `assetPattern`) and retains repo-level alerts
+     * (`REPO_TRANSFERRED`, repo-wide `UPSTREAM_REMOVED`, `UPSTREAM_DMCA_BLOCKED`) while clearing
+     * local-copy-relative states (`UPDATE_AVAILABLE`, `SAME_TAG_BINARY_CHANGED`, or a yanked tag
+     * when alternative releases still exist).
+     */
+    suspend fun clearLocalCache(source: BinarySourceEntity): BinarySourceEntity {
+        require(source.kindEnum() != BinarySourceKind.LOCAL_SAF) {
+            "Local SAF sources do not have an app-managed download cache"
+        }
+        deleteLocalBlobsForSource(storageRootDir, source.id)
+
+        val repoItselfUnavailable = source.isUpstreamDmcaBlocked ||
+            (source.isUpstreamRemoved && source.latestAvailableTag.isNullOrBlank())
+        val keepUpstreamAlert = source.isRepoTransferred || repoItselfUnavailable
+        val updated = source.copy(
+            resolvedFileName = "",
+            resolvedDownloadUrl = "",
+            cachedBlobPath = null,
+            cachedTag = null,
+            cachedEtag = null,
+            sizeBytes = -1L,
+            sha256Hex = null,
+            pinnedTag = null,
+            pinnedAssetUpdatedAt = null,
+            latestAvailableTag = null,
+            latestAvailableFileName = null,
+            latestAvailableDownloadUrl = null,
+            latestAvailableSizeBytes = -1L,
+            latestAvailableSha256Hex = null,
+            latestAvailableUpdatedAt = null,
+            previousTag = null,
+            previousFileName = null,
+            previousBlobPath = null,
+            previousSha256Hex = null,
+            previousSizeBytes = -1L,
+            upstreamStatus = if (keepUpstreamAlert) source.upstreamStatus else UpstreamSyncStatus.NORMAL.name,
+            upstreamStatusDetail = if (keepUpstreamAlert) source.upstreamStatusDetail else null,
+            redirectedRepo = if (source.isRepoTransferred) source.redirectedRepo else null,
+            updatedAtMs = nowMs()
+        )
+        persistSource(updated)
+        return updated
+    }
+
+    /**
      * Exports the local pinned copy to an external [OutputStream] (e.g. Android SAF `CreateDocument`)
      * so users can back up a rare, deleted, or DMCA-blocked ELF binary safely.
      */
@@ -1057,6 +1106,29 @@ class RemoteSourceVersionManager(
             val path = source.cachedBlobPath ?: return false
             val f = File(path)
             return f.isFile && f.length() > 0L
+        }
+
+        /**
+         * Returns `true` when [source] holds a local downloaded copy that is no longer recoverable
+         * from upstream (repo/release deleted or DMCA-blocked, same-tag binary mutated upstream, or
+         * the full fetched release list no longer contains the currently pinned tag).
+         */
+        fun isLocalCopyOrphan(
+            source: BinarySourceEntity,
+            hasLocalCopy: Boolean = hasUsableLocalCopy(source),
+            fetchedReleases: List<GithubReleaseSummary>? = null
+        ): Boolean {
+            if (!hasLocalCopy || source.kindEnum() == BinarySourceKind.LOCAL_SAF) return false
+            if (source.isUpstreamUnavailable || source.isSameTagBinaryChanged) return true
+            val pinned = source.activeVersionTag
+            if (!pinned.isNullOrBlank() &&
+                !fetchedReleases.isNullOrEmpty() &&
+                fetchedReleases.size < PICKER_RELEASE_PAGE_SIZE &&
+                fetchedReleases.none { it.tagName == pinned }
+            ) {
+                return true
+            }
+            return false
         }
 
         /**
