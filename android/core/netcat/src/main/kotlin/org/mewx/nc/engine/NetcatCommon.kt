@@ -133,20 +133,29 @@ object HexCodec {
     }
 
     fun decode(input: String): ByteArray {
+        // Trap: Strip 0x prefixes only at token starts (not mid-byte, so invalid "a0x1" throws
+        // instead of silently decoding as 0xA1), and validate strictly ASCII hex digits.
         val cleaned = input
-            .replace("0x", "", ignoreCase = true)
+            .replace(Regex("(?<=^|[\\s,:-])0[xX]"), "")
             .replace(Regex("[\\s,:-]+"), "")
         require(cleaned.isNotEmpty()) { "Hex input is empty" }
         require(cleaned.length % 2 == 0) { "Hex input must have an even number of digits" }
 
         val out = ByteArray(cleaned.length / 2)
         for (i in out.indices) {
-            val hi = Character.digit(cleaned[i * 2], 16)
-            val lo = Character.digit(cleaned[i * 2 + 1], 16)
+            val hi = asciiHexValue(cleaned[i * 2])
+            val lo = asciiHexValue(cleaned[i * 2 + 1])
             require(hi >= 0 && lo >= 0) { "Invalid hex character near index ${i * 2}" }
             out[i] = ((hi shl 4) or lo).toByte()
         }
         return out
+    }
+
+    private fun asciiHexValue(ch: Char): Int = when (ch) {
+        in '0'..'9' -> ch - '0'
+        in 'a'..'f' -> ch - 'a' + 10
+        in 'A'..'F' -> ch - 'A' + 10
+        else -> -1
     }
 
     fun sha256Hex(bytes: ByteArray): String {

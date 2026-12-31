@@ -200,9 +200,9 @@ object NetcatCommandParser {
                         'N' -> halfClose = true
                         'C' -> lineEnding = LineEnding.CRLF
                         'c' -> {
-                            // OpenBSD `-c` enables TLS (boolean). Detect & reject traditional/Ncat `-c <shell cmd>`.
-                            val rest = tok.substring(cIdx + 1)
-                            if (rest.isEmpty() && idx + 1 < rawTokens.size) {
+                            // OpenBSD `-c` enables TLS (boolean). Detect & reject traditional/Ncat `-c <shell cmd>`
+                            // even when bundled with other short flags (e.g., `nc -cl /bin/sh 9021`).
+                            if (idx + 1 < rawTokens.size) {
                                 val peek = rawTokens[idx + 1]
                                 if (looksLikeShellCommand(peek)) {
                                     throw IllegalArgumentException("Remote shell execution ('-c $peek') is blocked for security and Google Play compliance")
@@ -412,6 +412,7 @@ object NetcatCommandParser {
     internal fun tokenize(input: String): List<String> {
         val tokens = mutableListOf<String>()
         val current = StringBuilder()
+        var hasToken = false
         var inSingle = false
         var inDouble = false
         var i = 0
@@ -431,27 +432,45 @@ object NetcatCommandParser {
                         current.append(ch)
                     }
                 }
-                ch == '\'' -> inSingle = true
-                ch == '"' -> inDouble = true
+                // Trap: Support outside-quote backslash escapes so POSIX single-quote escaping
+                // (`'bob'\''s file.bin'`) emitted by NetcatCommandFormatter round-trips cleanly.
+                ch == '\\' && i + 1 < input.length -> {
+                    hasToken = true
+                    i++
+                    current.append(input[i])
+                }
+                ch == '\'' -> {
+                    hasToken = true
+                    inSingle = true
+                }
+                ch == '"' -> {
+                    hasToken = true
+                    inDouble = true
+                }
                 ch.isWhitespace() -> {
-                    if (current.isNotEmpty()) {
+                    if (hasToken) {
                         tokens += current.toString()
                         current.setLength(0)
+                        hasToken = false
                     }
                 }
                 ch == '<' || ch == '>' -> {
-                    if (current.isNotEmpty()) {
+                    if (hasToken) {
                         tokens += current.toString()
                         current.setLength(0)
+                        hasToken = false
                     }
                     tokens += ch.toString()
                 }
-                else -> current.append(ch)
+                else -> {
+                    hasToken = true
+                    current.append(ch)
+                }
             }
             i++
         }
         require(!inSingle && !inDouble) { "Unterminated quote in command line" }
-        if (current.isNotEmpty()) {
+        if (hasToken) {
             tokens += current.toString()
         }
         return tokens

@@ -113,11 +113,10 @@ object TlsSupport {
 
     fun normalizeSha256Pin(rawPin: String): String {
         val stripped = rawPin.trim()
-            .removePrefix("SHA256:")
+            .lowercase()
             .removePrefix("sha256:")
             .replace(":", "")
             .replace(" ", "")
-            .lowercase()
         require(stripped.length == 64 && stripped.all { it in '0'..'9' || it in 'a'..'f' }) {
             "TLS certificate SHA-256 pin must be 64 hex characters (got '${rawPin.trim()}')"
         }
@@ -155,12 +154,16 @@ object TlsSupport {
         handshakeTimeoutMs: Int = 10_000,
         onHandshakeComplete: ((TlsPeerInfo) -> Unit)? = null
     ): SSLSocket {
-        val normalizedPin = config.pinnedCertSha256?.takeIf { it.isNotBlank() }?.let { normalizeSha256Pin(it) }
-        val context = buildClientContext(config)
-        val cleanHost = NetcatAddresses.normalizeHostLiteral(config.serverName?.takeIf { it.isNotBlank() } ?: host)
-        val sslSocket = context.socketFactory.createSocket(rawSocket, cleanHost, port, true) as SSLSocket
+        var sslSocket: SSLSocket? = null
         try {
-            val params = sslSocket.sslParameters
+            // Trap: Validate pin and build SSLContext inside try/catch so invalid config or corrupt
+            // PKCS12/PEM closes rawSocket instead of leaking an open TCP file descriptor.
+            val normalizedPin = config.pinnedCertSha256?.takeIf { it.isNotBlank() }?.let { normalizeSha256Pin(it) }
+            val context = buildClientContext(config)
+            val cleanHost = NetcatAddresses.normalizeHostLiteral(config.serverName?.takeIf { it.isNotBlank() } ?: host)
+            val created = context.socketFactory.createSocket(rawSocket, cleanHost, port, true) as SSLSocket
+            sslSocket = created
+            val params = created.sslParameters
             if (isValidSniHostname(cleanHost)) {
                 params.serverNames = listOf(SNIHostName(cleanHost))
             }
@@ -169,15 +172,15 @@ object TlsSupport {
             } else {
                 params.endpointIdentificationAlgorithm = null
             }
-            sslSocket.sslParameters = params
+            created.sslParameters = params
             val prevTimeout = rawSocket.soTimeout
             if (handshakeTimeoutMs > 0) {
-                sslSocket.soTimeout = handshakeTimeoutMs
+                created.soTimeout = handshakeTimeoutMs
             }
-            sslSocket.startHandshake()
-            sslSocket.soTimeout = prevTimeout
+            created.startHandshake()
+            created.soTimeout = prevTimeout
 
-            val peerInfo = extractPeerInfo(sslSocket)
+            val peerInfo = extractPeerInfo(created)
             if (normalizedPin != null) {
                 val actual = peerInfo?.sha256Hex
                 if (actual == null || !actual.equals(normalizedPin, ignoreCase = true)) {
@@ -189,9 +192,9 @@ object TlsSupport {
             if (peerInfo != null) {
                 onHandshakeComplete?.invoke(peerInfo)
             }
-            return sslSocket
+            return created
         } catch (t: Throwable) {
-            runCatching { sslSocket.close() }
+            runCatching { (sslSocket ?: rawSocket).close() }
             throw t
         }
     }

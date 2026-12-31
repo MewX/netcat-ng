@@ -24,9 +24,22 @@ class HexCodecTest {
 
     @Test
     fun decodeRejectsInvalidInputs() {
-        assertThrows(IllegalArgumentException::class.java) { HexCodec.decode("   ") }
-        assertThrows(IllegalArgumentException::class.java) { HexCodec.decode("abc") }
-        assertThrows(IllegalArgumentException::class.java) { HexCodec.decode("zz") }
+        val invalidInputs = listOf(
+            "   ",
+            "abc",
+            "zz",
+            "0x",
+            "::-,",
+            "0x1",
+            "a0x1", // mid-token 0x must NOT silently strip to 0xA1
+            "\u0660\u0661" // Arabic-Indic Unicode digits must be rejected
+        )
+        for (bad in invalidInputs) {
+            assertThrows("Expected rejection for hex input '$bad'", IllegalArgumentException::class.java) {
+                HexCodec.decode(bad)
+            }
+        }
+        assertArrayEquals(byteArrayOf(0x0A, 0x1B), HexCodec.decode("0X0a, 0x1B"))
     }
 
     @Test

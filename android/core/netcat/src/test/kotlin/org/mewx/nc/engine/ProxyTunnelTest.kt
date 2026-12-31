@@ -405,6 +405,97 @@ class ProxyTunnelTest {
         srvJob.join()
     }
 
+    @Test
+    fun rejectsMalformedBracketedProxyHeaderInjectionAndOversizedHttpHeadersAndSupportsIpv6DomainSocks5Replies() = runBlocking<Unit> {
+        // Bracketed IPv6 parse edge cases
+        assertEquals(1080, ProxyConfig.parse("[::1]", ProxyProtocol.SOCKS5).port)
+        assertThrows(IllegalArgumentException::class.java) { ProxyConfig.parse("[::1]garbage", ProxyProtocol.SOCKS5) }
+        assertThrows(IllegalArgumentException::class.java) { ProxyConfig.parse("[::1]8080", ProxyProtocol.SOCKS5) }
+
+        val proxyServer = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val port = proxyServer.localPort
+        val srvJob = launch(Dispatchers.IO) {
+            proxyServer.use { ss ->
+                // 1) SOCKS5 reply with ATYP=0x04 (16-byte IPv6 BND.ADDR) + immediate banner byte
+                ss.accept().use { c ->
+                    val inp = DataInputStream(c.getInputStream())
+                    val out = c.getOutputStream()
+                    inp.readFully(ByteArray(3))
+                    out.write(byteArrayOf(0x05, 0x00))
+                    out.flush()
+                    inp.readFully(ByteArray(10)) // CONNECT IPv4
+                    val bndV6 = ByteArray(16) { it.toByte() }
+                    out.write(byteArrayOf(0x05, 0x00, 0x00, 0x04) + bndV6 + byteArrayOf(0x00, 0x50) + "BANNER4".toByteArray())
+                    out.flush()
+                }
+                // 2) SOCKS5 reply with ATYP=0x03 (domain BND.ADDR) + immediate banner byte
+                ss.accept().use { c ->
+                    val inp = DataInputStream(c.getInputStream())
+                    val out = c.getOutputStream()
+                    inp.readFully(ByteArray(3))
+                    out.write(byteArrayOf(0x05, 0x00))
+                    out.flush()
+                    inp.readFully(ByteArray(10))
+                    val domain = "proxy.local".toByteArray()
+                    out.write(byteArrayOf(0x05, 0x00, 0x00, 0x03, domain.size.toByte()) + domain + byteArrayOf(0x00, 0x50) + "BANNER3".toByteArray())
+                    out.flush()
+                }
+                // 3) HTTP CONNECT > 16 KiB header cap rejection (client intentionally closes at 16 KiB)
+                ss.accept().use { c ->
+                    readHttpHeaders(c)
+                    runCatching {
+                        val out = c.getOutputStream()
+                        out.write("HTTP/1.1 200 OK\r\nX-Pad: ".toByteArray())
+                        out.write("A".repeat(17 * 1024).toByteArray())
+                        out.write("\r\n\r\n".toByteArray())
+                        out.flush()
+                    }
+                }
+                // 4) HTTP CONNECT non-HTTP status line rejection
+                ss.accept().use { c ->
+                    readHttpHeaders(c)
+                    c.getOutputStream().write("GARBAGE 200 OK\r\n\r\n".toByteArray())
+                    c.getOutputStream().flush()
+                }
+                // 5) SOCKS4 invalid VN byte (0x01 instead of 0x00)
+                ss.accept().use { c ->
+                    val inp = c.getInputStream()
+                    val buf = ByteArray(64)
+                    inp.read(buf)
+                    c.getOutputStream().write(byteArrayOf(0x01, 0x5A, 0, 0, 0, 0, 0, 0))
+                    c.getOutputStream().flush()
+                }
+            }
+        }
+
+        val s5 = ProxyConfig(ProxyProtocol.SOCKS5, "127.0.0.1", port)
+        ProxyTunnel.connect(DefaultSocketProvider, s5, "127.0.0.1", 9021, bindToWifiLan = false).use { sock ->
+            assertEquals("BANNER4", sock.getInputStream().readNBytes(7).toString(Charsets.UTF_8))
+        }
+        ProxyTunnel.connect(DefaultSocketProvider, s5, "127.0.0.1", 9021, bindToWifiLan = false).use { sock ->
+            assertEquals("BANNER3", sock.getInputStream().readNBytes(7).toString(Charsets.UTF_8))
+        }
+
+        val http = ProxyConfig(ProxyProtocol.HTTP_CONNECT, "127.0.0.1", port)
+        // CRLF injection rejected before opening socket
+        assertThrows(IllegalArgumentException::class.java) {
+            ProxyTunnel.connect(DefaultSocketProvider, http, "evil.com\r\nX-Injected: 1", 9021, bindToWifiLan = false)
+        }
+        assertThrows(IOException::class.java) {
+            ProxyTunnel.connect(DefaultSocketProvider, http, "127.0.0.1", 9021, bindToWifiLan = false)
+        }
+        assertThrows(IOException::class.java) {
+            ProxyTunnel.connect(DefaultSocketProvider, http, "127.0.0.1", 9021, bindToWifiLan = false)
+        }
+
+        val s4 = ProxyConfig(ProxyProtocol.SOCKS4, "127.0.0.1", port)
+        assertThrows(IOException::class.java) {
+            ProxyTunnel.connect(DefaultSocketProvider, s4, "127.0.0.1", 9021, bindToWifiLan = false)
+        }
+
+        srvJob.join()
+    }
+
     private fun readHttpHeaders(socket: Socket): String {
         val buf = java.io.ByteArrayOutputStream()
         val inp = socket.getInputStream()

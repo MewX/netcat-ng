@@ -60,11 +60,11 @@ data class ProxyConfig(
                 require(closeIdx > 1) { "Invalid bracketed IPv6 proxy address: $trimmed" }
                 val h = trimmed.substring(1, closeIdx)
                 val rest = trimmed.substring(closeIdx + 1)
-                val p = if (rest.startsWith(":")) {
-                    rest.substring(1).toIntOrNull()
+                val p = when {
+                    rest.isEmpty() -> protocol.defaultPort
+                    rest.startsWith(":") -> rest.substring(1).toIntOrNull()
                         ?: throw IllegalArgumentException("Invalid proxy port in '$trimmed'")
-                } else {
-                    protocol.defaultPort
+                    else -> throw IllegalArgumentException("Unexpected trailing characters in bracketed proxy address: '$trimmed'")
                 }
                 h to p
             } else {
@@ -169,6 +169,10 @@ object ProxyTunnel {
 
         val resp = ByteArray(8)
         inp.readFully(resp)
+        val vn = resp[0].toInt() and 0xFF
+        if (vn != 0x00) {
+            throw IOException("SOCKS4 proxy ${proxy.formatEndpoint()} returned invalid reply version 0x${vn.toString(16)}")
+        }
         val status = resp[1].toInt() and 0xFF
         if (status != 0x5A) {
             val detail = when (status) {
@@ -287,6 +291,10 @@ object ProxyTunnel {
     }
 
     private fun handshakeHttpConnect(socket: Socket, proxy: ProxyConfig, targetHost: String, targetPort: Int) {
+        // Trap: Reject CR/LF/whitespace in targetHost to prevent HTTP CONNECT request smuggling / header injection.
+        require(targetHost.none { it == '\r' || it == '\n' || it.isWhitespace() }) {
+            "Invalid whitespace or control characters in HTTP CONNECT target host"
+        }
         val out = socket.getOutputStream()
         val inp = socket.getInputStream()
         val authority = NetcatAddresses.formatHostPort(targetHost, targetPort)
@@ -327,9 +335,12 @@ object ProxyTunnel {
 
         val responseText = headerBuf.toByteArray().toString(Charsets.ISO_8859_1)
         val statusLine = responseText.substringBefore("\r\n")
-        val statusTokens = statusLine.split(' ')
-        val statusCode = statusTokens.getOrNull(1)?.toIntOrNull()
-            ?: throw IOException("Malformed HTTP proxy status line: $statusLine")
+        val statusTokens = statusLine.trim().split(Regex(" +"))
+        val httpProto = statusTokens.getOrNull(0).orEmpty()
+        val statusCode = if (httpProto.startsWith("HTTP/")) statusTokens.getOrNull(1)?.toIntOrNull() else null
+        if (statusCode == null) {
+            throw IOException("Malformed HTTP proxy status line: $statusLine")
+        }
         if (statusCode !in 200..299) {
             throw IOException("HTTP CONNECT proxy rejected tunnel ($statusLine)")
         }
@@ -347,8 +358,14 @@ object ProxyTunnel {
         return out
     }
 
-    private fun tryParseIpv6Literal(host: String): ByteArray? = runCatching {
-        val addr = InetAddress.getByName(host)
-        if (addr is Inet6Address) addr.address else null
-    }.getOrNull()
+    private fun tryParseIpv6Literal(host: String): ByteArray? {
+        // Only pass strict IPv6 literal syntax to InetAddress.getByName so malformed strings never trigger DNS.
+        if (host.isEmpty() || !host.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
+            return null
+        }
+        return runCatching {
+            val addr = InetAddress.getByName(host)
+            if (addr is Inet6Address) addr.address else null
+        }.getOrNull()
+    }
 }

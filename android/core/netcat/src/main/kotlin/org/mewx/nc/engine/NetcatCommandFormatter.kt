@@ -39,7 +39,7 @@ object NetcatCommandFormatter {
             parts += "-w"
             parts += connectTimeoutSec.toString()
         }
-        if (postEofWaitSec != null && postEofWaitSec >= 0) {
+        if (postEofWaitSec != null) {
             parts += "-q"
             parts += postEofWaitSec.toString()
         }
@@ -49,7 +49,7 @@ object NetcatCommandFormatter {
         }
         if (!sourceAddress.isNullOrBlank()) {
             parts += "-s"
-            parts += sourceAddress.trim()
+            parts += NetcatAddresses.normalizeHostLiteral(sourceAddress)
         }
         if (sourcePort > 0) {
             parts += "-p"
@@ -160,7 +160,7 @@ object NetcatCommandFormatter {
         }
         if (!sourceAddress.isNullOrBlank()) {
             parts += "-s"
-            parts += sourceAddress.trim()
+            parts += NetcatAddresses.normalizeHostLiteral(sourceAddress)
         }
         if (sourcePort > 0) {
             parts += "-p"
@@ -181,7 +181,8 @@ object NetcatCommandFormatter {
 
     private fun quoteArgIfNeeded(value: String): String {
         val trimmed = value.trim()
-        return if (trimmed.any { it.isWhitespace() || it == '\'' || it == '"' }) {
+        // Quote redirection characters (<, >) alongside spaces and quotes so parser round-trips stay exact.
+        return if (trimmed.any { it.isWhitespace() || it == '\'' || it == '"' || it == '<' || it == '>' }) {
             "'${trimmed.replace("'", "'\\''")}'"
         } else {
             trimmed

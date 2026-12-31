@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mewx.nc.engine.testing.LoopbackTestServers
 import java.net.InetSocketAddress
 import java.net.Socket
 import javax.net.ssl.SSLHandshakeException
@@ -229,5 +230,86 @@ class TlsSupportTest {
         assertEquals(ts1, ts2)
         assertEquals(ts1.hashCode(), ts2.hashCode())
         assertFalse(ts1 == ts3)
+
+        // Mixed-case Sha256: prefix normalization
+        assertEquals(hex, TlsSupport.normalizeSha256Pin("Sha256:$hex"))
+    }
+
+    @Test
+    fun wrapClientSocketClosesRawSocketOnInvalidConfigAndRejectsUntrustedMtlsClientAndTimesOut() = runBlocking<Unit> {
+        val srvBundle = TlsTestFixtures.serverBundle
+        val cliBundle = TlsTestFixtures.clientBundle
+        val otherBundle = TlsTestFixtures.otherBundle
+
+        // 1) Invalid pin throws BEFORE SSLSocket creation -> rawSocket MUST still be closed (no FD leak)
+        val rawForBadPin = Socket()
+        assertThrows(IllegalArgumentException::class.java) {
+            TlsSupport.wrapClientSocket(
+                rawSocket = rawForBadPin,
+                host = "localhost",
+                port = 443,
+                config = TlsConfig(enabled = true, pinnedCertSha256 = "bad-pin")
+            )
+        }
+        assertTrue("rawSocket must be closed when pin validation fails", rawForBadPin.isClosed)
+
+        // 2) Handshake timeout against silent plain-TCP server closes socket promptly
+        LoopbackTestServers.StallingTcpServer().use { silentPlain ->
+            val rawTimeout = Socket().apply { connect(InetSocketAddress("127.0.0.1", silentPlain.port), 2_000) }
+            val startMs = System.currentTimeMillis()
+            assertThrows(java.net.SocketTimeoutException::class.java) {
+                TlsSupport.wrapClientSocket(
+                    rawSocket = rawTimeout,
+                    host = "localhost",
+                    port = silentPlain.port,
+                    config = TlsConfig(enabled = true, verifyCertificate = false),
+                    handshakeTimeoutMs = 150
+                )
+            }
+            val elapsedMs = System.currentTimeMillis() - startMs
+            assertTrue("rawSocket must be closed on handshake timeout", rawTimeout.isClosed)
+            assertTrue("Expected fast handshake timeout, took ${elapsedMs}ms", elapsedMs < 2_000L)
+        }
+
+        // 3) mTLS server trusting cliBundle rejects untrusted client certificate (otherBundle)
+        val tlsSrv = TlsSupport.createServerSocket(
+            port = 0,
+            bindAddress = "127.0.0.1",
+            ipFamily = IpAddressFamily.IPV4_ONLY,
+            serverConfig = TlsServerConfig(
+                keystorePkcs12Bytes = srvBundle.pkcs12Bytes,
+                keystorePassword = srvBundle.password,
+                requireClientCert = true,
+                trustCaPem = cliBundle.certificatePem
+            )
+        )
+        val mTlsJob = async(Dispatchers.IO) {
+            runCatching {
+                tlsSrv.use { ss ->
+                    ss.accept().use { s -> s.getInputStream().read() }
+                }
+            }
+        }
+        val untrustedFailed = runCatching {
+            val raw = Socket().apply { connect(InetSocketAddress("127.0.0.1", tlsSrv.localPort), 2_000) }
+            TlsSupport.wrapClientSocket(
+                rawSocket = raw,
+                host = "localhost",
+                port = tlsSrv.localPort,
+                config = TlsConfig(
+                    enabled = true,
+                    verifyCertificate = true,
+                    customCaPem = srvBundle.certificatePem,
+                    clientCertPkcs12Bytes = otherBundle.pkcs12Bytes,
+                    clientCertPassword = otherBundle.password
+                )
+            ).use { ssl ->
+                ssl.getOutputStream().write("SHOULD_FAIL".toByteArray())
+                ssl.getOutputStream().flush()
+                ssl.getInputStream().read()
+            }
+        }.isFailure
+        assertTrue("mTLS server must reject untrusted client cert (otherBundle)", untrustedFailed)
+        mTlsJob.await()
     }
 }

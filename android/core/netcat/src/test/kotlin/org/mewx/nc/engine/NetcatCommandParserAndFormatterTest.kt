@@ -248,4 +248,55 @@ class NetcatCommandParserAndFormatterTest {
         assertEquals(-1, longProbe.postEofWaitSec)
         assertEquals(42000, longProbe.sourcePort)
     }
+
+    @Test
+    fun blocksBundledDashCShellExecAndRoundTripsQuotesRedirectionsAndNegativeWait() {
+        // Table-driven security blocklist including bundled -c shell attempts
+        val blockedCommands = listOf(
+            "nc -cl /bin/sh 9021",
+            "nc -vc /bin/bash 9021",
+            "nc -c sh 192.168.1.50 9021",
+            "nc -l -e /bin/sh 9021",
+            "nc 192.168.1.50 80:90",
+            "nc -w 0 192.168.1.50 9021",
+            "nc -Z 192.168.1.50 9021",
+            "nc -l",
+            "nc -w"
+        )
+        for (cmd in blockedCommands) {
+            assertThrows("Expected rejection for '$cmd'", IllegalArgumentException::class.java) {
+                NetcatCommandParser.parse(cmd)
+            }
+        }
+
+        // Legitimate bundled -cl <port> (TLS listen) MUST still parse cleanly
+        val tlsListen = NetcatCommandParser.parse("nc -cl 9443")
+        assertEquals(ParsedCommandMode.LISTEN, tlsListen.mode)
+        assertTrue(tlsListen.tlsEnabled)
+        assertEquals(9443, tlsListen.port)
+
+        // Formatter -> Parser round-trip with single quote, redirection char, and -q -1
+        val trickyNames = listOf(
+            "bob's payload.elf",
+            "stage1>stage2.bin",
+            "my \"quoted\" file.elf"
+        )
+        for (name in trickyNames) {
+            val formatted = NetcatCommandFormatter.formatStreamCommand(
+                host = "192.168.1.50",
+                port = 9021,
+                fileName = name,
+                postEofWaitSec = -1
+            )
+            val parsed = NetcatCommandParser.parse(formatted)
+            assertEquals("Round-trip filename mismatch for $name (cmd=$formatted)", name, parsed.inputFileHint)
+            assertEquals(-1, parsed.postEofWaitSec)
+        }
+
+        // Empty quoted argument must NOT be dropped and shift subsequent host into -P
+        val emptyAuth = NetcatCommandParser.parse("""nc -x 127.0.0.1:1080 -P "" 192.168.1.50 9021""")
+        assertEquals("192.168.1.50", emptyAuth.host)
+        assertEquals(9021, emptyAuth.port)
+        assertNull(emptyAuth.proxyConfig?.username)
+    }
 }

@@ -17,6 +17,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 @Serializable
@@ -205,7 +207,8 @@ open class DefaultRemoteSourceFetcher(
     private val githubApiBaseUrl: String = "https://api.github.com",
     private val userAgent: String = "Netcat-NG/1.0 (https://github.com/MewX/netcat-ng)",
     private val connectTimeoutMs: Int = 10_000,
-    private val readTimeoutMs: Int = 20_000
+    private val readTimeoutMs: Int = 20_000,
+    private val forgejoApiScheme: String = "https"
 ) : RemoteSourceFetcher {
 
     private val json = Json {
@@ -275,7 +278,7 @@ open class DefaultRemoteSourceFetcher(
             if (code !in 200..299) {
                 throw buildHttpError(conn, code, spec.canonicalId)
             }
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val body = readBoundedUtf8(conn.inputStream, MAX_API_JSON_BYTES)
             val dto = json.decodeFromString(GithubReleaseApiDto.serializer(), body)
             val matched = dto.assets.filter { matchesAssetPattern(it.name, assetPattern) }
             val canonical = extractCanonicalRepo(dto.htmlUrl, dto.url, dto.assets.firstOrNull()?.downloadUrl)
@@ -307,7 +310,7 @@ open class DefaultRemoteSourceFetcher(
         val endpoint = if (spec.isGithub) {
             "${githubApiBaseUrl.trimEnd('/')}/repos/${spec.owner}/${spec.repo}/releases?per_page=$clamped"
         } else {
-            "https://${spec.host}/api/v1/repos/${spec.owner}/${spec.repo}/releases?limit=$clamped"
+            "${forgejoApiScheme.lowercase()}://${spec.host}/api/v1/repos/${spec.owner}/${spec.repo}/releases?limit=$clamped"
         }
         val conn = openConnectionWithRedirects(endpoint) { c ->
             c.setRequestProperty("Accept", "application/vnd.github+json, application/json")
@@ -317,7 +320,7 @@ open class DefaultRemoteSourceFetcher(
             if (code !in 200..299) {
                 throw buildHttpError(conn, code, spec.canonicalId)
             }
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val body = readBoundedUtf8(conn.inputStream, MAX_API_JSON_BYTES)
             val dtos = json.decodeFromString(ListSerializer(GithubReleaseApiDto.serializer()), body)
             dtos.filterNot { it.draft }.map { dto ->
                 val matched = dto.assets.filter { matchesAssetPattern(it.name, assetPattern) }
@@ -382,8 +385,12 @@ open class DefaultRemoteSourceFetcher(
             }
             // Enforce strictly non-executable permissions on cached data blobs
             tempFile.setExecutable(false, false)
-            if (destinationFile.exists()) destinationFile.delete()
-            if (!tempFile.renameTo(destinationFile)) {
+            // Trap: Never delete destinationFile before the replacement succeeds — on ENOSPC or
+            // interruption, pre-deleting destroys the existing verified cached binary.
+            val moved = runCatching {
+                Files.move(tempFile.toPath(), destinationFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }.isSuccess
+            if (!moved) {
                 tempFile.copyTo(destinationFile, overwrite = true)
                 tempFile.delete()
             }
@@ -520,7 +527,9 @@ open class DefaultRemoteSourceFetcher(
         val waitSec = retryAfter ?: if (rateRemaining == 0L && rateReset != null) {
             (rateReset - System.currentTimeMillis() / 1000L).coerceAtLeast(1L)
         } else null
-        val errBody = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+        val errBody = runCatching {
+            conn.errorStream?.let { readBoundedUtf8(it, MAX_ERROR_BODY_BYTES) }
+        }.getOrNull().orEmpty()
         val kind = classifyHttpError(code, errBody, rateRemaining == 0L)
         val detail = when (kind) {
             RemoteSourceErrorKind.NOT_FOUND -> "Repository or release not found (HTTP 404: $target)"
@@ -547,7 +556,28 @@ open class DefaultRemoteSourceFetcher(
         return conn
     }
 
+    private fun readBoundedUtf8(input: InputStream, maxBytes: Long): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        input.use { stream ->
+            while (true) {
+                val n = stream.read(buf)
+                if (n == -1) break
+                if (n == 0) continue
+                total += n
+                if (total > maxBytes) {
+                    throw IOException("Response body exceeded $maxBytes byte safety limit")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
+    }
+
     companion object {
+        private const val MAX_API_JSON_BYTES = 4L * 1024L * 1024L
+        private const val MAX_ERROR_BODY_BYTES = 8L * 1024L
         private val OWNER_REPO_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
         private val SEGMENT_REGEX = Regex("^[A-Za-z0-9_.-]+$")
         private val VERSION_IN_NAME_REGEX = Regex("(?<=^|[^A-Za-z0-9])v?\\d+(?:[._-]\\d+)+(?:-[A-Za-z0-9]+)?")
@@ -582,7 +612,11 @@ open class DefaultRemoteSourceFetcher(
                 )
             }
 
-            val stripped = trimmed.removePrefix("github.com/").removePrefix("www.github.com/")
+            val stripped = when {
+                trimmed.startsWith("www.github.com/", ignoreCase = true) -> trimmed.substring("www.github.com/".length)
+                trimmed.startsWith("github.com/", ignoreCase = true) -> trimmed.substring("github.com/".length)
+                else -> trimmed
+            }
             val parts = stripped.split("/").filter { it.isNotBlank() }
             require(parts.size >= 2) { "Expected GitHub repository in 'owner/repo' format, got: $input" }
             val owner = parts[0]
@@ -657,6 +691,7 @@ open class DefaultRemoteSourceFetcher(
             if (segments.size < 3 || !segments[2].equals("releases", ignoreCase = true)) return null
             val owner = segments[0]
             val repo = segments[1].removeSuffix(".git")
+            if (owner == "." || owner == ".." || repo == "." || repo == "..") return null
             if (!SEGMENT_REGEX.matches(owner) || !SEGMENT_REGEX.matches(repo)) return null
             val isGh = host == "github.com" || host == "www.github.com"
             val hostWithPort = if (uri.port > 0) "$host:${uri.port}" else host
@@ -671,13 +706,17 @@ open class DefaultRemoteSourceFetcher(
             if (host == "api.github.com" && segments.size >= 3 && segments[0] == "repos") {
                 val owner = segments[1]
                 val repo = segments[2]
-                if (SEGMENT_REGEX.matches(owner) && SEGMENT_REGEX.matches(repo)) return "$owner/$repo"
+                if (owner != "." && owner != ".." && repo != "." && repo != ".." &&
+                    SEGMENT_REGEX.matches(owner) && SEGMENT_REGEX.matches(repo)
+                ) return "$owner/$repo"
             }
             // Forgejo/Gitea: /api/v1/repos/{owner}/{repo}/releases/...
             if (segments.size >= 5 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "repos") {
                 val owner = segments[3]
                 val repo = segments[4]
-                if (SEGMENT_REGEX.matches(owner) && SEGMENT_REGEX.matches(repo)) {
+                if (owner != "." && owner != ".." && repo != "." && repo != ".." &&
+                    SEGMENT_REGEX.matches(owner) && SEGMENT_REGEX.matches(repo)
+                ) {
                     val hostWithPort = if (uri.port > 0) "$host:${uri.port}" else host
                     return "https://$hostWithPort/$owner/$repo"
                 }
