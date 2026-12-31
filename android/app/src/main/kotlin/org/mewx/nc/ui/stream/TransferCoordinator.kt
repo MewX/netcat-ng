@@ -138,7 +138,8 @@ class TransferCoordinator(
     private val remoteFetcher: RemoteSourceFetcher,
     private val flowRunner: FlowRunner,
     private val udpSender: RawUdpFileSender = RawUdpFileSender(),
-    private val targetGate: TargetConnectionGate = TargetConnectionGate()
+    private val targetGate: TargetConnectionGate = TargetConnectionGate(),
+    storageRootDir: File = File(context.applicationContext.filesDir, "pinned_blobs")
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -146,7 +147,7 @@ class TransferCoordinator(
     private val transferInFlight = AtomicBoolean(false)
 
     private val versionManager = RemoteSourceVersionManager(
-        storageRootDir = File(appContext.filesDir, "pinned_blobs"),
+        storageRootDir = storageRootDir,
         fetcher = remoteFetcher,
         persistSource = { repository.saveBinarySource(it) }
     )

@@ -1,6 +1,7 @@
 package org.mewx.nc
 
 import android.app.Application
+import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,7 @@ import org.mewx.nc.network.LanDiscoveryEngine
 import org.mewx.nc.network.LocalNetworkBinder
 import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.stream.TransferCoordinator
+import java.io.File
 
 data class CachedTargetProbe(
     val endpointKey: String,
@@ -42,11 +44,19 @@ data class CachedTargetProbe(
     val checkedAtMs: Long
 )
 
-class AppContainer(application: Application) {
+class AppContainer(
+    application: Application,
+    val networkBinder: LocalNetworkBinder = LocalNetworkBinder(application),
+    val storageRootDir: File = File(application.applicationContext.filesDir, "pinned_blobs"),
+    val repository: NetcatRepository = NetcatRepository(
+        context = application,
+        storageRootDir = storageRootDir
+    ),
+    val targetGate: TargetConnectionGate = TargetConnectionGate(),
+    val remoteSourceFetcher: RemoteSourceFetcher = DefaultRemoteSourceFetcher(),
+    runStartupDedup: Boolean = true
+) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    val networkBinder: LocalNetworkBinder = LocalNetworkBinder(application)
-    val repository: NetcatRepository = NetcatRepository(application)
 
     // Hot app-scoped StateFlows keep the latest DB/DataStore snapshot in memory across tab
     // switches and Settings visits so returning to Stream/Hosts NEVER flashes empty placeholders.
@@ -66,8 +76,10 @@ class AppContainer(application: Application) {
         .stateIn(appScope, SharingStarted.Eagerly, emptyList())
 
     init {
-        appScope.launch {
-            runCatching { repository.deduplicateSavedPresetPacks() }
+        if (runStartupDedup) {
+            appScope.launch {
+                runCatching { repository.deduplicateSavedPresetPacks() }
+            }
         }
     }
 
@@ -110,10 +122,8 @@ class AppContainer(application: Application) {
             return (nowMs - cached.checkedAtMs) >= PROBE_CACHE_TTL_MS
         }
     }
-    val targetGate: TargetConnectionGate = TargetConnectionGate()
     val tcpSender: RawTcpFileSender = RawTcpFileSender(networkBinder, targetGate)
     val udpSender: RawUdpFileSender = RawUdpFileSender(networkBinder)
-    val remoteSourceFetcher: RemoteSourceFetcher = DefaultRemoteSourceFetcher()
     val flowRunner: FlowRunner = FlowRunner(tcpSender, networkBinder)
     val tcpReceiver: TcpFileReceiver = TcpFileReceiver()
     val lanDiscovery: LanDiscoveryEngine = LanDiscoveryEngine(networkBinder, targetGate = targetGate)
@@ -149,7 +159,8 @@ class AppContainer(application: Application) {
         remoteFetcher = remoteSourceFetcher,
         flowRunner = flowRunner,
         udpSender = udpSender,
-        targetGate = targetGate
+        targetGate = targetGate,
+        storageRootDir = storageRootDir
     )
 
     fun close() {
@@ -167,6 +178,18 @@ class NetcatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+
+    /**
+     * Replaces the process container with a test-isolated instance (in-memory Room DB,
+     * isolated temp DataStore, fake RemoteSourceFetcher) and closes the previous container.
+     */
+    @VisibleForTesting
+    internal fun replaceContainerForTest(newContainer: AppContainer) {
+        if (::container.isInitialized && container !== newContainer) {
+            container.close()
+        }
+        container = newContainer
     }
 
     override fun onTerminate() {

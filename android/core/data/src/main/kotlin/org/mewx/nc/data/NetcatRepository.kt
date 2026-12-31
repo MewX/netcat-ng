@@ -57,7 +57,8 @@ sealed interface PresetSyncOutcome {
 class NetcatRepository(
     private val context: Context,
     private val db: NetcatDatabase = NetcatDatabase.getInstance(context),
-    private val prefs: AppPreferencesStore = AppPreferencesStore(context)
+    private val prefs: AppPreferencesStore = AppPreferencesStore(context),
+    private val storageRootDir: File = File(context.applicationContext.filesDir, "pinned_blobs")
 ) {
     val settings: Flow<AppSettingsState> = prefs.settings
     val endpoints: Flow<List<EndpointEntity>> = db.endpointDao().observeAll()
@@ -111,9 +112,8 @@ class NetcatRepository(
 
         db.binarySourceDao().deleteByIds(uniqueIds)
 
-        val blobsRoot = File(context.applicationContext.filesDir, "pinned_blobs")
         for (sourceId in uniqueIds) {
-            RemoteSourceVersionManager.deleteLocalBlobsForSource(blobsRoot, sourceId)
+            RemoteSourceVersionManager.deleteLocalBlobsForSource(storageRootDir, sourceId)
         }
 
         val removedFlowIds = mutableSetOf<String>()

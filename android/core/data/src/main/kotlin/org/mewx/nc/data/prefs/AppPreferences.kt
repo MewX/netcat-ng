@@ -2,9 +2,11 @@ package org.mewx.nc.data.prefs
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -57,10 +59,24 @@ data class AppSettingsState(
     val lastPresetAutoSyncMs: Long = 0L
 )
 
-private val Context.netcatPrefsDataStore: DataStore<Preferences> by preferencesDataStore(name = "netcat_ng_prefs")
+// Trap: Without a ReplaceFileCorruptionHandler, a power-loss-corrupted preferences_pb file throws
+// CorruptionException on every read and permanently bricks app startup until user clears app data.
+private val prefsCorruptionHandler = ReplaceFileCorruptionHandler<Preferences> { emptyPreferences() }
 
-class AppPreferencesStore(context: Context) {
-    private val dataStore = context.applicationContext.netcatPrefsDataStore
+private val Context.netcatPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "netcat_ng_prefs",
+    corruptionHandler = prefsCorruptionHandler
+)
+
+/**
+ * Primary constructor accepts an injected [DataStore] so tests can run against an isolated
+ * temporary preferences file (avoiding DataStore's single-active-instance-per-file trap and
+ * cross-test preference leakage).
+ */
+class AppPreferencesStore(
+    private val dataStore: DataStore<Preferences>
+) {
+    constructor(context: Context) : this(context.applicationContext.netcatPrefsDataStore)
 
     val settings: Flow<AppSettingsState> = dataStore.data.map { prefs ->
         val onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false
@@ -182,6 +198,8 @@ class AppPreferencesStore(context: Context) {
 
     companion object {
         const val DAILY_UPDATE_CHECK_INTERVAL_MS: Long = 24L * 60L * 60L * 1000L
+
+        fun createCorruptionHandler(): ReplaceFileCorruptionHandler<Preferences> = prefsCorruptionHandler
 
         fun shouldRunDailyAutoUpdateCheck(
             enabled: Boolean,
