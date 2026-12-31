@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -98,7 +99,12 @@ def find_android_tool(tool_name: str) -> str | None:
     return None
 
 
-def verify_apk_binary(apk_path: pathlib.Path, expected_version_name: str, expected_version_code: int) -> list[str]:
+def verify_apk_binary(
+    apk_path: pathlib.Path,
+    expected_version_name: str,
+    expected_version_code: int,
+    require_tools: bool = False,
+) -> list[str]:
     notes: list[str] = []
 
     apksigner = find_android_tool("apksigner")
@@ -107,6 +113,8 @@ def verify_apk_binary(apk_path: pathlib.Path, expected_version_name: str, expect
         if res.returncode != 0:
             raise RuntimeError(f"apksigner verification failed:\n{res.stderr or res.stdout}")
         notes.append("`apksigner verify` passed (valid release APK signature)")
+    elif require_tools:
+        raise RuntimeError("Required Android build-tool 'apksigner' not found in PATH/ANDROID_HOME")
     else:
         notes.append("`apksigner` not found in PATH/ANDROID_HOME (skipped local signature check)")
 
@@ -130,6 +138,8 @@ def verify_apk_binary(apk_path: pathlib.Path, expected_version_name: str, expect
                 f"APK versionName mismatch: expected one of {sorted(accepted_names)}, got '{vname}'"
             )
         notes.append(f"`aapt2` verified `package={pkg}`, `versionCode={vcode}`, `versionName={vname}`")
+    elif require_tools:
+        raise RuntimeError("Required Android build-tool 'aapt2' not found in PATH/ANDROID_HOME")
     else:
         notes.append("`aapt2` not found in PATH/ANDROID_HOME (skipped badging check)")
 
@@ -149,7 +159,12 @@ def github_api_get(url: str, token: str | None = None) -> dict[str, Any]:
 
 
 def download_public_apk(download_url: str, dest: pathlib.Path) -> tuple[int, str]:
-    req = urllib.request.Request(download_url, headers={"User-Agent": "netcat-ng-website-release-sync"})
+    # Trap: enforce HTTPS-only before urlopen() so misconfigured/tampered release metadata
+    # can never downgrade APK verification to cleartext HTTP or local file:// reads.
+    parsed = urllib.parse.urlparse(download_url.strip())
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise ValueError(f"APK download URL must use https:// scheme, got: {download_url!r}")
+    req = urllib.request.Request(download_url.strip(), headers={"User-Agent": "netcat-ng-website-release-sync"})
     hasher = hashlib.sha256()
     total = 0
     with urllib.request.urlopen(req, timeout=60) as resp, dest.open("wb") as out:
@@ -165,6 +180,29 @@ def download_public_apk(download_url: str, dest: pathlib.Path) -> tuple[int, str
     if total <= 0:
         raise RuntimeError("Downloaded APK is empty (0 bytes)")
     return total, hasher.hexdigest()
+
+
+def write_manifest_atomic(manifest_path: pathlib.Path, formatted: str) -> None:
+    """Atomically write manifest bytes via same-directory temp file + os.replace()."""
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: pathlib.Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=manifest_path.parent,
+            prefix=f".{manifest_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = pathlib.Path(tmp.name)
+            tmp.write(formatted.encode("utf-8"))
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_path, manifest_path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def build_manifest_dict(
@@ -321,6 +359,12 @@ def main() -> None:
         action="store_true",
         default=os.environ.get("INPUT_ALLOW_ROLLBACK", "").lower() == "true",
     )
+    ap.add_argument(
+        "--require-apk-tools",
+        action="store_true",
+        default=os.environ.get("INPUT_REQUIRE_APK_TOOLS", "").lower() == "true",
+        help="Fail instead of skipping if apksigner or aapt2 is unavailable.",
+    )
     ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     ap.add_argument("--pr-body-file", type=pathlib.Path)
     args = ap.parse_args()
@@ -367,7 +411,12 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as td:
         tmp_apk = pathlib.Path(td) / str(apk_asset["name"])
         size_bytes, sha256_hex = download_public_apk(download_url, tmp_apk)
-        verify_notes = verify_apk_binary(tmp_apk, version_name, version_code)
+        verify_notes = verify_apk_binary(
+            tmp_apk,
+            version_name,
+            version_code,
+            require_tools=args.require_apk_tools,
+        )
 
     new_manifest = build_manifest_dict(
         release=release,
@@ -380,8 +429,7 @@ def main() -> None:
     )
 
     formatted = json.dumps(new_manifest, indent=2, ensure_ascii=False) + "\n"
-    args.manifest.parent.mkdir(parents=True, exist_ok=True)
-    args.manifest.write_text(formatted, encoding="utf-8", newline="\n")
+    write_manifest_atomic(args.manifest, formatted)
 
     slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", tag).strip("-")
     branch_name = f"chore/website-release-{slug}"

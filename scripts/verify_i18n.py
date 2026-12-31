@@ -22,6 +22,8 @@ from pathlib import Path
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 PRINTF_RE = re.compile(r"%(?:(\d+)\$)?[-#+0,(]*\d*(?:\.\d+)?[bBhHsScCdoxXeEfgGaA]")
+MALFORMED_PRINTF_RE = re.compile(r"%(?:\d+\$|[-#+0,(]+\d*(?:\.\d+)?[A-Za-z]|[A-Za-z])")
+STRAY_PERCENT_RE = re.compile(r"(?<!\d)%(?:\s|$)")
 
 FORBIDDEN_TOKENS = [
     "ps5upload",
@@ -47,6 +49,23 @@ def extract_format_specifiers(text: str) -> list[str]:
     return sorted(m.group(0) for m in PRINTF_RE.finditer(cleaned))
 
 
+def find_malformed_percent(text: str) -> str | None:
+    """Detect dangling or malformed '%' tokens that break Android String.format().
+
+    Trap: non-formatted strings like '100% locally' are valid when loaded via getString(id)
+    without args, whereas ANY single '%' inside a formatted string (containing %1$s/%d/etc.)
+    crashes java.util.Formatter with UnknownFormatConversionException unless escaped as '%%'.
+    """
+    cleaned = text.replace("%%", "")
+    specs = PRINTF_RE.findall(cleaned)
+    remainder = PRINTF_RE.sub("", cleaned)
+    if specs and "%" in remainder:
+        return "unescaped or malformed '%' inside formatted string (escape literal percent as '%%')"
+    if MALFORMED_PRINTF_RE.search(remainder) or STRAY_PERCENT_RE.search(remainder):
+        return "malformed or dangling '%' format specifier"
+    return None
+
+
 def has_unescaped_apostrophe(text: str) -> bool:
     stripped = text.strip()
     if len(stripped) >= 2 and stripped.startswith('"') and stripped.endswith('"'):
@@ -57,6 +76,22 @@ def has_unescaped_apostrophe(text: str) -> bool:
         bs = 0
         j = idx - 1
         while j >= 0 and text[j] == "\\":
+            bs += 1
+            j -= 1
+        if bs % 2 == 0:
+            return True
+    return False
+
+
+def has_unescaped_interior_double_quote(text: str) -> bool:
+    """Flag unescaped double quotes inside Android string values (outer \"...\" wrapper allowed)."""
+    stripped = text.strip()
+    inner = stripped[1:-1] if (len(stripped) >= 2 and stripped.startswith('"') and stripped.endswith('"')) else text
+    for m in re.finditer(r'"', inner):
+        idx = m.start()
+        bs = 0
+        j = idx - 1
+        while j >= 0 and inner[j] == "\\":
             bs += 1
             j -= 1
         if bs % 2 == 0:
@@ -92,6 +127,12 @@ def parse_strings_xml(path: Path) -> tuple[dict[str, str], set[str], list[str]]:
             errors.append(f"{path}: empty string value for '{name}'")
         if has_unescaped_apostrophe(text):
             errors.append(f"{path}: unescaped apostrophe in '{name}': {text!r}")
+        if has_unescaped_interior_double_quote(text):
+            errors.append(f"{path}: unescaped double quote in '{name}': {text!r}")
+        if elem.attrib.get("formatted", "true").lower() != "false":
+            pct_err = find_malformed_percent(text)
+            if pct_err:
+                errors.append(f"{path}: {pct_err} in '{name}': {text!r}")
         lowered = text.lower()
         for token in FORBIDDEN_TOKENS:
             if token in lowered:
@@ -112,11 +153,19 @@ def parse_locales_config(path: Path) -> tuple[list[str], list[str]]:
         return [], [f"{path}: XML parse error: {exc}"]
     root = tree.getroot()
     locales: list[str] = []
+    seen: set[str] = set()
+    errors: list[str] = []
     for elem in root.findall("locale"):
         name = elem.attrib.get(f"{ANDROID_NS}name")
-        if name:
-            locales.append(name)
-    return locales, []
+        if not name:
+            errors.append(f"{path}: <locale> entry missing android:name attribute")
+            continue
+        if name in seen:
+            errors.append(f"{path}: duplicate <locale> entry '{name}'")
+            continue
+        seen.add(name)
+        locales.append(name)
+    return locales, errors
 
 
 def main() -> int:

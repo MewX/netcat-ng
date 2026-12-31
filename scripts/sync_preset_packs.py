@@ -48,25 +48,112 @@ def extract_kotlin_raw_string(source: str, var_name: str) -> str:
     return match.group(1).strip()
 
 
+REPO_SLUG_RE = re.compile(r"^[^/\s]+/[^/\s]+$")
+HTTPS_REPO_RE = re.compile(r"^https://[^/\s]+/[^/\s]+/[^/\s]+/?$")
+VALID_STEP_TYPES = {"WAIT_FOR_PORT", "SEND_SOURCE", "DELAY_MS", "SEND_PACKET"}
+VALID_PACKET_FORMATS = {"UTF8", "HEX"}
+VALID_PACKET_PROTOCOLS = {"TCP", "UDP"}
+
+
+def _is_strict_int(value: object) -> bool:
+    # Trap: in Python `bool` subclasses `int` (`isinstance(True, int) == True`),
+    # so JSON `true`/`false` would pass naive `isinstance(v, int)` port/timeout checks!
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def validate_schema_v1(obj: dict, filename: str) -> None:
-    if obj.get("schemaVersion") != 1:
-        raise ValueError(f"{filename}: schemaVersion must be 1")
+    if not isinstance(obj, dict):
+        raise ValueError(f"{filename}: root JSON value must be an object")
+    schema_version = obj.get("schemaVersion")
+    if not _is_strict_int(schema_version) or schema_version != 1:
+        raise ValueError(f"{filename}: schemaVersion must be integer 1")
     if not isinstance(obj.get("packName"), str) or not obj["packName"].strip():
         raise ValueError(f"{filename}: packName must be non-empty string")
-    for idx, ep in enumerate(obj.get("endpoints", [])):
+
+    endpoints = obj.get("endpoints", [])
+    if not isinstance(endpoints, list):
+        raise ValueError(f"{filename}: endpoints must be a list")
+    for idx, ep in enumerate(endpoints):
+        if not isinstance(ep, dict):
+            raise ValueError(f"{filename}: endpoints[{idx}] must be an object")
+        host = ep.get("host")
+        if not isinstance(host, str) or not host.strip():
+            raise ValueError(f"{filename}: endpoints[{idx}].host must be non-empty string")
+        name = ep.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{filename}: endpoints[{idx}].name must be non-empty string")
         port = ep.get("port")
-        if not isinstance(port, int) or not (1 <= port <= 65535):
-            raise ValueError(f"{filename}: endpoints[{idx}].port invalid: {port}")
-    for idx, src in enumerate(obj.get("remoteSources", [])):
+        if not _is_strict_int(port) or not (1 <= port <= 65535):
+            raise ValueError(f"{filename}: endpoints[{idx}].port invalid: {port!r}")
+
+    remote_sources = obj.get("remoteSources", [])
+    if not isinstance(remote_sources, list):
+        raise ValueError(f"{filename}: remoteSources must be a list")
+    source_ids: set[str] = set()
+    for idx, src in enumerate(remote_sources):
+        if not isinstance(src, dict):
+            raise ValueError(f"{filename}: remoteSources[{idx}] must be an object")
+        src_id = src.get("id", "")
+        if isinstance(src_id, str) and src_id.strip():
+            if src_id in source_ids:
+                raise ValueError(f"{filename}: duplicate remoteSources id '{src_id}'")
+            source_ids.add(src_id)
         kind = src.get("kind", "GITHUB_RELEASE")
         if kind == "GITHUB_RELEASE":
-            if not src.get("repo"):
-                raise ValueError(f"{filename}: remoteSources[{idx}] missing repo")
+            repo = src.get("repo")
+            if not isinstance(repo, str) or not (REPO_SLUG_RE.match(repo.strip()) or HTTPS_REPO_RE.match(repo.strip())):
+                raise ValueError(f"{filename}: remoteSources[{idx}].repo must be 'owner/repo' or https:// host URL, got {repo!r}")
         elif kind == "HTTPS_URL":
-            if not str(src.get("url", "")).startswith("https://"):
-                raise ValueError(f"{filename}: remoteSources[{idx}] url must start with https://")
+            url = src.get("url")
+            if not isinstance(url, str) or not url.startswith("https://") or any(ch.isspace() for ch in url):
+                raise ValueError(f"{filename}: remoteSources[{idx}].url must start with https:// and contain no whitespace")
         else:
             raise ValueError(f"{filename}: remoteSources[{idx}] unsupported kind: {kind}")
+
+    flows = obj.get("flows", [])
+    if not isinstance(flows, list):
+        raise ValueError(f"{filename}: flows must be a list")
+    for f_idx, flow in enumerate(flows):
+        if not isinstance(flow, dict):
+            raise ValueError(f"{filename}: flows[{f_idx}] must be an object")
+        if not isinstance(flow.get("name"), str) or not flow["name"].strip():
+            raise ValueError(f"{filename}: flows[{f_idx}].name must be non-empty string")
+        steps = flow.get("steps", [])
+        if not isinstance(steps, list) or not steps:
+            raise ValueError(f"{filename}: flows[{f_idx}].steps must be a non-empty list")
+        for s_idx, step in enumerate(steps):
+            if not isinstance(step, dict):
+                raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}] must be an object")
+            stype = step.get("type")
+            if stype not in VALID_STEP_TYPES:
+                raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}].type invalid: {stype!r}")
+            if stype == "WAIT_FOR_PORT":
+                timeout_sec = step.get("timeoutSec", 30)
+                if not _is_strict_int(timeout_sec) or timeout_sec <= 0:
+                    raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}].timeoutSec must be > 0, got {timeout_sec!r}")
+            elif stype == "SEND_SOURCE":
+                ref_id = step.get("sourceId")
+                if not isinstance(ref_id, str) or not ref_id.strip():
+                    raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}].sourceId must be non-empty")
+                if ref_id not in source_ids:
+                    raise ValueError(
+                        f"{filename}: flows[{f_idx}].steps[{s_idx}].sourceId '{ref_id}' does not match any remoteSources[].id"
+                    )
+            elif stype == "DELAY_MS":
+                dur = step.get("durationMs", 0)
+                if not _is_strict_int(dur) or dur < 0:
+                    raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}].durationMs must be >= 0, got {dur!r}")
+            elif stype == "SEND_PACKET":
+                fmt = str(step.get("format", "UTF8")).upper()
+                proto = str(step.get("protocol", "TCP")).upper()
+                if fmt not in VALID_PACKET_FORMATS:
+                    raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}].format invalid: {fmt!r}")
+                if proto not in VALID_PACKET_PROTOCOLS:
+                    raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}].protocol invalid: {proto!r}")
+                if fmt == "HEX":
+                    raw_hex = re.sub(r"\s+", "", str(step.get("payload", "")))
+                    if not raw_hex or len(raw_hex) % 2 != 0 or not re.fullmatch(r"[0-9a-fA-F]+", raw_hex):
+                        raise ValueError(f"{filename}: flows[{f_idx}].steps[{s_idx}] invalid HEX payload")
 
 
 def format_canonical(raw_json: str, filename: str) -> str:
@@ -75,14 +162,24 @@ def format_canonical(raw_json: str, filename: str) -> str:
     return json.dumps(parsed, indent=2, ensure_ascii=False) + "\n"
 
 
+def _display_path(target: pathlib.Path) -> str:
+    try:
+        return str(target.relative_to(ROOT))
+    except ValueError:
+        return str(target)
+
+
 def sync_file(target: pathlib.Path, content: str, check_only: bool) -> list[str]:
-    if target.is_file() and target.read_text(encoding="utf-8") == content:
+    expected_bytes = content.encode("utf-8")
+    # Trap: Path.read_text() translates CRLF -> LF on Windows and silently hides line-ending drift.
+    # Compare raw UTF-8 LF bytes so CI and Windows agree strictly.
+    if target.is_file() and target.read_bytes() == expected_bytes:
         return []
     if check_only:
-        return [f"DRIFT: {target.relative_to(ROOT)} is out of sync with FlavorPresetCatalog.kt"]
+        return [f"DRIFT: {_display_path(target)} is out of sync with FlavorPresetCatalog.kt"]
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8", newline="\n")
-    print(f"[SYNC] Wrote {target.relative_to(ROOT)}")
+    target.write_bytes(expected_bytes)
+    print(f"[SYNC] Wrote {_display_path(target)}")
     return []
 
 
