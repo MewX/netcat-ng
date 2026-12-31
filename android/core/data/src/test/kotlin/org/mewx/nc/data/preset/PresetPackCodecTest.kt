@@ -433,5 +433,29 @@ class PresetPackCodecTest {
             "http://127.0.0.1:8080/pack.ncng.json",
             PresetPackCodec.normalizePresetUrl("http://127.0.0.1:8080/pack.ncng.json/")
         )
+        // Root path normalization must be consistent across no-slash, single-slash, and multi-slash
+        assertEquals("https://example.com", PresetPackCodec.normalizePresetUrl("https://example.com"))
+        assertEquals("https://example.com", PresetPackCodec.normalizePresetUrl("https://example.com/"))
+        assertEquals("https://example.com", PresetPackCodec.normalizePresetUrl("https://example.com///"))
+        assertEquals("", PresetPackCodec.normalizePresetUrl("   "))
+    }
+
+    @Test
+    fun validateRejectsInvalidStepsRemoteHttpUrlsAndInvalidMacros() {
+        val badPacks = listOf(
+            """{"schemaVersion":1,"packName":"   "}""",
+            """{"schemaVersion":1,"packName":"P","remoteSources":[{"name":"X","kind":"HTTPS_URL","url":"http://example.com/a.bin"}]}""",
+            """{"schemaVersion":1,"packName":"P","remoteSources":[{"name":"X","kind":"LOCAL_SAF","url":"content://a"}]}""",
+            """{"schemaVersion":1,"packName":"P","flows":[{"name":"F","steps":[{"type":"WAIT_FOR_PORT","timeoutSec":0}]}]}""",
+            """{"schemaVersion":1,"packName":"P","flows":[{"name":"F","steps":[{"type":"SEND_SOURCE","sourceId":"  "}]}]}""",
+            """{"schemaVersion":1,"packName":"P","flows":[{"name":"F","steps":[{"type":"DELAY_MS","durationMs":-5}]}]}""",
+            """{"schemaVersion":1,"packName":"P","flows":[{"name":"F","steps":[{"type":"SEND_PACKET","format":"HEX","payload":"ZZ"}]}]}""",
+            """{"schemaVersion":1,"packName":"P","flows":[{"name":"F","steps":[{"type":"SEND_PACKET","protocol":"ICMP"}]}]}""",
+            """{"schemaVersion":1,"packName":"P","macros":[{"label":"M","format":"BINARY"}]}""",
+            """{"schemaVersion":1,"packName":"P","macros":[{"label":"M","lineEnding":"TAB"}]}"""
+        )
+        for (raw in badPacks) {
+            assertTrue("Expected decode rejection for $raw", PresetPackCodec.decode(raw).isFailure)
+        }
     }
 }

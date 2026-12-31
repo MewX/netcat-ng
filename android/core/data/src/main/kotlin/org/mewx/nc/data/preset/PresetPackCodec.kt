@@ -171,7 +171,7 @@ object PresetPackCodec {
             val isDefaultPort = (scheme == "https" && uri.port == 443) || (scheme == "http" && uri.port == 80)
             val portPart = if (uri.port > 0 && !isDefaultPort) ":${uri.port}" else ""
             val rawPath = uri.rawPath.orEmpty()
-            val cleanPath = if (rawPath.length > 1) rawPath.trimEnd('/') else rawPath
+            val cleanPath = rawPath.trimEnd('/')
             val queryPart = uri.rawQuery?.takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
             "$scheme://$host$portPart$cleanPath$queryPart"
         }.getOrDefault(trimmed.trimEnd('/'))
@@ -206,7 +206,7 @@ object PresetPackCodec {
                 "HTTPS_URL" -> {
                     val url = src.url
                     require(!url.isNullOrBlank()) { "HTTPS source '${src.name}' requires 'url'" }
-                    DefaultRemoteSourceFetcher.validateDownloadUrl(url)
+                    DefaultRemoteSourceFetcher.validateHttpsOrLoopbackUrl(url)
                 }
                 else -> throw IllegalArgumentException("Unsupported remoteSource kind '${src.kind}' on '${src.name}'")
             }
@@ -217,14 +217,37 @@ object PresetPackCodec {
             for (step in flow.steps) {
                 val parsed = runCatching { FlowStepType.valueOf(step.type.uppercase()) }.getOrNull()
                     ?: throw IllegalArgumentException("Unknown flow step type '${step.type}' in flow '${flow.name}'")
-                if (parsed == FlowStepType.DELAY_MS) {
-                    require(step.durationMs >= 0L) { "Delay durationMs must be >= 0" }
+                when (parsed) {
+                    FlowStepType.DELAY_MS -> require(step.durationMs >= 0L) { "Delay durationMs must be >= 0" }
+                    FlowStepType.WAIT_FOR_PORT -> require(step.timeoutSec > 0) { "WAIT_FOR_PORT timeoutSec must be > 0" }
+                    FlowStepType.SEND_SOURCE -> require(!step.sourceId.isNullOrBlank()) {
+                        "SEND_SOURCE step in flow '${flow.name}' requires non-blank sourceId"
+                    }
+                    FlowStepType.SEND_PACKET -> {
+                        val fmt = step.format.uppercase()
+                        require(fmt == "UTF8" || fmt == "HEX") {
+                            "Unsupported packet format '${step.format}' in flow '${flow.name}'"
+                        }
+                        if (fmt == "HEX" && step.payload.isNotBlank()) {
+                            org.mewx.nc.engine.HexCodec.decode(step.payload)
+                        }
+                        val proto = step.protocol.uppercase()
+                        require(proto == "TCP" || proto == "UDP") {
+                            "Unsupported packet protocol '${step.protocol}' in flow '${flow.name}'"
+                        }
+                    }
                 }
             }
         }
 
         for (macro in pack.macros) {
             require(macro.label.isNotBlank()) { "Macro label must not be blank" }
+            val fmt = macro.format.uppercase()
+            require(fmt == "UTF8" || fmt == "HEX") { "Unsupported macro format '${macro.format}' on '${macro.label}'" }
+            val le = macro.lineEnding.uppercase()
+            require(le in setOf("LF", "CRLF", "CR", "NONE")) {
+                "Unsupported macro lineEnding '${macro.lineEnding}' on '${macro.label}'"
+            }
         }
     }
 
@@ -506,7 +529,9 @@ object PresetPackCodec {
             if (isGenericAssetPattern(dtoPattern) || requiredStemTokens.isEmpty()) {
                 true
             } else {
-                val haystack = "${cur.name} ${cur.tag} ${cur.uriOrUrl}".lowercase()
+                // Trap: Exclude cur.uriOrUrl from the haystack! Shared repos (e.g. "phantomptr/ps5drive")
+                // contain one platform's name in the repo slug and would falsely match a manual PS4 source.
+                val haystack = "${cur.name} ${cur.tag}".lowercase()
                 requiredStemTokens.all { token -> haystack.contains(token) }
             }
         }

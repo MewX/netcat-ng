@@ -208,7 +208,9 @@ class AppPreferencesStore(
             hasDownloadedGithubSources: Boolean
         ): Boolean {
             if (!enabled || !hasDownloadedGithubSources) return false
-            if (lastCheckMs <= 0L) return true
+            // Trap: Guard against backward NTP clock correction (nowMs < lastCheckMs) so daily
+            // update checks are never locked out until the wall clock catches up.
+            if (lastCheckMs <= 0L || nowMs < lastCheckMs) return true
             return (nowMs - lastCheckMs) >= DAILY_UPDATE_CHECK_INTERVAL_MS
         }
 
@@ -219,7 +221,7 @@ class AppPreferencesStore(
             hasAutoUpdatablePresets: Boolean
         ): Boolean {
             if (!enabled || !hasAutoUpdatablePresets) return false
-            if (lastSyncMs <= 0L) return true
+            if (lastSyncMs <= 0L || nowMs < lastSyncMs) return true
             return (nowMs - lastSyncMs) >= DAILY_UPDATE_CHECK_INTERVAL_MS
         }
 
