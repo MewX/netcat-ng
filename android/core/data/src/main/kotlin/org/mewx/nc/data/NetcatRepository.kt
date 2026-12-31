@@ -5,7 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import org.mewx.nc.data.db.BinarySourceEntity
 import org.mewx.nc.data.db.BinarySourceKind
 import org.mewx.nc.data.db.EndpointEntity
@@ -27,6 +29,11 @@ import org.mewx.nc.data.preset.PresetPackCodec
 import org.mewx.nc.data.preset.PresetPackDiff
 import org.mewx.nc.data.preset.PresetPackV1
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.UUID
 
 data class SafFileMetadata(
@@ -169,6 +176,93 @@ class NetcatRepository(
         )
         db.binarySourceDao().upsert(entity)
         return entity
+    }
+
+    /**
+     * Saves an externally shared (`ACTION_SEND`) file [uri] into the Binary Sources library.
+     *
+     * Trap: external apps almost always share temporary `FileProvider` URIs whose read grant
+     * expires when our process exits, so `takePersistableUriPermission` throws `SecurityException`.
+     * Whenever the URI cannot be persisted, we copy the bytes into app-managed non-executable
+     * storage under `storageRootDir/<id>/shared/` so the saved source stays readable across
+     * restarts and is automatically cleaned up by [deleteBinarySources].
+     */
+    suspend fun addSharedFileSource(
+        uri: Uri,
+        customLabel: String? = null,
+        tag: String = "Local"
+    ): BinarySourceEntity = withContext(Dispatchers.IO) {
+        val meta = inspectSafUri(context, uri)
+        val persistable = uri.scheme.equals("content", ignoreCase = true) && runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }.isSuccess
+
+        val sourceId = "saf-${UUID.randomUUID()}"
+        val entity = if (persistable) {
+            BinarySourceEntity(
+                id = sourceId,
+                name = customLabel?.takeIf { it.isNotBlank() } ?: meta.displayName,
+                kind = BinarySourceKind.LOCAL_SAF.name,
+                tag = tag,
+                uriOrUrl = uri.toString(),
+                resolvedFileName = meta.displayName,
+                sizeBytes = meta.sizeBytes,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        } else {
+            val safeName = meta.displayName
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trim('_')
+                .ifBlank { "shared.bin" }
+            val destDir = File(storageRootDir, "$sourceId/shared").apply { mkdirs() }
+            val tempFile = File(destDir, "$safeName.part")
+            val destFile = File(destDir, safeName)
+            val digest = MessageDigest.getInstance("SHA-256")
+            var copiedBytes = 0L
+            try {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to read shared file '${meta.displayName}'")
+                input.use { ins ->
+                    FileOutputStream(tempFile).use { fos ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            if (n > 0) {
+                                fos.write(buf, 0, n)
+                                digest.update(buf, 0, n)
+                                copiedBytes += n
+                            }
+                        }
+                        fos.flush()
+                    }
+                }
+                tempFile.setExecutable(false, false)
+                Files.move(tempFile.toPath(), destFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                destFile.setExecutable(false, false)
+            } catch (t: Throwable) {
+                runCatching { tempFile.delete() }
+                throw t
+            }
+            val sha256Hex = digest.digest().joinToString("") { "%02x".format(it) }
+            BinarySourceEntity(
+                id = sourceId,
+                name = customLabel?.takeIf { it.isNotBlank() } ?: meta.displayName,
+                kind = BinarySourceKind.LOCAL_SAF.name,
+                tag = tag,
+                uriOrUrl = Uri.fromFile(destFile).toString(),
+                resolvedFileName = meta.displayName,
+                cachedBlobPath = destFile.absolutePath,
+                sizeBytes = copiedBytes,
+                sha256Hex = sha256Hex,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        }
+        db.binarySourceDao().upsert(entity)
+        entity
     }
 
     // Flows
@@ -940,7 +1034,11 @@ class NetcatRepository(
         }
 
         fun inspectSafUri(context: Context, uri: Uri): SafFileMetadata {
-            var name = uri.lastPathSegment?.substringAfterLast('/') ?: "binary.bin"
+            var name = uri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.takeIf { it.isNotBlank() }
+                ?: "binary.bin"
             var size = -1L
             runCatching {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
@@ -956,6 +1054,12 @@ class NetcatRepository(
                             }
                         }
                     }
+            }
+            if (size < 0L && uri.scheme.equals("file", ignoreCase = true)) {
+                uri.path?.let(::File)?.takeIf { it.isFile }?.let { f ->
+                    size = f.length()
+                    if (name == "binary.bin" && f.name.isNotBlank()) name = f.name
+                }
             }
             return SafFileMetadata(name, size)
         }

@@ -42,4 +42,10 @@ object NetcatTestTags {
     // Hosts & LAN Discovery
     const val HOSTS_ADD_ENDPOINT_BTN = "hosts_add_endpoint_btn"
     const val LAN_SCAN_BTN = "lan_scan_btn"
+
+    // Incoming share bottom sheet
+    const val SHARE_SHEET_ENDPOINTS_ROW = "share_sheet_endpoints_row"
+    const val SHARE_SHEET_SAVE_BTN = "share_sheet_save_btn"
+    const val SHARE_SHEET_STREAM_BTN = "share_sheet_stream_btn"
+    fun shareEndpointChip(endpointId: String): String = "share_endpoint_$endpointId"
 }

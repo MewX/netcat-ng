@@ -11,7 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -20,13 +24,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mewx.nc.data.prefs.AppPreferencesStore
@@ -55,14 +62,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIncomingIntent(intent)
+        // Trap: only consume ACTION_SEND on a fresh launch, never on configuration-change
+        // recreation or Recents relaunch (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY).
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
         val container = (application as NetcatApplication).container
 
         setContent {
             NetcatRootApp(
                 container = container,
                 incomingShareFlow = incomingShareUri,
-                onClearIncomingShare = { incomingShareUri.value = null }
+                onClearIncomingShare = { clearIncomingShare() }
             )
         }
     }
@@ -73,14 +84,30 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
-    private fun handleIncomingIntent(intent: Intent?) {
+    private fun clearIncomingShare() {
+        incomingShareUri.value = null
+        // Clear the Activity's stored ACTION_SEND intent so later process/config restores
+        // cannot re-open a dismissed share sheet.
         if (intent?.action == Intent.ACTION_SEND) {
-            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setIntent(Intent(this, MainActivity::class.java))
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        if (intent.action == Intent.ACTION_SEND) {
+            val extraUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             } else {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
             }
+            val clipUri: Uri? = intent.clipData
+                ?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)
+                ?.uri
+            val uri = extraUri ?: clipUri
             if (uri != null) {
                 incomingShareUri.value = uri
             }
@@ -94,7 +121,8 @@ private fun NetcatRootApp(
     incomingShareFlow: MutableStateFlow<Uri?>,
     onClearIncomingShare: () -> Unit
 ) {
-    val settings by container.settingsState.collectAsState()
+    val loadedSettings by container.loadedSettingsState.collectAsState()
+    val settings = loadedSettings ?: AppSettingsState()
     val endpoints by container.endpointsState.collectAsState()
     val sources by container.binarySourcesState.collectAsState()
     val flows by container.flowsState.collectAsState()
@@ -112,13 +140,14 @@ private fun NetcatRootApp(
     // Silent app-level daily background refresh for URL-subscribed Preset Packs (ETag / 304).
     // Updates only saved preset blueprints and badges — NEVER touches existing Stream library items.
     LaunchedEffect(
+        loadedSettings != null,
         settings.onboardingCompleted,
         settings.autoCheckUpdatesDaily,
         settings.lastPresetAutoSyncMs,
         hasAutoUpdatablePresets,
         lifecycleOwner
     ) {
-        if (!settings.onboardingCompleted) return@LaunchedEffect
+        if (loadedSettings == null || !settings.onboardingCompleted) return@LaunchedEffect
         if (!AppPreferencesStore.shouldRunDailyPresetAutoSync(
                 enabled = settings.autoCheckUpdatesDaily,
                 lastSyncMs = settings.lastPresetAutoSyncMs,
@@ -149,10 +178,13 @@ private fun NetcatRootApp(
         }
     }
 
-    var selectedTab by remember { mutableStateOf(NetcatTab.STREAM) }
-    var showSettings by remember { mutableStateOf(false) }
+    var selectedTabName by rememberSaveable { mutableStateOf(NetcatTab.STREAM.name) }
+    val selectedTab = remember(selectedTabName) {
+        NetcatTab.entries.firstOrNull { it.name == selectedTabName } ?: NetcatTab.STREAM
+    }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     val streamListState = rememberLazyListState()
-    var hostsSubTab by remember { mutableIntStateOf(0) }
+    var hostsSubTab by rememberSaveable { mutableIntStateOf(0) }
     var showGlobalImportDialog by remember { mutableStateOf(false) }
     var pendingGlobalImport by remember { mutableStateOf<PendingPresetImport?>(null) }
 
@@ -165,9 +197,9 @@ private fun NetcatRootApp(
         showSettings = false
     }
     BackHandler(
-        enabled = settings.onboardingCompleted && !showSettings && effectiveTab != NetcatTab.STREAM
+        enabled = loadedSettings != null && settings.onboardingCompleted && !showSettings && effectiveTab != NetcatTab.STREAM
     ) {
-        selectedTab = NetcatTab.STREAM
+        selectedTabName = NetcatTab.STREAM.name
     }
 
     val importPresetLauncher = rememberLauncherForActivityResult(
@@ -175,23 +207,36 @@ private fun NetcatRootApp(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val raw = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
-                if (!raw.isNullOrBlank()) {
-                    PresetPackCodec.decode(raw).fold(
-                        onSuccess = { decoded ->
-                            pendingGlobalImport = PendingPresetImport(pack = decoded, rawJson = raw)
-                        },
-                        onFailure = {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.toast_preset_invalid, it.message.orEmpty()),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    )
+                val readResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }
                 }
+                readResult.fold(
+                    onSuccess = { raw ->
+                        if (raw.isNullOrBlank()) {
+                            showToast(context.getString(R.string.toast_preset_empty), Toast.LENGTH_LONG)
+                        } else {
+                            PresetPackCodec.decode(raw).fold(
+                                onSuccess = { decoded ->
+                                    pendingGlobalImport = PendingPresetImport(pack = decoded, rawJson = raw)
+                                },
+                                onFailure = {
+                                    showToast(
+                                        context.getString(R.string.toast_preset_invalid, it.message.orEmpty()),
+                                        Toast.LENGTH_LONG
+                                    )
+                                }
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        showToast(
+                            context.getString(R.string.toast_preset_invalid, err.message.orEmpty()),
+                            Toast.LENGTH_LONG
+                        )
+                    }
+                )
             }
         }
     }
@@ -201,6 +246,16 @@ private fun NetcatRootApp(
         themeStyle = settings.themeStyle
     ) {
         when {
+            loadedSettings == null -> {
+                // Hold a blank themed surface during the brief initial DataStore load so
+                // returning users never see a 1-frame flash of OnboardingScreen on cold start.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                )
+            }
+
             !settings.onboardingCompleted -> {
                 OnboardingScreen(
                     initialWorkspaceMode = settings.workspaceMode,
@@ -270,7 +325,7 @@ private fun NetcatRootApp(
                 NetcatAppShell(
                     enabledModules = settings.enabledModules,
                     selectedTab = selectedTab,
-                    onSelectTab = { selectedTab = it }
+                    onSelectTab = { selectedTabName = it.name }
                 ) { tab ->
                     when (tab) {
                         NetcatTab.STREAM -> StreamScreen(
@@ -296,7 +351,7 @@ private fun NetcatRootApp(
                             subTab = hostsSubTab,
                             onSelectSubTab = { hostsSubTab = it },
                             onOpenSettings = { showSettings = true },
-                            onJumpToStream = { selectedTab = NetcatTab.STREAM }
+                            onJumpToStream = { selectedTabName = NetcatTab.STREAM.name }
                         )
                     }
                 }
@@ -346,12 +401,14 @@ private fun NetcatRootApp(
                             etag = activeGlobalImport.etag
                         ).fold(
                             onSuccess = { s ->
-                                if (hadNoEndpoints) {
-                                    epIdxs.minOrNull()?.let { firstIdx ->
+                                if (hadNoEndpoints && s.endpointsCount > 0) {
+                                    val firstExplicitId = epIdxs.minOrNull()?.let { firstIdx ->
                                         activeGlobalImport.pack.endpoints.getOrNull(firstIdx)?.id
                                             ?.takeIf { it.isNotBlank() }
-                                            ?.let { container.repository.setSelectedEndpointId(it) }
                                     }
+                                    val autoSelectId = firstExplicitId
+                                        ?: container.repository.endpoints.first().firstOrNull()?.id
+                                    autoSelectId?.let { container.repository.setSelectedEndpointId(it) }
                                 }
                                 showToast(
                                     context.getString(
@@ -385,10 +442,12 @@ private fun NetcatRootApp(
                             etag = activeGlobalImport.etag
                         ).fold(
                             onSuccess = { s ->
-                                if (hadNoEndpoints) {
-                                    activeGlobalImport.pack.endpoints.firstOrNull()?.id
+                                if (hadNoEndpoints && s.endpointsCount > 0) {
+                                    val firstExplicitId = activeGlobalImport.pack.endpoints.firstOrNull()?.id
                                         ?.takeIf { it.isNotBlank() }
-                                        ?.let { container.repository.setSelectedEndpointId(it) }
+                                    val autoSelectId = firstExplicitId
+                                        ?: container.repository.endpoints.first().firstOrNull()?.id
+                                    autoSelectId?.let { container.repository.setSelectedEndpointId(it) }
                                 }
                                 showToast(
                                     context.getString(
@@ -441,10 +500,11 @@ private fun NetcatRootApp(
         }
 
         val activeShareUri = sharedUri
-        if (activeShareUri != null && settings.onboardingCompleted) {
+        if (activeShareUri != null && loadedSettings != null && settings.onboardingCompleted) {
             IncomingShareSheet(
                 sharedUri = activeShareUri,
                 endpoints = endpoints,
+                selectedEndpointId = settings.selectedEndpointId,
                 onStreamNow = { ep, name, size ->
                     val started = container.transferCoordinator.sendSharedUri(
                         endpoint = ep,
@@ -460,14 +520,25 @@ private fun NetcatRootApp(
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    selectedTab = NetcatTab.STREAM
+                    selectedTabName = NetcatTab.STREAM.name
                     onClearIncomingShare()
                 },
                 onSaveToSources = {
                     scope.launch {
-                        val added = container.repository.addSafFileSource(activeShareUri)
-                        Toast.makeText(context, context.getString(R.string.toast_saved_to_sources, added.name), Toast.LENGTH_SHORT).show()
-                        onClearIncomingShare()
+                        runCatching {
+                            container.repository.addSharedFileSource(activeShareUri)
+                        }.fold(
+                            onSuccess = { added ->
+                                showToast(context.getString(R.string.toast_saved_to_sources, added.name))
+                                onClearIncomingShare()
+                            },
+                            onFailure = { err ->
+                                showToast(
+                                    err.message ?: context.getString(R.string.toast_preset_empty),
+                                    Toast.LENGTH_LONG
+                                )
+                            }
+                        )
                     }
                 },
                 onDismiss = onClearIncomingShare

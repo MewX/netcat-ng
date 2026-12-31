@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -60,7 +61,12 @@ class AppContainer(
 
     // Hot app-scoped StateFlows keep the latest DB/DataStore snapshot in memory across tab
     // switches and Settings visits so returning to Stream/Hosts NEVER flashes empty placeholders.
-    val settingsState: StateFlow<AppSettingsState> = repository.settings
+    // Trap: loadedSettingsState starts as null until DataStore completes its first read, preventing
+    // MainActivity from flashing OnboardingScreen on cold start for returning users.
+    val loadedSettingsState: StateFlow<AppSettingsState?> = repository.settings
+        .stateIn(appScope, SharingStarted.Eagerly, null)
+    val settingsState: StateFlow<AppSettingsState> = loadedSettingsState
+        .filterNotNull()
         .stateIn(appScope, SharingStarted.Eagerly, AppSettingsState())
     val endpointsState: StateFlow<List<EndpointEntity>> = repository.endpoints
         .stateIn(appScope, SharingStarted.Eagerly, emptyList())

@@ -25,17 +25,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.mewx.nc.R
 import org.mewx.nc.data.NetcatRepository
+import org.mewx.nc.data.SafFileMetadata
 import org.mewx.nc.data.db.EndpointEntity
 import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,13 +49,32 @@ import org.mewx.nc.ui.theme.MonoTelemetryStyle
 fun IncomingShareSheet(
     sharedUri: Uri,
     endpoints: List<EndpointEntity>,
+    selectedEndpointId: String? = null,
     onStreamNow: (EndpointEntity, String, Long) -> Unit,
     onSaveToSources: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val meta = remember(sharedUri) { NetcatRepository.inspectSafUri(context, sharedUri) }
-    var selectedEp by remember(endpoints) { mutableStateOf(endpoints.firstOrNull()) }
+    val initialMeta = remember(sharedUri) {
+        SafFileMetadata(
+            displayName = sharedUri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.takeIf { it.isNotBlank() }
+                ?: "binary.bin",
+            sizeBytes = -1L
+        )
+    }
+    val meta by produceState(initialValue = initialMeta, key1 = sharedUri) {
+        value = withContext(Dispatchers.IO) {
+            NetcatRepository.inspectSafUri(context, sharedUri)
+        }
+    }
+    var selectedEp by remember(endpoints, selectedEndpointId) {
+        mutableStateOf(
+            endpoints.firstOrNull { it.id == selectedEndpointId } ?: endpoints.firstOrNull()
+        )
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -65,7 +90,7 @@ fun IncomingShareSheet(
                 Column {
                     Text(meta.displayName, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = HexCodec.formatBytesReadable(meta.sizeBytes),
+                        text = if (meta.sizeBytes >= 0L) HexCodec.formatBytesReadable(meta.sizeBytes) else "…",
                         style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -80,9 +105,13 @@ fun IncomingShareSheet(
                 )
             } else {
                 Text(stringResource(R.string.share_stream_to), style = MaterialTheme.typography.labelLarge)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(endpoints.take(6), key = { it.id }) { ep ->
+                LazyRow(
+                    modifier = Modifier.testTag(NetcatTestTags.SHARE_SHEET_ENDPOINTS_ROW),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(endpoints, key = { it.id }) { ep ->
                         AssistChip(
+                            modifier = Modifier.testTag(NetcatTestTags.shareEndpointChip(ep.id)),
                             onClick = { selectedEp = ep },
                             label = {
                                 Text(if (selectedEp?.id == ep.id) "✓ ${ep.name} :${ep.port}" else "${ep.name} :${ep.port}")
@@ -95,14 +124,18 @@ fun IncomingShareSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = onSaveToSources,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(NetcatTestTags.SHARE_SHEET_SAVE_BTN)
                 ) {
                     Text(stringResource(R.string.share_save_to_sources))
                 }
                 Button(
                     enabled = selectedEp != null,
                     onClick = { selectedEp?.let { onStreamNow(it, meta.displayName, meta.sizeBytes) } },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(NetcatTestTags.SHARE_SHEET_STREAM_BTN),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
