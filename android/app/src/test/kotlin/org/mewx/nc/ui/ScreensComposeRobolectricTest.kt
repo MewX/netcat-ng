@@ -3,15 +3,18 @@ package org.mewx.nc.ui
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import org.mewx.nc.ui.NetcatTestTags
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -121,11 +124,14 @@ class ScreensComposeRobolectricTest {
         assertEquals(DarkModePreference.DARK, selectedDark)
 
         composeRule.onNodeWithText("Daily update check").performScrollTo().assertIsDisplayed()
+        // Toggle the last Switch (Daily update check) and assert callback fires with false
+        composeRule.onAllNodes(isToggleable()).onLast().performScrollTo().performClick()
+        assertEquals(false, autoCheckToggled)
+
         composeRule.onNodeWithText("Privacy Policy").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Report a Bug").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open Source Licenses (Apache-2.0)").performScrollTo().performClick()
         composeRule.onNodeWithText("Close").performClick()
-        assertTrue(autoCheckToggled == null || autoCheckToggled == false)
     }
 
     @Test
@@ -219,6 +225,14 @@ class ScreensComposeRobolectricTest {
         composeRule.onNodeWithText("9021").performTextClearance()
         composeRule.onNodeWithText("Local Listen Port (1024–65535)").performTextInput("80")
         composeRule.onNodeWithText("Ports < 1024 require root on Android (use 1024–65535)").assertIsDisplayed()
+
+        // Restore valid port, tap QR button, and verify QR dialog actually opens!
+        composeRule.onNodeWithTag(NetcatTestTags.LISTEN_PORT_INPUT).performTextClearance()
+        composeRule.onNodeWithTag(NetcatTestTags.LISTEN_PORT_INPUT).performTextInput("9021")
+        composeRule.onNodeWithTag(NetcatTestTags.LISTEN_QR_BTN).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Listener Command QR").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
     }
 
     @Test

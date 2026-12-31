@@ -356,7 +356,9 @@ fun HostsScreen(
                                                         is ProbeResult.Reachable -> context.getString(R.string.toast_ping_open, ep.host, ep.port, res.rttMs)
                                                         is ProbeResult.Unreachable -> context.getString(R.string.toast_ping_unreachable, res.reason)
                                                     }
-                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    // Trap: after suspending on Room's updateEndpointRtt, unconfined dispatchers
+                                                    // may resume on Room's background executor, where raw Toast.makeText crashes.
+                                                    showToast(msg)
                                                 } finally {
                                                     pingingEndpointIds = pingingEndpointIds - ep.id
                                                 }

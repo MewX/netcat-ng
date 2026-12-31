@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.rules.ExternalResource
 import org.mewx.nc.AppContainer
 import org.mewx.nc.NetcatApplication
@@ -88,7 +90,14 @@ class TestAppRule(
     }
 
     override fun after() {
-        runCatching { container.close() }
+        // Trap: await appScope cancellation before closing the in-memory Room DB so hot
+        // stateIn(appScope) DAO collectors cannot throw "connection pool has been closed" on
+        // Dispatchers.IO after the test ends.
+        runCatching {
+            runBlocking {
+                withTimeoutOrNull(2_000L) { container.closeAndJoinForTest() }
+            }
+        }
         runCatching { TransferForegroundService.cancelHandler = null }
         runCatching { db.close() }
         runCatching { dataStoreScope.cancel() }

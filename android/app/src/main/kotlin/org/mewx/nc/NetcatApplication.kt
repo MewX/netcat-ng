@@ -175,6 +175,12 @@ class AppContainer(
         terminalSession.close()
         networkBinder.close()
     }
+
+    @VisibleForTesting
+    internal suspend fun closeAndJoinForTest() {
+        close()
+        appScope.coroutineContext[kotlinx.coroutines.Job]?.join()
+    }
 }
 
 class NetcatApplication : Application() {

@@ -186,20 +186,51 @@ class TransferCoordinator(
     }
 
     fun cancelActive() {
-        // Trap: set cancel flag and release the single-flight lock BEFORE cancelling so:
-        // 1) the cancelling coroutine's finally block cannot clobber our "Cancelled" banner, and
-        // 2) an immediate user retry/follow-up transfer is not falsely rejected while socket
-        //    teardown unwinds (transferMutex still serializes the actual network I/O).
+        // Trap: set cancel flag and transition state to "Cancelled" BEFORE releasing the
+        // single-flight lock and cancelling the job so:
+        // 1) any in-flight IO progress callback via updateOwnedState() sees cancelledByUser=true
+        //    and cannot clobber "Cancelled" or resurrect an active phase,
+        // 2) an immediate follow-up transfer sees the cancelled state settle cleanly and is not
+        //    falsely rejected while socket teardown unwinds (transferMutex still serializes I/O).
         val flag = currentCancelFlag
         val job = currentJob
         val release = currentReleaseLock
         flag?.set(true)
-        release?.invoke()
-        job?.cancel()
-        TransferForegroundService.stop(appContext)
         _state.update {
             if (it.isActive) it.copy(phase = TransferPhase.FAILED, statusLine = "Cancelled", errorDetail = "Cancelled by user")
             else it
+        }
+        release?.invoke()
+        job?.cancel()
+        TransferForegroundService.stop(appContext)
+    }
+
+    /**
+     * Atomically updates [_state] only while [ownerJob] is still the active transfer and has not
+     * been cancelled by the user. Checking [cancelledByUser] inside the CAS lambda guarantees a
+     * concurrently cancelled transfer can never clobber the "Cancelled" banner or resurrect an
+     * active phase.
+     */
+    private inline fun updateOwnedState(
+        ownerJob: Job?,
+        cancelledByUser: AtomicBoolean,
+        crossinline transform: (ActiveTransferUiState) -> ActiveTransferUiState
+    ) {
+        _state.update { cur ->
+            if (cancelledByUser.get() || (ownerJob != null && currentJob !== ownerJob)) cur
+            else transform(cur)
+        }
+    }
+
+    private fun startOrUpdateServiceIfOwned(
+        ownerJob: Job?,
+        cancelledByUser: AtomicBoolean,
+        title: String,
+        detail: String,
+        progressPct: Int = -1
+    ) {
+        if (!cancelledByUser.get() && (ownerJob == null || currentJob === ownerJob)) {
+            TransferForegroundService.startOrUpdate(appContext, title, detail, progressPct)
         }
     }
 
@@ -634,18 +665,20 @@ class TransferCoordinator(
             try {
                 transferMutex.withLock {
                     if (cancelledByUser.get()) return@withLock
-                    TransferForegroundService.startOrUpdate(appContext, "Streaming ${source.name}", "Preparing → $targetStr")
+                    startOrUpdateServiceIfOwned(selfJob, cancelledByUser, "Streaming ${source.name}", "Preparing → $targetStr")
 
                     var touchedTarget = false
                     var terminalState: ActiveTransferUiState? = null
                     try {
-                        val resolved = resolveSourceStream(source)
+                        val resolved = resolveSourceStream(source) { transform ->
+                            updateOwnedState(selfJob, cancelledByUser, transform)
+                        }
                         val activeSource = resolved.updatedSource
                         val totalBytes = resolved.totalBytes
                         val opener = resolved.opener
                         val sentVersion = activeSource.activeVersionTag
                         val sentFileName = activeSource.resolvedFileName.takeIf { it.isNotBlank() }
-                        _state.update { it.copy(versionTag = sentVersion, fileName = sentFileName) }
+                        updateOwnedState(selfJob, cancelledByUser) { it.copy(versionTag = sentVersion, fileName = sentFileName) }
 
                         touchedTarget = true
                         val eventFlow = if (advancedOptions.protocol == TransportProtocol.UDP) {
@@ -690,7 +723,7 @@ class TransferCoordinator(
                                 is TransferEvent.WaitingForPort -> {
                                     val frac = if (ev.timeoutMs > 0) (ev.elapsedMs.toFloat() / ev.timeoutMs).coerceIn(0f, 1f) else -1f
                                     val detail = "Waiting for $targetStr (attempt #${ev.attempt})…"
-                                    _state.update {
+                                    updateOwnedState(selfJob, cancelledByUser) {
                                         it.copy(
                                             phase = TransferPhase.WAITING_FOR_PORT,
                                             statusLine = detail,
@@ -699,10 +732,10 @@ class TransferCoordinator(
                                             progressFraction = frac
                                         )
                                     }
-                                    TransferForegroundService.startOrUpdate(appContext, "Waiting for port", detail)
+                                    startOrUpdateServiceIfOwned(selfJob, cancelledByUser, "Waiting for port", detail)
                                 }
                                 is TransferEvent.Connecting -> {
-                                    _state.update {
+                                    updateOwnedState(selfJob, cancelledByUser) {
                                         it.copy(
                                             phase = TransferPhase.PREPARING,
                                             statusLine = "Connecting to $targetStr…",
@@ -720,7 +753,7 @@ class TransferCoordinator(
                                     } else {
                                         HexCodec.formatBytesReadable(ev.bytesSent)
                                     }
-                                    _state.update {
+                                    updateOwnedState(selfJob, cancelledByUser) {
                                         it.copy(
                                             phase = TransferPhase.STREAMING,
                                             statusLine = "Streaming to $targetStr",
@@ -731,10 +764,10 @@ class TransferCoordinator(
                                             bytesLabel = bytesTxt
                                         )
                                     }
-                                    TransferForegroundService.startOrUpdate(appContext, "Streaming ${activeSource.name}", "$bytesTxt • $speed", pct)
+                                    startOrUpdateServiceIfOwned(selfJob, cancelledByUser, "Streaming ${activeSource.name}", "$bytesTxt • $speed", pct)
                                 }
                                 is TransferEvent.WaitingReply -> {
-                                    _state.update { it.copy(statusLine = "EOF sent (half-closed) • awaiting reply…", progressFraction = 1f) }
+                                    updateOwnedState(selfJob, cancelledByUser) { it.copy(statusLine = "EOF sent (half-closed) • awaiting reply…", progressFraction = 1f) }
                                 }
                                 is TransferEvent.Completed -> lastCompleted = ev
                                 is TransferEvent.Failed -> lastFailure = ev
@@ -938,7 +971,7 @@ class TransferCoordinator(
             try {
                 transferMutex.withLock {
                     if (cancelledByUser.get()) return@withLock
-                    TransferForegroundService.startOrUpdate(appContext, "Flow: ${flowWithSteps.flow.name}", "Preparing…")
+                    startOrUpdateServiceIfOwned(selfJob, cancelledByUser, "Flow: ${flowWithSteps.flow.name}", "Preparing…")
 
                     // Record targets per step and only add to touchedTargets once FlowRunner
                     // actually starts that step, so prep failures never block target probes.
@@ -966,7 +999,9 @@ class TransferCoordinator(
                                     stepTargets[idx] = ep.host to ep.port
                                     val src = step.sourceId?.let { sourcesById[it] }
                                         ?: error("Step ${idx + 1} references missing source '${step.sourceId}'")
-                                    val resolved = resolveSourceStream(src)
+                                    val resolved = resolveSourceStream(src) { transform ->
+                                        updateOwnedState(selfJob, cancelledByUser, transform)
+                                    }
                                     resolved.updatedSource.resolvedFileName.takeIf { it.isNotBlank() }?.let { fn ->
                                         stepFileNames[idx] = fn
                                     }
@@ -1017,7 +1052,7 @@ class TransferCoordinator(
                                 is FlowRunEvent.StepStarted -> {
                                     stepTargets[ev.stepIndex]?.let { touchedTargets += it }
                                     val line = "Step ${ev.stepIndex + 1}/${ev.totalSteps}: ${ev.label}"
-                                    _state.update {
+                                    updateOwnedState(selfJob, cancelledByUser) {
                                         it.copy(
                                             phase = TransferPhase.RUNNING_FLOW,
                                             statusLine = line,
@@ -1027,19 +1062,19 @@ class TransferCoordinator(
                                             progressFraction = -1f
                                         )
                                     }
-                                    TransferForegroundService.startOrUpdate(appContext, flowWithSteps.flow.name, line)
+                                    startOrUpdateServiceIfOwned(selfJob, cancelledByUser, flowWithSteps.flow.name, line)
                                 }
                                 is FlowRunEvent.StepProgress -> {
                                     val line = "Step ${ev.stepIndex + 1}/${ev.totalSteps} • ${ev.detail}"
-                                    _state.update {
+                                    updateOwnedState(selfJob, cancelledByUser) {
                                         it.copy(statusLine = line, progressFraction = ev.fraction)
                                     }
                                     val pct = if (ev.fraction >= 0f) (ev.fraction * 100).toInt() else -1
-                                    TransferForegroundService.startOrUpdate(appContext, flowWithSteps.flow.name, line, pct)
+                                    startOrUpdateServiceIfOwned(selfJob, cancelledByUser, flowWithSteps.flow.name, line, pct)
                                 }
                                 is FlowRunEvent.StepCompleted -> {
                                     flowBytesSent += ev.result.bytesTransferred
-                                    _state.update {
+                                    updateOwnedState(selfJob, cancelledByUser) {
                                         it.copy(
                                             sha256Hex = ev.result.sha256Hex ?: it.sha256Hex,
                                             bytesLabel = if (flowBytesSent > 0L) HexCodec.formatBytesReadable(flowBytesSent) else it.bytesLabel
@@ -1144,7 +1179,10 @@ class TransferCoordinator(
         val opener: () -> java.io.InputStream
     )
 
-    private suspend fun resolveSourceStream(source: BinarySourceEntity): ResolvedStream {
+    private suspend fun resolveSourceStream(
+        source: BinarySourceEntity,
+        updateState: ((ActiveTransferUiState) -> ActiveTransferUiState) -> Unit
+    ): ResolvedStream {
         return when (source.kindEnum()) {
             BinarySourceKind.LOCAL_SAF -> {
                 val uri = Uri.parse(source.uriOrUrl)
@@ -1170,13 +1208,13 @@ class TransferCoordinator(
             BinarySourceKind.GITHUB_RELEASE, BinarySourceKind.HTTPS_URL -> {
                 val hasCached = source.cachedBlobPath?.let { File(it) }?.let { it.isFile && it.length() > 0L } == true
                 if (!hasCached) {
-                    _state.update {
+                    updateState {
                         it.copy(statusLine = "Downloading ${source.activeVersionTag ?: "latest"} (${source.uriOrUrl})…")
                     }
                 }
                 val (updated, blobFile) = versionManager.ensurePinnedBlobReady(source) { read, total ->
                     val frac = if (total > 0L) (read.toFloat() / total.toFloat()).coerceIn(0f, 1f) else -1f
-                    _state.update {
+                    updateState {
                         it.copy(
                             statusLine = "Downloading ${source.name} (${HexCodec.formatBytesReadable(read)})…",
                             progressFraction = frac
