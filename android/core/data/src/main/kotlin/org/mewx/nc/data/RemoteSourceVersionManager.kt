@@ -261,7 +261,9 @@ class RemoteSourceVersionManager(
         // 3. Inspect our exact pinned tag inside the fetched release window
         val pinnedRel = releases.firstOrNull { it.tagName == currentTag }
         if (pinnedRel != null) {
-            val pinnedAsset = selectPreferredAsset(pinnedRel.matchingAssets, pinnedRel.allAssets, source.assetPattern)
+            // Prefer exact resolvedFileName match so a user pinned to `tool-alt.elf` with a broad
+            // pattern (`*tool*.elf`) is never falsely compared against shorter `tool.elf`.
+            val pinnedAsset = selectPinnedAssetOnRelease(pinnedRel, source.resolvedFileName, source.assetPattern)
             if (pinnedAsset == null) {
                 // Release tag still exists, but the matching binary asset was deleted from it!
                 return markUpstreamUnavailable(
@@ -438,7 +440,12 @@ class RemoteSourceVersionManager(
     ): Pair<BinarySourceEntity, File> {
         val existingFile = source.cachedBlobPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
         if (existingFile != null) {
-            return source to existingFile
+            // Trap: Never blindly stream an on-disk cached file without checking recorded size & SHA-256.
+            // A truncated or corrupted blob on disk must be purged and re-fetched via TOFU verification.
+            if (verifyLocalBlobIntegrity(existingFile, source.sizeBytes, source.sha256Hex)) {
+                return source to existingFile
+            }
+            runCatching { existingFile.delete() }
         }
 
         // If previously flagged as transferred and uncached, block download until user explicitly trusts or repoints
@@ -455,16 +462,18 @@ class RemoteSourceVersionManager(
 
         return when (source.kindEnum()) {
             BinarySourceKind.HTTPS_URL -> runGuardingUpstreamHttp(source) {
+                val resolvedName = source.resolvedFileName.ifBlank { deriveFileNameFromUrl(source.uriOrUrl) }
                 val dest = downloadIntoHashKeyedPath(
                     sourceId = source.id,
                     tagName = "direct",
-                    fileName = source.resolvedFileName.ifBlank { "payload.blob" },
+                    fileName = resolvedName,
                     url = source.uriOrUrl,
                     expectedTrustedSha256 = source.sha256Hex,
                     onMismatch = null,
                     onProgress = onProgress
                 )
                 val updated = source.copy(
+                    resolvedFileName = resolvedName,
                     resolvedDownloadUrl = source.uriOrUrl,
                     cachedBlobPath = dest.file.absolutePath,
                     sizeBytes = dest.bytesDownloaded,
@@ -640,6 +649,20 @@ class RemoteSourceVersionManager(
                 }
                 val rel = pickNewestUsableRelease(releases, source.assetPattern)
                     ?: throw IOException("No public releases with downloadable assets found in ${source.uriOrUrl}")
+                val trimmedPattern = source.assetPattern.trim()
+                val explicitPattern = trimmedPattern.isNotEmpty() && trimmedPattern != "*"
+                if (explicitPattern) {
+                    val directMatched = rel.allAssets.filter {
+                        DefaultRemoteSourceFetcher.matchesAssetPattern(it.name, trimmedPattern)
+                    }
+                    // Trap: On initial download with an explicit assetPattern (e.g. "ps4drive.elf"),
+                    // never silently fall back to an unrelated single binary and overwrite assetPattern.
+                    if (directMatched.isEmpty()) {
+                        throw IOException(
+                            "No release asset matched '${source.assetPattern}' in ${rel.repo} (${rel.tagName})"
+                        )
+                    }
+                }
                 val primaryCandidates = primarySelectableCandidates(rel, source.assetPattern)
                 if (primaryCandidates.size > 1) {
                     throw MultiplePayloadAssetsException(
@@ -818,45 +841,54 @@ class RemoteSourceVersionManager(
             digest = source.latestAvailableSha256Hex?.let { "sha256:$it" }
         )
 
-        if (isCrossTagUpgrade) {
-            val releases = runCatching {
-                fetcher.listGithubReleases(source.uriOrUrl, source.assetPattern, perPage = PICKER_RELEASE_PAGE_SIZE)
-            }.getOrNull()
-            if (!releases.isNullOrEmpty()) {
-                detectTransferredRepo(source.uriOrUrl, releases)?.let { transferredTo ->
-                    val outcome = markRepoTransferred(source, transferredTo, nowMs(), hasLocalCopy = hasUsableLocalCopy(source))
-                    throw RepoOwnershipTransferredException(
-                        configuredRepo = outcome.configuredRepo,
-                        redirectedRepo = outcome.redirectedRepo,
-                        ownerChanged = outcome.ownerChanged,
-                        hasLocalCopy = outcome.hasLocalCopy
-                    )
-                }
-                val targetRel = releases.firstOrNull { it.tagName == targetTag }
-                val pinnedRel = releases.firstOrNull { it.tagName == source.activeVersionTag }
-                if (targetRel != null) {
-                    val promptReason = evaluateUpgradeAssetPrompt(source, pinnedRel, targetRel)
-                    if (promptReason != null) {
-                        val candidates = primarySelectableCandidates(targetRel, "*")
-                            .ifEmpty { targetRel.allAssets }
-                        throw MultiplePayloadAssetsException(
-                            source = source,
-                            targetRelease = targetRel,
-                            preloadedReleases = releases,
-                            candidateAssets = candidates,
-                            reason = promptReason
+        return runGuardingUpstreamHttp(source) {
+            if (isCrossTagUpgrade) {
+                // Trap: Never swallow listGithubReleases errors here — silently falling through on
+                // rate-limit/404 would bypass multi-ELF disambiguation and repo-transfer protection.
+                val releases = fetcher.listGithubReleases(
+                    source.uriOrUrl,
+                    source.assetPattern,
+                    perPage = PICKER_RELEASE_PAGE_SIZE
+                )
+                if (releases.isNotEmpty()) {
+                    detectTransferredRepo(source.uriOrUrl, releases)?.let { transferredTo ->
+                        val outcome = markRepoTransferred(source, transferredTo, nowMs(), hasLocalCopy = hasUsableLocalCopy(source))
+                        throw RepoOwnershipTransferredException(
+                            configuredRepo = outcome.configuredRepo,
+                            redirectedRepo = outcome.redirectedRepo,
+                            ownerChanged = outcome.ownerChanged,
+                            hasLocalCopy = outcome.hasLocalCopy
                         )
                     }
-                    // Refresh resolvedAsset from live release metadata (carries fresh digest & size)
-                    val matchedLive = selectAssetWithFallback(targetRel, source.assetPattern)
-                    if (matchedLive != null) {
-                        resolvedAsset = matchedLive
+                    val targetRel = releases.firstOrNull { it.tagName == targetTag }
+                    val pinnedRel = releases.firstOrNull { it.tagName == source.activeVersionTag }
+                    if (targetRel != null) {
+                        val promptReason = evaluateUpgradeAssetPrompt(source, pinnedRel, targetRel)
+                        if (promptReason != null) {
+                            val candidates = primarySelectableCandidates(targetRel, "*")
+                                .ifEmpty { targetRel.allAssets }
+                            throw MultiplePayloadAssetsException(
+                                source = source,
+                                targetRelease = targetRel,
+                                preloadedReleases = releases,
+                                candidateAssets = candidates,
+                                reason = promptReason
+                            )
+                        }
+                        // Trap: Prefer exact/templated match on source.resolvedFileName before pattern
+                        // fallback so a user pinned to `app-14xx.elf` with wildcard `*` never gets
+                        // silently switched to shorter `app.elf`.
+                        val matchedLive = selectPinnedAssetOnRelease(targetRel, source.resolvedFileName, source.assetPattern)
+                            ?: selectAssetWithFallback(targetRel, source.assetPattern)
+                        if (matchedLive != null) {
+                            resolvedAsset = matchedLive
+                        }
                     }
                 }
             }
-        }
 
-        return installSpecificRelease(source, targetTag, resolvedAsset, onProgress = onProgress)
+            installSpecificRelease(source, targetTag, resolvedAsset, onProgress = onProgress)
+        }
     }
 
     /**
@@ -945,6 +977,9 @@ class RemoteSourceVersionManager(
         if (!prevFile.isFile || prevFile.length() <= 0L) {
             throw IOException("Cached file for previous version $prevTag is no longer on disk")
         }
+        if (!verifyLocalBlobIntegrity(prevFile, source.previousSizeBytes, source.previousSha256Hex)) {
+            throw IOException("Cached file for previous version $prevTag failed integrity verification on disk")
+        }
 
         val currentTag = source.activeVersionTag
         val currentPath = source.cachedBlobPath
@@ -959,6 +994,10 @@ class RemoteSourceVersionManager(
             pinnedTag = prevTag,
             cachedTag = prevTag,
             resolvedFileName = source.previousFileName.orEmpty().ifBlank { prevFile.name },
+            // Trap: Clear the newer version's download URL and timestamp so deleting the rolled-back
+            // cache later routes through tag-lookup + TOFU verification instead of downloading the newer tag.
+            resolvedDownloadUrl = "",
+            pinnedAssetUpdatedAt = null,
             cachedBlobPath = prevFile.absolutePath,
             sha256Hex = source.previousSha256Hex,
             sizeBytes = if (source.previousSizeBytes > 0L) source.previousSizeBytes else prevFile.length(),
@@ -1111,6 +1150,45 @@ class RemoteSourceVersionManager(
         }
 
         /**
+         * Verifies on-disk cached blob integrity against recorded [expectedSizeBytes] and
+         * 64-char hex [expectedSha256Hex] before streaming or rolling back.
+         */
+        fun verifyLocalBlobIntegrity(
+            file: File,
+            expectedSizeBytes: Long,
+            expectedSha256Hex: String?
+        ): Boolean {
+            if (!file.isFile || file.length() <= 0L) return false
+            if (expectedSizeBytes > 0L && file.length() != expectedSizeBytes) return false
+            val expectedSha = expectedSha256Hex?.trim()?.lowercase()
+            if (!expectedSha.isNullOrBlank() && expectedSha.length == 64 &&
+                expectedSha.all { it in '0'..'9' || it in 'a'..'f' }
+            ) {
+                val actualSha = runCatching { computeFileSha256Hex(file) }.getOrNull() ?: return false
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) return false
+            }
+            return true
+        }
+
+        private fun computeFileSha256Hex(file: File): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(64 * 1024)
+            file.inputStream().use { inp ->
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n == -1) break
+                    if (n > 0) digest.update(buf, 0, n)
+                }
+            }
+            return org.mewx.nc.engine.HexCodec.encode(digest.digest(), spaced = false)
+        }
+
+        private fun deriveFileNameFromUrl(rawUrl: String): String = runCatching {
+            val seg = java.net.URI(rawUrl.trim()).path.orEmpty().substringAfterLast('/').trim()
+            seg.takeIf { it.isNotBlank() } ?: "payload.blob"
+        }.getOrDefault("payload.blob")
+
+        /**
          * Returns `true` when [source] holds a local downloaded copy that is no longer recoverable
          * from upstream (repo/release deleted or DMCA-blocked, same-tag binary mutated upstream, or
          * the full fetched release list no longer contains the currently pinned tag).
@@ -1124,7 +1202,7 @@ class RemoteSourceVersionManager(
             if (source.isUpstreamUnavailable || source.isSameTagBinaryChanged) return true
             val pinned = source.activeVersionTag
             if (!pinned.isNullOrBlank() &&
-                !fetchedReleases.isNullOrEmpty() &&
+                fetchedReleases != null &&
                 fetchedReleases.size < PICKER_RELEASE_PAGE_SIZE &&
                 fetchedReleases.none { it.tagName == pinned }
             ) {
@@ -1237,15 +1315,72 @@ class RemoteSourceVersionManager(
             return directMatch
         }
 
+        private fun extractPlatformTag(nameOrPattern: String): String? {
+            val lower = nameOrPattern.lowercase()
+            val hasPs4 = lower.contains("ps4")
+            val hasPs5 = lower.contains("ps5")
+            return when {
+                hasPs4 && !hasPs5 -> "ps4"
+                hasPs5 && !hasPs4 -> "ps5"
+                else -> null
+            }
+        }
+
+        /**
+         * Prevents shared multi-platform repositories (e.g. shipping both PS4 and PS5 builds) from
+         * cross-matching or silently downloading an opposing platform's binary when an asset pattern
+         * matches nothing in a single-platform release.
+         */
+        internal fun isPlatformCompatible(assetName: String, assetPattern: String): Boolean {
+            val patternTag = extractPlatformTag(assetPattern)
+            val assetTag = extractPlatformTag(assetName)
+            if (patternTag != null) {
+                return assetTag == patternTag
+            }
+            val trimmed = assetPattern.trim()
+            if (trimmed.isNotEmpty() && trimmed != "*" && assetTag != null) {
+                return false
+            }
+            return true
+        }
+
         private fun hasCompatibleRunnableAssets(rel: GithubReleaseSummary, assetPattern: String): Boolean {
-            return rel.allAssets.any { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
+            return rel.allAssets.any {
+                DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) &&
+                    isPlatformCompatible(it.name, assetPattern)
+            }
+        }
+
+        /**
+         * Resolves a user's currently pinned variant inside [release], preferring an exact match on
+         * [resolvedFileName] (and then its version-templated glob) before falling back to
+         * [selectPreferredAsset] so secondary variants like `app-14xx.elf` never silently switch to `app.elf`.
+         */
+        fun selectPinnedAssetOnRelease(
+            release: GithubReleaseSummary,
+            resolvedFileName: String,
+            assetPattern: String
+        ): GithubAssetInfo? {
+            val trimmedFile = resolvedFileName.trim()
+            if (trimmedFile.isNotEmpty()) {
+                release.allAssets.firstOrNull { it.name.equals(trimmedFile, ignoreCase = true) }
+                    ?.let { return it }
+                val template = DefaultRemoteSourceFetcher.suggestAssetPattern(trimmedFile)
+                if (template != "*" && !template.equals(trimmedFile, ignoreCase = true)) {
+                    val templated = release.allAssets.filter {
+                        DefaultRemoteSourceFetcher.matchesAssetPattern(it.name, template)
+                    }
+                    if (templated.size == 1) return templated.first()
+                }
+            }
+            return selectPreferredAsset(release.matchingAssets, release.allAssets, assetPattern)
         }
 
         /**
          * Returns the known streamable payload candidates (`.elf`, `.bin`, `.hex`, `.uf2`, `.lua`,
          * `.js`, `.jar`) to present for selection in [release], scoped by [assetPattern] when it
-         * matches and falling back to all known payload files when [assetPattern] matched nothing
-         * (e.g. `N -> 1` consolidation or renamed build).
+         * matches and falling back to platform-compatible known payload files when [assetPattern]
+         * matched nothing (e.g. `N -> 1` consolidation or renamed build).
          */
         fun primarySelectableCandidates(
             release: GithubReleaseSummary,
@@ -1258,7 +1393,7 @@ class RemoteSourceVersionManager(
                 release.matchingAssets.ifEmpty {
                     release.allAssets.filter { DefaultRemoteSourceFetcher.matchesAssetPattern(it.name, trimmed) }
                 }.ifEmpty {
-                    release.allAssets
+                    release.allAssets.filter { isPlatformCompatible(it.name, trimmed) }
                 }
             }
             val known = scoped.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) }
@@ -1275,8 +1410,9 @@ class RemoteSourceVersionManager(
         }
 
         /**
-         * Selects the best asset matching [assetPattern], falling back to runnable payload assets
-         * when an `N -> 1` consolidation or filename rename causes [assetPattern] to match nothing.
+         * Selects the best asset matching [assetPattern], falling back to platform-compatible
+         * runnable payload assets when an `N -> 1` consolidation or filename rename causes
+         * [assetPattern] to match nothing.
          */
         fun selectAssetWithFallback(
             release: GithubReleaseSummary,
@@ -1284,8 +1420,11 @@ class RemoteSourceVersionManager(
         ): GithubAssetInfo? {
             return selectPreferredAsset(release.matchingAssets, release.allAssets, assetPattern)
                 ?: selectPreferredAsset(
-                    matching = release.allAssets.filter { DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) },
-                    all = release.allAssets,
+                    matching = release.allAssets.filter {
+                        DefaultRemoteSourceFetcher.isRunnablePayloadAsset(it.name) &&
+                            isPlatformCompatible(it.name, assetPattern)
+                    },
+                    all = release.allAssets.filter { isPlatformCompatible(it.name, assetPattern) },
                     pattern = "*"
                 )
         }
