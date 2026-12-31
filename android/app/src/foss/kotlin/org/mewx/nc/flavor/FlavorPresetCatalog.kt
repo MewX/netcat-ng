@@ -299,17 +299,9 @@ object FlavorPresetCatalog {
         {
           "schemaVersion": 1,
           "packName": "PS4 ELF & BinLoader Pack (ps4upload Catalog)",
-          "description": "Complete PS4 ELF & BinLoader catalog synced from phantomptr/ps4upload & ps5drive (nexHEN, GoldHEN, ps4upload, ps4drive, elfldr, ftpsrv-ps4, klogsrv-ps4, nanoDNS-ps4, np-fake-signin-ps4).",
+          "description": "Complete PS4 ELF & BinLoader catalog synced from phantomptr/ps4upload & ps5drive (nexHEN, GoldHEN, ps4drive, elfldr, ftpsrv-ps4, klogsrv-ps4, nanoDNS-ps4, np-fake-signin-ps4).",
           "enableModules": ["stream"],
           "remoteSources": [
-            {
-              "id": "ps4-ps4upload",
-              "name": "ps4upload (phantomptr)",
-              "kind": "GITHUB_RELEASE",
-              "tag": "PS4 ELF",
-              "repo": "phantomptr/ps4upload",
-              "assetPattern": "ps4upload-*.elf"
-            },
             {
               "id": "ps4-ps4drive",
               "name": "PS4Drive (phantomptr)",

@@ -11,7 +11,7 @@ Portable, plain-text **Schema v1** `.ncng.json` preset packs for **Netcat NG: TC
 | [embedded-elf-demo.ncng.json](embedded-elf-demo.ncng.json) | Neutral Embedded Showcase | 4 ARM/RISC-V ELF repos (Raspberry Pi Debug Probe, Black Magic Probe, RP2350/RP2040 Bootrom), 1 Flow, 3 Terminal Macros | `https://nc.mewx.org/presets/embedded-elf-demo.ncng.json` |
 | [ps5-core.ncng.json](ps5-core.ncng.json) | PS5 Community Catalog | 13 core PS5 ELF repos (`kstuff-ng`, `ShadowMount+`, `elfldr`, `etaHEN`, `ps5drive`, `ftpsrv`, `websrv`, `klogsrv`, `nanoDNS`…) + Quick Flow `Connect → kstuff-ng → ShadowMount+` | `https://nc.mewx.org/presets/ps5-core.ncng.json` |
 | [ps5-extended.ncng.json](ps5-extended.ncng.json) | PS5 Extended Utilities | 15 extended PS5 utility ELF repos (GitHub & Forgejo) | `https://nc.mewx.org/presets/ps5-extended.ncng.json` |
-| [ps4-community.ncng.json](ps4-community.ncng.json) | PS4 Community Catalog | 9 PS4 ELF & BinLoader repos (`ps4upload`, `ps4drive`, `nexHEN`, `GoldHEN`, `elfldr`, `ftpsrv`, `klogsrv`, `nanoDNS`…) | `https://nc.mewx.org/presets/ps4-community.ncng.json` |
+| [ps4-community.ncng.json](ps4-community.ncng.json) | PS4 Community Catalog | 8 PS4 ELF & BinLoader repos (`ps4drive`, `nexHEN`, `GoldHEN`, `elfldr`, `ftpsrv`, `klogsrv`, `nanoDNS`…) | `https://nc.mewx.org/presets/ps4-community.ncng.json` |
 
 ## How to Import (Both Google Play & FOSS Editions)
 

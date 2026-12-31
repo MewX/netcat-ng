@@ -34,9 +34,15 @@ class FlavorIsolationTest {
             assertTrue("Expected full phantomptr PS5+PS4 ELF catalog (>= 35 sources), got $totalSources", totalSources >= 35)
 
             val ps5Core = PresetPackCodec.decode(builtIn.first()).getOrThrow()
+            val allSources = builtIn.flatMap { PresetPackCodec.decode(it).getOrThrow().remoteSources }
             assertTrue(
-                "ps5upload ELF should be excluded because it is tightly coupled to the ps5upload client",
-                ps5Core.remoteSources.none { it.id == "ps5-ps5upload" }
+                "ps5upload/ps4upload helper ELFs should be excluded because they are tightly coupled to their companion clients",
+                allSources.none {
+                    it.id == "ps5-ps5upload" ||
+                        it.id == "ps4-ps4upload" ||
+                        it.repo.equals("phantomptr/ps5upload", ignoreCase = true) ||
+                        it.repo.equals("phantomptr/ps4upload", ignoreCase = true)
+                }
             )
             assertEquals("ps5-kstuff-ng", ps5Core.remoteSources[0].id)
             assertEquals("*kstuff*.elf", ps5Core.remoteSources[0].assetPattern)
