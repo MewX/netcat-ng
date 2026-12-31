@@ -1,9 +1,11 @@
 package org.mewx.nc.network
 
+import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.LinkProperties
+import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.cancel
@@ -14,13 +16,18 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.engine.SocketProvider
+import org.mewx.nc.engine.TargetConnectionGate
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -80,12 +87,143 @@ class LocalNetworkBinderAndDiscoveryRobolectricTest {
             binder.refreshFromActiveNetwork()
             assertEquals("Ethernet", binder.status.value.transportLabel)
 
-            // Clear active network -> falls back cleanly
+            // Clear active network -> clears stale status cleanly
             shadowCm.setNetworkCapabilities(activeNet, null)
             binder.refreshFromActiveNetwork()
+            assertFalse("Clearing LAN capabilities must mark status offline", binder.status.value.isLanConnected)
+            assertEquals("Offline", binder.status.value.transportLabel)
         } finally {
             binder.close()
         }
+    }
+
+    @Test
+    fun localNetworkBinderExcludesVpnAndFallsBackFromWifiToEthernetOnLoss() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val shadowCm = shadowOf(cm)
+
+        val wifiNet: Network = ShadowNetwork.newInstance(101)
+        val ethNet: Network = ShadowNetwork.newInstance(102)
+        val vpnOverWifiNet: Network = ShadowNetwork.newInstance(103)
+
+        val wifiCaps = ShadowNetworkCapabilities.newInstance().apply {
+            shadowOf(this).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        }
+        val ethCaps = ShadowNetworkCapabilities.newInstance().apply {
+            shadowOf(this).addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+        }
+        val vpnCaps = ShadowNetworkCapabilities.newInstance().apply {
+            shadowOf(this).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            shadowOf(this).addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+        }
+
+        val linkAddrCtor = LinkAddress::class.java.getDeclaredConstructor(InetAddress::class.java, Int::class.javaPrimitiveType)
+        linkAddrCtor.isAccessible = true
+        val wifiProps = LinkProperties().apply {
+            setLinkAddresses(listOf(linkAddrCtor.newInstance(InetAddress.getByName("192.168.10.20"), 24)))
+        }
+        val ethProps = LinkProperties().apply {
+            setLinkAddresses(listOf(linkAddrCtor.newInstance(InetAddress.getByName("10.0.5.12"), 24)))
+        }
+
+        shadowCm.setNetworkCapabilities(wifiNet, wifiCaps)
+        shadowCm.setLinkProperties(wifiNet, wifiProps)
+        shadowCm.setNetworkCapabilities(ethNet, ethCaps)
+        shadowCm.setLinkProperties(ethNet, ethProps)
+        shadowCm.setNetworkCapabilities(vpnOverWifiNet, vpnCaps)
+        shadowCm.setLinkProperties(vpnOverWifiNet, wifiProps)
+
+        // Ensure initial default network is offline so we drive transitions cleanly via callbacks
+        cm.activeNetwork?.let { shadowCm.setNetworkCapabilities(it, null) }
+
+        val binder = LocalNetworkBinder(context)
+        try {
+            // VPN-over-Wi-Fi must be rejected
+            binder.networkCallback.onAvailable(vpnOverWifiNet)
+            assertFalse("VPN transport over Wi-Fi must NOT be selected as LAN network", binder.status.value.isLanConnected)
+
+            // Bring up Ethernet, then Wi-Fi
+            binder.networkCallback.onAvailable(ethNet)
+            assertTrue(binder.status.value.isLanConnected)
+            assertEquals("Ethernet", binder.status.value.transportLabel)
+            assertEquals("10.0.5.12", binder.status.value.localIpv4)
+
+            binder.networkCallback.onAvailable(wifiNet)
+            assertEquals("Wi-Fi", binder.status.value.transportLabel)
+            assertEquals("192.168.10.20", binder.status.value.localIpv4)
+
+            // Losing Wi-Fi must fall back to still-active Ethernet instead of going Offline
+            binder.networkCallback.onLost(wifiNet)
+            assertTrue("Ethernet must remain connected after Wi-Fi loss", binder.status.value.isLanConnected)
+            assertEquals("Ethernet", binder.status.value.transportLabel)
+            assertEquals("10.0.5.12", binder.status.value.localIpv4)
+
+            // Losing Ethernet goes Offline
+            binder.networkCallback.onLost(ethNet)
+            assertFalse(binder.status.value.isLanConnected)
+        } finally {
+            binder.close()
+        }
+    }
+
+    @Test
+    fun permissionGuardChecksApi37GrantAndDenyAndDiagnosticsForIpv6AndMdns() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        // Explicitly test API 37 runtime permission check (previously short-circuited on SDK 35)
+        shadowOf(app).denyPermissions(LocalNetworkPermissionGuard.PERMISSION_ACCESS_LOCAL_NETWORK)
+        assertFalse(LocalNetworkPermissionGuard.isGranted(app, sdkInt = 37))
+
+        shadowOf(app).grantPermissions(LocalNetworkPermissionGuard.PERMISSION_ACCESS_LOCAL_NETWORK)
+        assertTrue(LocalNetworkPermissionGuard.isGranted(app, sdkInt = 37))
+
+        // Diagnostics trigger for private IPv6 and .local hosts on API 37, never for public hosts
+        assertNotNull(LocalNetworkPermissionGuard.buildTimeoutDiagnostic("fe80::1", isLocalNetworkGranted = false, sdkInt = 37))
+        assertNotNull(LocalNetworkPermissionGuard.buildTimeoutDiagnostic("ps5.local", isLocalNetworkGranted = false, sdkInt = 37))
+        assertNull(LocalNetworkPermissionGuard.buildTimeoutDiagnostic("8.8.8.8", isLocalNetworkGranted = false, sdkInt = 37))
+    }
+
+    @Test
+    fun lanDiscoveryRespectsBusyTargetGateValidatesPortsAndAvoidsDuplicateFinalEmission() = runBlocking {
+        val gate = TargetConnectionGate()
+        val engine = LanDiscoveryEngine(targetGate = gate)
+
+        // Busy target in gate -> pingEndpoint immediately returns Unreachable("Transfer in progress")
+        val release = gate.reserveTargets(listOf("192.168.1.50" to 9021), settleAfterMs = 0L)
+        try {
+            val res = engine.pingEndpoint("192.168.1.50", 9021)
+            assertTrue(res is ProbeResult.Unreachable)
+            assertEquals("Transfer in progress", (res as ProbeResult.Unreachable).reason)
+        } finally {
+            release()
+        }
+
+        // Invalid scan ports throw IllegalArgumentException
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { engine.scanSinglePortOnPrivateSlash24("192.168.1.10", 0).toList() }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { engine.scanSinglePortOnPrivateSlash24("192.168.1.10", 65536).toList() }
+        }
+
+        // Busy/settling IP is skipped during /24 scan without connecting
+        val probedHosts = mutableListOf<String>()
+        val recordingProvider = SocketProvider { host, _ ->
+            synchronized(probedHosts) { probedHosts += host }
+            object : Socket() {
+                override fun connect(endpoint: java.net.SocketAddress?, timeout: Int) {
+                    throw java.net.ConnectException("fast-refused")
+                }
+            }
+        }
+        gate.markSettling("192.168.250.5", 9021, durationMs = 30_000L)
+        val sweepEngine = LanDiscoveryEngine(socketProvider = recordingProvider, targetGate = gate)
+        val updates = sweepEngine.scanSinglePortOnPrivateSlash24("192.168.250.1", 9021, timeoutMs = 50).toList()
+
+        assertFalse("Settling host must not be probed during /24 sweep", probedHosts.contains("192.168.250.5"))
+        // Must not emit two consecutive 253/253 updates (isFinished=false then isFinished=true)
+        assertEquals(1, updates.count { it.scannedCount == 253 })
+        assertTrue(updates.last().isFinished)
     }
 
     @Test

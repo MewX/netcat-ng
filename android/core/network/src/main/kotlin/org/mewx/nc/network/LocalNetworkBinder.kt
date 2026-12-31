@@ -40,18 +40,38 @@ class LocalNetworkBinder(context: Context) : SocketProvider, Closeable {
     @Volatile
     private var preferredLanNetwork: Network? = null
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
+    // Track all currently active non-VPN LAN networks (e.g. Wi-Fi + Ethernet simultaneously)
+    // so losing Wi-Fi cleanly falls back to Ethernet instead of falsely reporting "Offline".
+    private val activeLanNetworks = linkedSetOf<Network>()
+
+    internal val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            updateNetwork(network)
+            if (isLanTransport(connectivityManager.getNetworkCapabilities(network))) {
+                synchronized(activeLanNetworks) { activeLanNetworks += network }
+                updateNetwork(network)
+            }
         }
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-            updateNetwork(network, linkProperties)
+            if (isLanTransport(connectivityManager.getNetworkCapabilities(network))) {
+                synchronized(activeLanNetworks) { activeLanNetworks += network }
+                updateNetwork(network, linkProperties)
+            }
         }
 
         override fun onLost(network: Network) {
-            if (preferredLanNetwork == network) {
-                preferredLanNetwork = null
+            val fallback = synchronized(activeLanNetworks) {
+                activeLanNetworks.remove(network)
+                if (preferredLanNetwork == network) {
+                    preferredLanNetwork = null
+                    activeLanNetworks.lastOrNull { isLanTransport(connectivityManager.getNetworkCapabilities(it)) }
+                } else {
+                    null
+                }
+            }
+            if (fallback != null) {
+                updateNetwork(fallback)
+            } else if (preferredLanNetwork == null) {
                 refreshFromActiveNetwork()
             }
         }
@@ -63,14 +83,30 @@ class LocalNetworkBinder(context: Context) : SocketProvider, Closeable {
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
             .build()
-        runCatching { connectivityManager.registerNetworkCallback(request, callback) }
+        runCatching { connectivityManager.registerNetworkCallback(request, networkCallback) }
     }
 
     fun refreshFromActiveNetwork() {
         val active = connectivityManager.activeNetwork
         if (active != null && isLanTransport(connectivityManager.getNetworkCapabilities(active))) {
+            synchronized(activeLanNetworks) { activeLanNetworks += active }
             updateNetwork(active)
-        } else if (preferredLanNetwork == null) {
+            return
+        }
+        // Re-verify existing preferredLanNetwork in case capabilities changed without onLost firing.
+        val current = preferredLanNetwork
+        if (current != null && isLanTransport(connectivityManager.getNetworkCapabilities(current))) {
+            updateNetwork(current)
+            return
+        }
+        val fallback = synchronized(activeLanNetworks) {
+            if (current != null) activeLanNetworks.remove(current)
+            activeLanNetworks.lastOrNull { isLanTransport(connectivityManager.getNetworkCapabilities(it)) }
+        }
+        if (fallback != null) {
+            updateNetwork(fallback)
+        } else {
+            preferredLanNetwork = null
             _status.value = LanConnectionStatus()
         }
     }
@@ -97,11 +133,17 @@ class LocalNetworkBinder(context: Context) : SocketProvider, Closeable {
     }
 
     override fun close() {
-        runCatching { connectivityManager.unregisterNetworkCallback(callback) }
+        runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+        synchronized(activeLanNetworks) { activeLanNetworks.clear() }
+        preferredLanNetwork = null
+        _status.value = LanConnectionStatus()
     }
 
     private fun isLanTransport(caps: NetworkCapabilities?): Boolean {
         if (caps == null) return false
+        // Trap: Android marks a VPN running over Wi-Fi with BOTH TRANSPORT_WIFI and TRANSPORT_VPN.
+        // Binding private LAN sockets to a VPN Network defeats local router delivery.
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }

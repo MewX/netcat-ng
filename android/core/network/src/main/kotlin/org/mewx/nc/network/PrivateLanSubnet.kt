@@ -50,19 +50,38 @@ object PrivateLanSubnet {
         }
 
         if (trimmed.contains(':')) {
-            val cleaned = trimmed.substringBefore('%').removePrefix("[").removeSuffix("]")
+            val cleaned = trimmed.removePrefix("[").removeSuffix("]").substringBefore('%')
+            // Trap: Reject arbitrary strings containing ':' (e.g. "example.com:9021") BEFORE calling
+            // InetAddress.getByName() so we never trigger a blocking DNS lookup on the UI/socket thread.
+            if (cleaned.isEmpty() || !cleaned.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }) {
+                return false
+            }
             return runCatching {
-                val addr = InetAddress.getByName(cleaned)
-                addr is Inet6Address && (
-                    addr.isLoopbackAddress ||
+                when (val addr = InetAddress.getByName(cleaned)) {
+                    // Trap: Java's InetAddress.getByName("::ffff:192.168.1.10") returns an Inet4Address,
+                    // not Inet6Address, so we must classify mapped IPv4 literals explicitly.
+                    is Inet4Address -> isPrivateIpv4Octets(addr.address.map { it.toInt() and 0xFF }.toIntArray())
+                    is Inet6Address -> addr.isLoopbackAddress ||
                         addr.isLinkLocalAddress ||
                         addr.isSiteLocalAddress ||
                         ((addr.address[0].toInt() and 0xFE) == 0xFC) // fc00::/7 ULA
-                    )
+                    else -> false
+                }
             }.getOrDefault(false)
         }
 
         return false
+    }
+
+    private fun isPrivateIpv4Octets(ipv4: IntArray): Boolean {
+        if (ipv4.size != 4) return false
+        val a = ipv4[0]
+        val b = ipv4[1]
+        return a == 10 ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && b == 168) ||
+            (a == 169 && b == 254) ||
+            a == 127
     }
 
     fun formatSlash24Cidr(localIpv4: String): String? {

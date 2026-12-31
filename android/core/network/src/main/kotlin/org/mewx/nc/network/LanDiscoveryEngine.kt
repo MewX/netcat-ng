@@ -24,6 +24,7 @@ import org.mewx.nc.engine.SocketProvider
 import org.mewx.nc.engine.TargetConnectionGate
 import java.io.Closeable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 enum class DiscoverySource {
@@ -117,8 +118,11 @@ class LanDiscoveryEngine(
                 }.awaitAll().filterNotNull()
             }
             found += hits
-            val sorted = found.sortedBy { it.rttMs ?: Long.MAX_VALUE }
-            emit(SubnetScanProgress(completed.get(), total, sorted, isFinished = false))
+            val currentCompleted = completed.get()
+            if (currentCompleted < total) {
+                val sorted = found.sortedBy { it.rttMs ?: Long.MAX_VALUE }
+                emit(SubnetScanProgress(currentCompleted, total, sorted, isFinished = false))
+            }
         }
 
         emit(
@@ -148,27 +152,91 @@ class LanDiscoveryEngine(
         val executor = Executors.newSingleThreadExecutor()
         val foundMap = linkedMapOf<String, DiscoveredLanHost>()
         val activeListeners = mutableListOf<NsdManager.DiscoveryListener>()
+        // Trap: NsdManager invokes onServiceFound on binder threads across multiple listeners while
+        // awaitClose iterates activeInfoCallbacks on the collector thread. Guard both with callbacksLock
+        // + closed flag so a ConcurrentModificationException never leaks multicastLock or executor.
+        val callbacksLock = Any()
         val activeInfoCallbacks = mutableListOf<Any>()
+        val closed = AtomicBoolean(false)
+
+        // Trap (API 24-33): Android NsdManager rejects overlapping resolveService() calls with
+        // FAILURE_ALREADY_ACTIVE (3). Serialize legacy resolveService() requests through a queue.
+        val resolveQueue = ArrayDeque<Pair<NsdServiceInfo, String>>()
+        var resolveInFlight = false
 
         fun emitSnapshot() {
+            if (closed.get()) return
             synchronized(foundMap) {
                 trySend(foundMap.values.toList())
             }
         }
 
-        fun recordResolved(name: String, host: String, port: Int, type: String) {
-            if (host.isBlank() || port <= 0) return
-            val key = "$host:$port:$type"
+        fun recordResolved(name: String, host: String, port: Int, type: String): String? {
+            val cleanHost = host.substringBefore('%').trim()
+            if (cleanHost.isBlank() || port <= 0) return null
+            val normalizedType = type.trimEnd('.')
+            val key = "$cleanHost:$port:$normalizedType"
             synchronized(foundMap) {
                 foundMap[key] = DiscoveredLanHost(
-                    ip = host,
+                    ip = cleanHost,
                     port = port,
-                    displayName = name.ifBlank { host },
+                    displayName = name.ifBlank { cleanHost },
                     source = DiscoverySource.MDNS,
-                    serviceType = type.trimEnd('.')
+                    serviceType = normalizedType
                 )
             }
             emitSnapshot()
+            return key
+        }
+
+        fun removeByNameAndType(name: String?, type: String?) {
+            val targetName = name?.trim().orEmpty()
+            if (targetName.isEmpty()) return
+            val targetType = type?.trimEnd('.')
+            val changed = synchronized(foundMap) {
+                val before = foundMap.size
+                foundMap.entries.removeIf { (_, host) ->
+                    host.displayName == targetName &&
+                        (targetType.isNullOrBlank() || host.serviceType == targetType)
+                }
+                foundMap.size != before
+            }
+            if (changed) emitSnapshot()
+        }
+
+        fun pumpLegacyResolveQueue() {
+            val next = synchronized(callbacksLock) {
+                if (closed.get() || resolveInFlight || resolveQueue.isEmpty()) return
+                resolveInFlight = true
+                resolveQueue.removeFirst()
+            }
+            val (svcInfo, fallbackType) = next
+            @Suppress("DEPRECATION")
+            val started = runCatching {
+                nsdManager.resolveService(
+                    svcInfo,
+                    object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(info: NsdServiceInfo?, errorCode: Int) {
+                            synchronized(callbacksLock) { resolveInFlight = false }
+                            pumpLegacyResolveQueue()
+                        }
+
+                        override fun onServiceResolved(info: NsdServiceInfo) {
+                            @Suppress("DEPRECATION")
+                            val ip = info.host?.hostAddress
+                            if (ip != null && !closed.get()) {
+                                recordResolved(info.serviceName, ip, info.port, info.serviceType ?: fallbackType)
+                            }
+                            synchronized(callbacksLock) { resolveInFlight = false }
+                            pumpLegacyResolveQueue()
+                        }
+                    }
+                )
+            }.isSuccess
+            if (!started) {
+                synchronized(callbacksLock) { resolveInFlight = false }
+                pumpLegacyResolveQueue()
+            }
         }
 
         for (serviceType in serviceTypes) {
@@ -177,38 +245,54 @@ class LanDiscoveryEngine(
                 override fun onStopDiscoveryFailed(sType: String?, errorCode: Int) = Unit
                 override fun onDiscoveryStarted(regType: String?) = Unit
                 override fun onDiscoveryStopped(sType: String?) = Unit
-                override fun onServiceLost(serviceInfo: NsdServiceInfo?) = Unit
+                override fun onServiceLost(serviceInfo: NsdServiceInfo?) {
+                    removeByNameAndType(serviceInfo?.serviceName, serviceInfo?.serviceType ?: serviceType)
+                }
 
                 override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                    if (closed.get()) return
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        var lastRecordedKey: String? = null
                         val cb = object : NsdManager.ServiceInfoCallback {
                             override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
-                            override fun onServiceLost() = Unit
+                            override fun onServiceLost() {
+                                val k = lastRecordedKey ?: return
+                                val removed = synchronized(foundMap) { foundMap.remove(k) != null }
+                                if (removed) emitSnapshot()
+                            }
+
                             override fun onServiceInfoCallbackUnregistered() = Unit
                             override fun onServiceUpdated(info: NsdServiceInfo) {
+                                if (closed.get()) return
                                 val ip = info.hostAddresses.firstOrNull { PrivateLanSubnet.isIpv4SiteLocal(it) }?.hostAddress
                                     ?: info.hostAddresses.firstOrNull()?.hostAddress
                                     ?: return
-                                recordResolved(info.serviceName, ip, info.port, info.serviceType ?: serviceType)
+                                lastRecordedKey = recordResolved(
+                                    info.serviceName,
+                                    ip,
+                                    info.port,
+                                    info.serviceType ?: serviceType
+                                )
                             }
                         }
-                        activeInfoCallbacks += cb
-                        runCatching { nsdManager.registerServiceInfoCallback(serviceInfo, executor, cb) }
-                    } else {
-                        @Suppress("DEPRECATION")
-                        runCatching {
-                            nsdManager.resolveService(
-                                serviceInfo,
-                                object : NsdManager.ResolveListener {
-                                    override fun onResolveFailed(info: NsdServiceInfo?, errorCode: Int) = Unit
-                                    override fun onServiceResolved(info: NsdServiceInfo) {
-                                        @Suppress("DEPRECATION")
-                                        val ip = info.host?.hostAddress ?: return
-                                        recordResolved(info.serviceName, ip, info.port, info.serviceType ?: serviceType)
-                                    }
-                                }
-                            )
+                        val shouldRegister = synchronized(callbacksLock) {
+                            if (closed.get()) {
+                                false
+                            } else {
+                                activeInfoCallbacks += cb
+                                true
+                            }
                         }
+                        if (shouldRegister) {
+                            runCatching { nsdManager.registerServiceInfoCallback(serviceInfo, executor, cb) }
+                        }
+                    } else {
+                        synchronized(callbacksLock) {
+                            if (!closed.get()) {
+                                resolveQueue.addLast(serviceInfo to serviceType)
+                            }
+                        }
+                        pumpLegacyResolveQueue()
                     }
                 }
             }
@@ -217,18 +301,26 @@ class LanDiscoveryEngine(
         }
 
         awaitClose {
-            for (listener in activeListeners) {
-                runCatching { nsdManager.stopServiceDiscovery(listener) }
+            closed.set(true)
+            val callbacksSnapshot = synchronized(callbacksLock) {
+                resolveQueue.clear()
+                activeInfoCallbacks.toList().also { activeInfoCallbacks.clear() }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                for (cb in activeInfoCallbacks) {
-                    if (cb is NsdManager.ServiceInfoCallback) {
-                        runCatching { nsdManager.unregisterServiceInfoCallback(cb) }
+            try {
+                for (listener in activeListeners) {
+                    runCatching { nsdManager.stopServiceDiscovery(listener) }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    for (cb in callbacksSnapshot) {
+                        if (cb is NsdManager.ServiceInfoCallback) {
+                            runCatching { nsdManager.unregisterServiceInfoCallback(cb) }
+                        }
                     }
                 }
+            } finally {
+                runCatching { executor.shutdownNow() }
+                runCatching { if (multicastLock?.isHeld == true) multicastLock.release() }
             }
-            runCatching { executor.shutdownNow() }
-            runCatching { if (multicastLock?.isHeld == true) multicastLock.release() }
         }
     }
 
