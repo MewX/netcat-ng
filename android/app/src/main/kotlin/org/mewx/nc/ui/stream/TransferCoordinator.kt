@@ -167,8 +167,16 @@ class TransferCoordinator(
     @Volatile
     private var currentJob: Job? = null
 
+    @Volatile
+    private var currentCancelFlag: AtomicBoolean? = null
+
+    @Volatile
+    private var currentReleaseLock: (() -> Unit)? = null
+
+    private val ownedCancelHandler: () -> Unit = { cancelActive() }
+
     init {
-        TransferForegroundService.cancelHandler = { cancelActive() }
+        TransferForegroundService.cancelHandler = ownedCancelHandler
     }
 
     fun dismissBanner() {
@@ -178,8 +186,16 @@ class TransferCoordinator(
     }
 
     fun cancelActive() {
-        currentJob?.cancel()
-        currentJob = null
+        // Trap: set cancel flag and release the single-flight lock BEFORE cancelling so:
+        // 1) the cancelling coroutine's finally block cannot clobber our "Cancelled" banner, and
+        // 2) an immediate user retry/follow-up transfer is not falsely rejected while socket
+        //    teardown unwinds (transferMutex still serializes the actual network I/O).
+        val flag = currentCancelFlag
+        val job = currentJob
+        val release = currentReleaseLock
+        flag?.set(true)
+        release?.invoke()
+        job?.cancel()
         TransferForegroundService.stop(appContext)
         _state.update {
             if (it.isActive) it.copy(phase = TransferPhase.FAILED, statusLine = "Cancelled", errorDetail = "Cancelled by user")
@@ -188,9 +204,36 @@ class TransferCoordinator(
     }
 
     fun close() {
-        currentJob?.cancel()
+        currentCancelFlag?.set(true)
+        val job = currentJob
+        currentReleaseLock?.invoke()
+        job?.cancel()
         currentJob = null
+        currentCancelFlag = null
+        currentReleaseLock = null
+        transferInFlight.set(false)
+        TransferForegroundService.stop(appContext)
+        if (TransferForegroundService.cancelHandler === ownedCancelHandler) {
+            TransferForegroundService.cancelHandler = null
+        }
         scope.cancel()
+    }
+
+    /**
+     * Atomically reserves a per-source download slot BEFORE launching onto [Dispatchers.IO]
+     * so rapid double-taps cannot start concurrent downloads writing to the same blob path.
+     */
+    private fun tryClaimDownloadSlot(sourceId: String): Boolean {
+        while (true) {
+            val current = _activeDownloads.value
+            if (sourceId in current) return false
+            val next = current + (sourceId to SourceDownloadProgress(sourceId))
+            if (_activeDownloads.compareAndSet(current, next)) return true
+        }
+    }
+
+    private fun releaseDownloadSlot(sourceId: String) {
+        _activeDownloads.update { it - sourceId }
     }
 
     /**
@@ -200,9 +243,8 @@ class TransferCoordinator(
         source: BinarySourceEntity,
         onResult: (Result<BinarySourceEntity>) -> Unit = {}
     ) {
-        if (source.id in _activeDownloads.value) return
-        scope.launch {
-            _activeDownloads.update { it + (source.id to SourceDownloadProgress(source.id)) }
+        if (!tryClaimDownloadSlot(source.id)) return
+        val job = scope.launch {
             try {
                 val result = runCatching {
                     val (updated, _) = versionManager.ensurePinnedBlobReady(source) { read, total ->
@@ -214,9 +256,10 @@ class TransferCoordinator(
                 }
                 onResult(result)
             } finally {
-                _activeDownloads.update { it - source.id }
+                releaseDownloadSlot(source.id)
             }
         }
+        job.invokeOnCompletion { releaseDownloadSlot(source.id) }
     }
 
     /**
@@ -244,7 +287,7 @@ class TransferCoordinator(
             var firstError: String? = null
             var firstAmbiguous: MultiplePayloadAssetsException? = null
             for (src in pending) {
-                _activeDownloads.update { it + (src.id to SourceDownloadProgress(src.id)) }
+                if (!tryClaimDownloadSlot(src.id)) continue
                 try {
                     val res = runCatching {
                         versionManager.ensurePinnedBlobReady(src) { read, total ->
@@ -265,7 +308,7 @@ class TransferCoordinator(
                         }
                     }
                 } finally {
-                    _activeDownloads.update { it - src.id }
+                    releaseDownloadSlot(src.id)
                 }
             }
             firstAmbiguous?.let { onAmbiguous(it) }
@@ -280,17 +323,18 @@ class TransferCoordinator(
         sources: List<BinarySourceEntity>,
         onComplete: (BatchUpdateSummary) -> Unit = {}
     ) {
-        if (_isCheckingUpdates.value) return
         val targets = sources.filter {
             it.kindEnum() == BinarySourceKind.GITHUB_RELEASE &&
                 RemoteSourceVersionManager.hasUsableLocalCopy(it)
         }
         if (targets.isEmpty()) {
-            onComplete(BatchUpdateSummary(0, 0, 0, 0, 0))
+            if (!_isCheckingUpdates.value) {
+                onComplete(BatchUpdateSummary(0, 0, 0, 0, 0))
+            }
             return
         }
-        scope.launch {
-            _isCheckingUpdates.value = true
+        if (!_isCheckingUpdates.compareAndSet(false, true)) return
+        val job = scope.launch {
             var updates = 0
             var alerts = 0
             var upToDate = 0
@@ -325,6 +369,7 @@ class TransferCoordinator(
                 )
             )
         }
+        job.invokeOnCompletion { _isCheckingUpdates.value = false }
     }
 
     /**
@@ -337,14 +382,15 @@ class TransferCoordinator(
         markUnreviewed: Boolean = true,
         onComplete: (PresetBatchSyncSummary) -> Unit = {}
     ) {
-        if (_isSyncingPresets.value) return
         val targets = packs.filter { it.hasSourceUrl && it.autoUpdate }
         if (targets.isEmpty()) {
-            onComplete(PresetBatchSyncSummary(0, 0, 0, 0, 0))
+            if (!_isSyncingPresets.value) {
+                onComplete(PresetBatchSyncSummary(0, 0, 0, 0, 0))
+            }
             return
         }
-        scope.launch {
-            _isSyncingPresets.value = true
+        if (!_isSyncingPresets.compareAndSet(false, true)) return
+        val job = scope.launch {
             var updated = 0
             var unchanged = 0
             var newItems = 0
@@ -394,6 +440,7 @@ class TransferCoordinator(
                 )
             )
         }
+        job.invokeOnCompletion { _isSyncingPresets.value = false }
     }
 
     /**
@@ -410,8 +457,8 @@ class TransferCoordinator(
      * Explicitly upgrades a source to its pending `latestAvailableTag` (retaining previous copy for rollback).
      */
     fun applyPendingUpdate(source: BinarySourceEntity, onResult: (Result<BinarySourceEntity>) -> Unit = {}) {
-        scope.launch {
-            _activeDownloads.update { it + (source.id to SourceDownloadProgress(source.id)) }
+        if (!tryClaimDownloadSlot(source.id)) return
+        val job = scope.launch {
             try {
                 val result = runCatching {
                     versionManager.applyPendingUpdate(source) { read, total ->
@@ -422,9 +469,10 @@ class TransferCoordinator(
                 }
                 onResult(result)
             } finally {
-                _activeDownloads.update { it - source.id }
+                releaseDownloadSlot(source.id)
             }
         }
+        job.invokeOnCompletion { releaseDownloadSlot(source.id) }
     }
 
     /**
@@ -437,8 +485,8 @@ class TransferCoordinator(
         updateAssetPattern: Boolean = false,
         onResult: (Result<BinarySourceEntity>) -> Unit = {}
     ) {
-        scope.launch {
-            _activeDownloads.update { it + (source.id to SourceDownloadProgress(source.id)) }
+        if (!tryClaimDownloadSlot(source.id)) return
+        val job = scope.launch {
             try {
                 val result = runCatching {
                     versionManager.installSpecificRelease(
@@ -455,9 +503,10 @@ class TransferCoordinator(
                 }
                 onResult(result)
             } finally {
-                _activeDownloads.update { it - source.id }
+                releaseDownloadSlot(source.id)
             }
         }
+        job.invokeOnCompletion { releaseDownloadSlot(source.id) }
     }
 
     /**
@@ -552,29 +601,39 @@ class TransferCoordinator(
         val halfClose = overrideHalfClose ?: endpoint.halfCloseOnEof
         val replyTimeoutMs = advancedOptions.readReplyTimeoutMs ?: endpoint.readReplyTimeoutMs
 
+        val cancelledByUser = AtomicBoolean(false)
         val releasedFlag = AtomicBoolean(false)
+        var releaseLockFn: (() -> Unit)? = null
         fun releaseFlightLock(ownerJob: Job?) {
             if (releasedFlag.compareAndSet(false, true)) {
                 if (ownerJob == null || currentJob === ownerJob) {
                     currentJob = null
                 }
+                if (currentCancelFlag === cancelledByUser) {
+                    currentCancelFlag = null
+                }
+                if (currentReleaseLock === releaseLockFn) {
+                    currentReleaseLock = null
+                }
                 transferInFlight.set(false)
             }
         }
+
+        val initialState = ActiveTransferUiState(
+            phase = TransferPhase.PREPARING,
+            title = source.name,
+            targetLabel = targetStr,
+            statusLine = "Preparing source…",
+            versionTag = source.activeVersionTag,
+            fileName = source.resolvedFileName.takeIf { it.isNotBlank() },
+            progressFraction = -1f
+        )
 
         val launched = scope.launch(start = CoroutineStart.LAZY) {
             val selfJob = coroutineContext[Job]
             try {
                 transferMutex.withLock {
-                    _state.value = ActiveTransferUiState(
-                        phase = TransferPhase.PREPARING,
-                        title = source.name,
-                        targetLabel = targetStr,
-                        statusLine = "Preparing source…",
-                        versionTag = source.activeVersionTag,
-                        fileName = source.resolvedFileName.takeIf { it.isNotBlank() },
-                        progressFraction = -1f
-                    )
+                    if (cancelledByUser.get()) return@withLock
                     TransferForegroundService.startOrUpdate(appContext, "Streaming ${source.name}", "Preparing → $targetStr")
 
                     var touchedTarget = false
@@ -755,6 +814,12 @@ class TransferCoordinator(
                                 replyPreviewUtf8 = replyUtf8,
                                 replyPreviewHex = replyHex
                             )
+                        } else {
+                            terminalState = _state.value.copy(
+                                phase = TransferPhase.FAILED,
+                                statusLine = "Transfer ended unexpectedly",
+                                errorDetail = "Stream closed without a completion or error event."
+                            )
                         }
                     } catch (ce: CancellationException) {
                         throw ce
@@ -771,16 +836,32 @@ class TransferCoordinator(
                             // before automatic background reachability probes touch this host:port again.
                             targetGate.markSettling(endpoint.host, endpoint.port)
                         }
-                        TransferForegroundService.stop(appContext)
+                        val stillOwner = currentJob === selfJob && !cancelledByUser.get()
+                        if (stillOwner) {
+                            TransferForegroundService.stop(appContext)
+                        }
                         releaseFlightLock(selfJob)
-                        terminalState?.let { next -> _state.value = next }
+                        if (stillOwner) {
+                            terminalState?.let { next ->
+                                _state.update { cur -> if (cancelledByUser.get()) cur else next }
+                            }
+                        }
                     }
                 }
             } finally {
                 releaseFlightLock(selfJob)
             }
         }
+        releaseLockFn = { releaseFlightLock(launched) }
+        // Trap: CoroutineStart.LAZY jobs cancelled before starting never run their body or finally
+        // block. Attaching invokeOnCompletion guarantees transferInFlight can never deadlock.
+        launched.invokeOnCompletion { releaseFlightLock(launched) }
+        currentCancelFlag = cancelledByUser
+        currentReleaseLock = releaseLockFn
         currentJob = launched
+        // Publish PREPARING synchronously before launch so immediate cancelActive() always sees
+        // an active state and transitions cleanly to "Cancelled".
+        _state.value = initialState
         launched.start()
         return true
     }
@@ -824,31 +905,44 @@ class TransferCoordinator(
         val endpointsById = endpoints.associateBy { it.id }
         val sourcesById = sources.associateBy { it.id }
 
+        val cancelledByUser = AtomicBoolean(false)
         val releasedFlag = AtomicBoolean(false)
+        var releaseLockFn: (() -> Unit)? = null
         fun releaseFlightLock(ownerJob: Job?) {
             if (releasedFlag.compareAndSet(false, true)) {
                 if (ownerJob == null || currentJob === ownerJob) {
                     currentJob = null
                 }
+                if (currentCancelFlag === cancelledByUser) {
+                    currentCancelFlag = null
+                }
+                if (currentReleaseLock === releaseLockFn) {
+                    currentReleaseLock = null
+                }
                 transferInFlight.set(false)
             }
         }
+
+        val ordered = flowWithSteps.orderedSteps
+        val initialFlowState = ActiveTransferUiState(
+            phase = TransferPhase.RUNNING_FLOW,
+            title = flowWithSteps.flow.name,
+            targetLabel = "${ordered.size} steps",
+            statusLine = "Preparing flow…",
+            flowStepIndex = 0,
+            flowTotalSteps = ordered.size
+        )
 
         val launched = scope.launch(start = CoroutineStart.LAZY) {
             val selfJob = coroutineContext[Job]
             try {
                 transferMutex.withLock {
-                    val ordered = flowWithSteps.orderedSteps
-                    _state.value = ActiveTransferUiState(
-                        phase = TransferPhase.RUNNING_FLOW,
-                        title = flowWithSteps.flow.name,
-                        targetLabel = "${ordered.size} steps",
-                        statusLine = "Preparing flow…",
-                        flowStepIndex = 0,
-                        flowTotalSteps = ordered.size
-                    )
+                    if (cancelledByUser.get()) return@withLock
                     TransferForegroundService.startOrUpdate(appContext, "Flow: ${flowWithSteps.flow.name}", "Preparing…")
 
+                    // Record targets per step and only add to touchedTargets once FlowRunner
+                    // actually starts that step, so prep failures never block target probes.
+                    val stepTargets = mutableMapOf<Int, Pair<String, Int>>()
                     val touchedTargets = LinkedHashSet<Pair<String, Int>>()
                     val stepFileNames = mutableMapOf<Int, String>()
                     var terminalState: ActiveTransferUiState? = null
@@ -858,7 +952,7 @@ class TransferCoordinator(
                             when (step.stepTypeEnum()) {
                                 FlowStepType.WAIT_FOR_PORT -> {
                                     requireNotNull(ep) { "Step ${idx + 1} (Connect) requires an active target" }
-                                    touchedTargets += (ep.host to ep.port)
+                                    stepTargets[idx] = ep.host to ep.port
                                     FlowStepSpec.WaitForPort(
                                         label = "Connect ${ep.host}:${ep.port}",
                                         host = ep.host,
@@ -869,7 +963,7 @@ class TransferCoordinator(
                                 }
                                 FlowStepType.SEND_SOURCE -> {
                                     requireNotNull(ep) { "Step ${idx + 1} (Send File) requires an active target" }
-                                    touchedTargets += (ep.host to ep.port)
+                                    stepTargets[idx] = ep.host to ep.port
                                     val src = step.sourceId?.let { sourcesById[it] }
                                         ?: error("Step ${idx + 1} references missing source '${step.sourceId}'")
                                     val resolved = resolveSourceStream(src)
@@ -897,7 +991,7 @@ class TransferCoordinator(
                                 }
                                 FlowStepType.SEND_PACKET -> {
                                     requireNotNull(ep) { "Step ${idx + 1} (Send Packet) requires an endpoint" }
-                                    touchedTargets += (ep.host to ep.port)
+                                    stepTargets[idx] = ep.host to ep.port
                                     val payloadBytes = if (step.packetFormat.equals("HEX", ignoreCase = true)) {
                                         HexCodec.decode(step.packetPayload)
                                     } else {
@@ -921,6 +1015,7 @@ class TransferCoordinator(
                         flowRunner.runFlow(specs).collect { ev ->
                             when (ev) {
                                 is FlowRunEvent.StepStarted -> {
+                                    stepTargets[ev.stepIndex]?.let { touchedTargets += it }
                                     val line = "Step ${ev.stepIndex + 1}/${ev.totalSteps}: ${ev.label}"
                                     _state.update {
                                         it.copy(
@@ -998,6 +1093,13 @@ class TransferCoordinator(
                                 }
                             }
                         }
+                        if (terminalState == null) {
+                            terminalState = _state.value.copy(
+                                phase = TransferPhase.FAILED,
+                                statusLine = "Flow ended unexpectedly",
+                                errorDetail = "Flow closed without a completion or error event."
+                            )
+                        }
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
@@ -1010,16 +1112,28 @@ class TransferCoordinator(
                         for ((host, port) in touchedTargets) {
                             targetGate.markSettling(host, port)
                         }
-                        TransferForegroundService.stop(appContext)
+                        val stillOwner = currentJob === selfJob && !cancelledByUser.get()
+                        if (stillOwner) {
+                            TransferForegroundService.stop(appContext)
+                        }
                         releaseFlightLock(selfJob)
-                        terminalState?.let { next -> _state.value = next }
+                        if (stillOwner) {
+                            terminalState?.let { next ->
+                                _state.update { cur -> if (cancelledByUser.get()) cur else next }
+                            }
+                        }
                     }
                 }
             } finally {
                 releaseFlightLock(selfJob)
             }
         }
+        releaseLockFn = { releaseFlightLock(launched) }
+        launched.invokeOnCompletion { releaseFlightLock(launched) }
+        currentCancelFlag = cancelledByUser
+        currentReleaseLock = releaseLockFn
         currentJob = launched
+        _state.value = initialFlowState
         launched.start()
         return true
     }
@@ -1034,6 +1148,18 @@ class TransferCoordinator(
         return when (source.kindEnum()) {
             BinarySourceKind.LOCAL_SAF -> {
                 val uri = Uri.parse(source.uriOrUrl)
+                // Trap: verify the SAF URI can actually be opened BEFORE RawTcpFileSender opens a
+                // TCP connection to a single-shot target port (like PS5 9021), otherwise a revoked
+                // permission or deleted file would consume the target listener with 0 bytes!
+                try {
+                    val probe = appContext.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Unable to open local SAF file '${source.name}'. Please re-select the file.")
+                    probe.close()
+                } catch (e: IOException) {
+                    throw e
+                } catch (e: Throwable) {
+                    throw IOException("Unable to open local SAF file '${source.name}': ${e.message ?: e.javaClass.simpleName}", e)
+                }
                 val meta = NetcatRepository.inspectSafUri(appContext, uri)
                 val size = if (meta.sizeBytes > 0) meta.sizeBytes else source.sizeBytes
                 ResolvedStream(source, size) {
