@@ -49,4 +49,28 @@ class ReleaseNotesFormatterTest {
         assertTrue(annotated.spanStyles.isNotEmpty())
         assertEquals("", ReleaseNotesFormatter.toPlainText("   "))
     }
+
+    @Test
+    fun preservesCliAngleBracketPlaceholdersStripsLinkedBadgesAndKeepsEmptyTableCellsAligned() {
+        val raw = """
+            [![CI Build](https://img.shields.io/badge/build-passing-green.svg)](https://github.com/demo/repo/actions)
+            <!-- hidden HTML comment -->
+            Usage: `nc <host> <port> < payload.elf` or send to <phone-ip>.
+            <details><summary>Changelog</summary><b>Fixed</b></details>
+
+            | Firmware | Variant | Notes |
+            |---|---|---|
+            | 14.00 | | Stable |
+        """.trimIndent()
+
+        val plain = ReleaseNotesFormatter.toPlainText(raw)
+        assertFalse("Linked image badge must not leave []() markdown artifacts", plain.contains("]("))
+        assertFalse("Linked image badge URL must be stripped", plain.contains("github.com/demo/repo/actions"))
+        assertFalse("HTML comments must be stripped", plain.contains("hidden HTML comment"))
+        assertFalse("Real HTML tags must be stripped", plain.contains("<details>"))
+        assertTrue("CLI <host> placeholder must be preserved", plain.contains("<host>"))
+        assertTrue("CLI <port> placeholder must be preserved", plain.contains("<port>"))
+        assertTrue("CLI <phone-ip> placeholder must be preserved", plain.contains("<phone-ip>"))
+        assertTrue("Empty interior table cell must stay aligned with placeholder", plain.contains("• 14.00 — — — Stable"))
+    }
 }

@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +73,7 @@ import org.mewx.nc.engine.DefaultRemoteSourceFetcher
 import org.mewx.nc.engine.GithubAssetInfo
 import org.mewx.nc.engine.GithubReleaseSummary
 import org.mewx.nc.engine.HexCodec
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
 
@@ -194,6 +196,7 @@ fun GithubReleasePickerSheet(
     var selectedRelease by remember { mutableStateOf<GithubReleaseSummary?>(null) }
     var selectedAsset by remember { mutableStateOf<GithubAssetInfo?>(null) }
     var canonicalRepo by remember(initialCanonicalRepo) { mutableStateOf(initialCanonicalRepo) }
+    var lastFetchedRepo by remember(initialCanonicalRepo) { mutableStateOf("") }
     var showOtherFiles by remember { mutableStateOf(false) }
     var notesExpanded by remember { mutableStateOf(false) }
     var explicitlyCancelled by remember { mutableStateOf(false) }
@@ -234,6 +237,7 @@ fun GithubReleasePickerSheet(
     }
 
     fun applyLoadedReleases(list: List<GithubReleaseSummary>, repoId: String) {
+        lastFetchedRepo = repoId
         releases = list
         if (list.isEmpty()) {
             selectedRelease = null
@@ -410,15 +414,32 @@ fun GithubReleasePickerSheet(
                 ) {
                     OutlinedTextField(
                         value = repoInput,
-                        onValueChange = { repoInput = it; errorMsg = null },
+                        onValueChange = { next ->
+                            repoInput = next
+                            errorMsg = null
+                            // Trap: editing repoInput to a different repo MUST clear stale
+                            // releases/selection so Pin & Add can never pin the old repo's asset.
+                            if (lastFetchedRepo.isNotBlank() &&
+                                !DefaultRemoteSourceFetcher.isSameRepo(lastFetchedRepo, next)
+                            ) {
+                                releases = emptyList()
+                                selectedRelease = null
+                                selectedAsset = null
+                                canonicalRepo = ""
+                                lastFetchedRepo = ""
+                            }
+                        },
                         label = { Text(stringResource(R.string.stream_github_hint)) },
                         singleLine = true,
                         enabled = !loading,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(NetcatTestTags.PICKER_REPO_INPUT)
                     )
                     Button(
                         enabled = !loading && repoInput.isNotBlank(),
                         onClick = { triggerFetch() },
+                        modifier = Modifier.testTag(NetcatTestTags.PICKER_FETCH_BTN),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -469,10 +490,11 @@ fun GithubReleasePickerSheet(
                         state = releaseRowState,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(releases, key = { it.tagName }) { rel ->
+                        itemsIndexed(releases, key = { idx, rel -> "${rel.tagName}#$idx" }) { _, rel ->
                             val isSel = selectedRelease?.tagName == rel.tagName
                             val isPinnedChip = !initialPinnedTag.isNullOrBlank() && rel.tagName == initialPinnedTag
                             AssistChip(
+                                modifier = Modifier.testTag(NetcatTestTags.pickerTagChip(rel.tagName)),
                                 onClick = {
                                     selectReleaseWithRules(rel, allowPinnedMatch = true)
                                 },
@@ -614,6 +636,7 @@ fun GithubReleasePickerSheet(
                                     ReleaseAssetRowCard(
                                         asset = asset,
                                         selected = isSel,
+                                        modifier = Modifier.testTag(NetcatTestTags.pickerAssetRow(asset.name)),
                                         badgeText = when {
                                             isCurrentlyPinnedAsset -> stringResource(R.string.github_picker_pinned_badge)
                                             isPreviouslyUsedName -> stringResource(R.string.github_picker_previous_name_badge)
@@ -659,6 +682,7 @@ fun GithubReleasePickerSheet(
                                             ReleaseAssetRowCard(
                                                 asset = asset,
                                                 selected = isSel,
+                                                modifier = Modifier.testTag(NetcatTestTags.pickerAssetRow(asset.name)),
                                                 badgeText = if (isCurrentlyPinnedAsset) {
                                                     stringResource(R.string.github_picker_pinned_badge)
                                                 } else {
@@ -709,7 +733,9 @@ fun GithubReleasePickerSheet(
                                 parsedRepoForSave.takeIf { repoChanged }
                             )
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(NetcatTestTags.PICKER_PIN_CTA),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -751,7 +777,9 @@ fun GithubReleasePickerSheet(
                                 onPinSelection(label, canonicalRepo, rel.tagName, asset, pattern)
                             }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(NetcatTestTags.PICKER_PIN_CTA),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -957,7 +985,8 @@ private fun ReleaseAssetRowCard(
     asset: GithubAssetInfo,
     selected: Boolean,
     badgeText: String?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
         onClick = onClick,
@@ -973,7 +1002,7 @@ private fun ReleaseAssetRowCard(
             if (selected) 1.5.dp else 1.dp,
             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

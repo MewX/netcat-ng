@@ -162,6 +162,7 @@ import org.mewx.nc.engine.ProxyProtocol
 import org.mewx.nc.engine.TlsConfig
 import org.mewx.nc.engine.TransportProtocol
 import org.mewx.nc.flavor.FlavorPresetCatalog
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
 import org.mewx.nc.ui.components.IpFamilySelectorRow
@@ -539,7 +540,9 @@ fun StreamScreen(
         }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!hasInternetCapability(context)) return@repeatOnLifecycle
-            container.transferCoordinator.checkUpdatesBatch(sources) { summary ->
+            // Trap: read live binarySourcesState.value rather than the LaunchedEffect closure's
+            // stale snapshot so newly downloaded sources are included in the daily batch check.
+            container.transferCoordinator.checkUpdatesBatch(container.binarySourcesState.value) { summary ->
                 if (summary.checked > 0 && summary.failed < summary.checked) {
                     scope.launch {
                         container.repository.setLastAutoUpdateCheckMs(System.currentTimeMillis())
@@ -649,7 +652,8 @@ fun StreamScreen(
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                     text = { Text(stringResource(R.string.send_add_fab)) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.testTag(NetcatTestTags.STREAM_ADD_FAB)
                 )
             }
         }
@@ -1123,7 +1127,8 @@ fun StreamScreen(
                         },
                         onDelete = {
                             val affected = NetcatRepository.findFlowsReferencingSources(flows, setOf(source.id))
-                            if (affected.isNotEmpty()) {
+                            val isOrphan = RemoteSourceVersionManager.isLocalCopyOrphan(source)
+                            if (affected.isNotEmpty() || isOrphan) {
                                 pendingDeleteSourceIds = listOf(source.id)
                             } else {
                                 scope.launch { container.repository.deleteBinarySource(source.id) }
@@ -1492,20 +1497,24 @@ fun StreamScreen(
                     resolvedDownloadUrl = asset.downloadUrl,
                     sizeBytes = asset.size
                 )
-                scope.launch { container.repository.saveBinarySource(targetEntity) }
-                container.transferCoordinator.installSpecificRelease(
-                    source = targetEntity,
-                    tagName = releaseTag,
-                    asset = asset,
-                    updateAssetPattern = true
-                ) { res ->
-                    res.onFailure { err ->
-                        scope.launch {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
-                                Toast.LENGTH_LONG
-                            ).show()
+                // Trap: await saveBinarySource BEFORE invoking installSpecificRelease so an async
+                // initial insert cannot race and overwrite the downloaded cachedBlobPath/sha256Hex.
+                scope.launch {
+                    container.repository.saveBinarySource(targetEntity)
+                    container.transferCoordinator.installSpecificRelease(
+                        source = targetEntity,
+                        tagName = releaseTag,
+                        asset = asset,
+                        updateAssetPattern = true
+                    ) { res ->
+                        res.onFailure { err ->
+                            scope.launch {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_refresh_failed, err.message.orEmpty()),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
                     }
                 }
@@ -1582,12 +1591,32 @@ fun StreamScreen(
             onSave = { newName, newUrl ->
                 editingSimpleSource = null
                 scope.launch {
-                    val updated = simpleToEdit.copy(
-                        name = newName,
-                        uriOrUrl = newUrl ?: simpleToEdit.uriOrUrl,
-                        updatedAtMs = System.currentTimeMillis()
-                    )
-                    if (updated.name != simpleToEdit.name || updated.uriOrUrl != simpleToEdit.uriOrUrl) {
+                    val effectiveUrl = newUrl ?: simpleToEdit.uriOrUrl
+                    val urlChanged = simpleToEdit.kindEnum() == BinarySourceKind.HTTPS_URL &&
+                        effectiveUrl != simpleToEdit.uriOrUrl
+                    // Trap: editing an HTTPS_URL source to a new URL MUST invalidate any cached
+                    // blob/hash/etag from the old URL, otherwise Send would stream the old file!
+                    val updated = if (urlChanged) {
+                        RemoteSourceVersionManager.deleteLocalBlobsForSource(container.storageRootDir, simpleToEdit.id)
+                        simpleToEdit.copy(
+                            name = newName,
+                            uriOrUrl = effectiveUrl,
+                            resolvedFileName = "",
+                            resolvedDownloadUrl = "",
+                            cachedBlobPath = null,
+                            cachedEtag = null,
+                            sizeBytes = 0L,
+                            sha256Hex = null,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    } else {
+                        simpleToEdit.copy(
+                            name = newName,
+                            uriOrUrl = effectiveUrl,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    }
+                    if (updated.name != simpleToEdit.name || urlChanged) {
                         container.repository.saveBinarySource(updated)
                     }
                 }
@@ -1822,9 +1851,11 @@ fun StreamScreen(
                 parsed.postEofWaitSec?.let { q -> if (q >= 0) replyTimeoutMsOverride = q * 1_000 }
                 tlsEnabledOverride = parsed.tlsEnabled
                 tlsVerifyOverride = parsed.tlsVerify
-                parsed.proxyConfig?.let { pc ->
-                    proxyProtocolOverride = pc.protocol
-                    proxyEndpointOverride = pc.formatEndpoint()
+                if (parsed.proxyConfig != null) {
+                    proxyProtocolOverride = parsed.proxyConfig!!.protocol
+                    proxyEndpointOverride = parsed.proxyConfig!!.formatEndpoint()
+                } else {
+                    proxyEndpointOverride = ""
                 }
                 val parsedHost = parsed.host
                 if (!parsedHost.isNullOrBlank()) {
@@ -1862,15 +1893,19 @@ fun StreamScreen(
             defaultPort = activeEndpoint?.port ?: DEFAULT_TCP_PORT,
             onSelectHost = { found ->
                 scope.launch {
-                    val newEp = EndpointEntity(
-                        id = "ep-${UUID.randomUUID()}",
-                        name = found.displayName,
-                        host = found.ip,
-                        port = found.port,
-                        lastRttMs = found.rttMs
-                    )
-                    container.repository.saveEndpoint(newEp)
-                    container.repository.setSelectedEndpointId(newEp.id)
+                    val existing = container.endpointsState.value.firstOrNull {
+                        it.host.equals(found.ip, ignoreCase = true) && it.port == found.port
+                    }
+                    val ep = existing?.copy(lastRttMs = found.rttMs ?: existing.lastRttMs)
+                        ?: EndpointEntity(
+                            id = "ep-${UUID.randomUUID()}",
+                            name = found.displayName,
+                            host = found.ip,
+                            port = found.port,
+                            lastRttMs = found.rttMs
+                        )
+                    container.repository.saveEndpoint(ep)
+                    container.repository.setSelectedEndpointId(ep.id)
                 }
                 showDiscoverySheet = false
             },
@@ -2087,7 +2122,9 @@ private fun CompactTargetBar(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(NetcatTestTags.STREAM_TARGET_BAR)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -2264,7 +2301,9 @@ private fun ActiveTransferHeroCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(1.5.dp, borderColor),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(NetcatTestTags.TRANSFER_HERO_CARD)
     ) {
         val heroBgModifier = if (state.phase != TransferPhase.FAILED) {
             Modifier.background(
@@ -2319,12 +2358,16 @@ private fun ActiveTransferHeroCard(
                     )
                 }
                 if (state.isActive) {
-                    TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                    TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier.testTag(NetcatTestTags.TRANSFER_HERO_CANCEL)
+                    ) { Text(stringResource(R.string.action_cancel)) }
                 } else {
                     TooltipIconButton(
                         tooltip = stringResource(R.string.action_dismiss),
                         icon = Icons.Rounded.Close,
-                        onClick = onDismiss
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag(NetcatTestTags.TRANSFER_HERO_DISMISS)
                     )
                 }
             }
@@ -2886,7 +2929,8 @@ private fun BinarySourceCard(
                         TooltipIconButton(
                             tooltip = stringResource(R.string.action_more_options),
                             icon = Icons.Rounded.MoreVert,
-                            onClick = { menuExpanded = true }
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag(NetcatTestTags.streamSourceMenuBtn(source.id))
                         )
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
@@ -3011,7 +3055,8 @@ private fun BinarySourceCard(
                         BinarySourceLifecycleState.NOT_DOWNLOADED -> {
                             FilledTonalButton(
                                 onClick = onDownload,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag(NetcatTestTags.streamSourceDownloadBtn(source.id))
                             ) {
                                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -3048,6 +3093,7 @@ private fun BinarySourceCard(
                                 enabled = canSend,
                                 onClick = onSend,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag(NetcatTestTags.streamSourceSendBtn(source.id)),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer

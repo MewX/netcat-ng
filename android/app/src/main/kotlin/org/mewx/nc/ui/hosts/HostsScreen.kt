@@ -68,11 +68,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mewx.nc.AppContainer
@@ -89,6 +91,7 @@ import org.mewx.nc.engine.HexCodec
 import org.mewx.nc.engine.ProbeResult
 import org.mewx.nc.engine.TextDocumentResult
 import org.mewx.nc.flavor.FlavorPresetCatalog
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
 import org.mewx.nc.ui.components.NetcatBrandTopBar
@@ -99,6 +102,7 @@ import org.mewx.nc.ui.components.formatEndpointTitle
 import org.mewx.nc.ui.stream.CommunityPresetPickerSheet
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -145,7 +149,7 @@ fun HostsScreen(
     var pendingImport by remember { mutableStateOf<PendingPresetImport?>(null) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var deletingPreset by remember { mutableStateOf<SavedPresetPackEntity?>(null) }
-    var refreshingPackId by remember { mutableStateOf<String?>(null) }
+    var refreshingPackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
     var pingingEndpointIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -160,9 +164,11 @@ fun HostsScreen(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                val raw = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                val raw = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                }
                 if (raw.isNullOrBlank()) {
                     showToast(context.getString(R.string.toast_preset_empty))
                 } else {
@@ -188,11 +194,22 @@ fun HostsScreen(
         if (uri != null) {
             scope.launch {
                 val payload = customJson ?: container.repository.exportPresetPackJson("My Netcat NG Pack")
-                runCatching {
-                    context.contentResolver.openOutputStream(uri, "w")?.use { it.write(payload.toByteArray()) }
-                }.onSuccess {
-                    Toast.makeText(context, context.getString(R.string.toast_preset_exported), Toast.LENGTH_SHORT).show()
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = context.contentResolver.openOutputStream(uri, "w")
+                            ?: throw IOException("Unable to open destination file")
+                        out.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    }
                 }
+                result.fold(
+                    onSuccess = { showToast(context.getString(R.string.toast_preset_exported)) },
+                    onFailure = { err ->
+                        showToast(
+                            context.getString(R.string.toast_backup_failed, err.message.orEmpty()),
+                            Toast.LENGTH_LONG
+                        )
+                    }
+                )
             }
         }
     }
@@ -270,7 +287,9 @@ fun HostsScreen(
                                 editingEndpoint = null
                                 showHostEditorDialog = true
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(NetcatTestTags.HOSTS_ADD_ENDPOINT_BTN)
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -554,7 +573,7 @@ fun HostsScreen(
                                             trackedMacroIds = savedPack.macroIdList()
                                         )
                                     }
-                                    val isRefreshing = refreshingPackId == savedPack.id
+                                    val isRefreshing = savedPack.id in refreshingPackIds
                                     Card(
                                         shape = RoundedCornerShape(16.dp),
                                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -725,70 +744,72 @@ fun HostsScreen(
                                                                 iconModifier = Modifier.size(20.dp),
                                                                 onClick = {
                                                                     val url = savedPack.sourceUrl ?: return@TooltipIconButton
-                                                                    refreshingPackId = savedPack.id
+                                                                    refreshingPackIds = refreshingPackIds + savedPack.id
                                                                     scope.launch {
-                                                                        runCatching {
-                                                                            when (
-                                                                                val fetched = container.remoteSourceFetcher
-                                                                                    .fetchTextDocumentConditional(url, etag = savedPack.cachedEtag)
-                                                                            ) {
-                                                                                is TextDocumentResult.NotModified -> {
-                                                                                    container.repository.recordPresetPackNotModified(
-                                                                                        savedPack.id,
-                                                                                        fetched.etag
-                                                                                    )
-                                                                                    PresetSyncOutcome.Unchanged(savedPack)
-                                                                                }
-                                                                                is TextDocumentResult.Content -> {
-                                                                                    container.repository.updateSavedPresetPackFromRemote(
-                                                                                        packId = savedPack.id,
-                                                                                        rawJson = fetched.text,
-                                                                                        etag = fetched.etag,
-                                                                                        markUnreviewed = true
-                                                                                    ).getOrThrow()
-                                                                                }
-                                                                            }
-                                                                        }.fold(
-                                                                            onSuccess = { outcome ->
-                                                                                refreshingPackId = null
-                                                                                when (outcome) {
-                                                                                    is PresetSyncOutcome.Unchanged -> {
-                                                                                        showToast(
-                                                                                            context.getString(
-                                                                                                R.string.toast_preset_up_to_date,
-                                                                                                savedPack.name
-                                                                                            )
+                                                                        try {
+                                                                            runCatching {
+                                                                                when (
+                                                                                    val fetched = container.remoteSourceFetcher
+                                                                                        .fetchTextDocumentConditional(url, etag = savedPack.cachedEtag)
+                                                                                ) {
+                                                                                    is TextDocumentResult.NotModified -> {
+                                                                                        container.repository.recordPresetPackNotModified(
+                                                                                            savedPack.id,
+                                                                                            fetched.etag
                                                                                         )
+                                                                                        PresetSyncOutcome.Unchanged(savedPack)
                                                                                     }
-                                                                                    is PresetSyncOutcome.Updated -> {
-                                                                                        val msg = if (outcome.diff.totalAddedItems > 0) {
-                                                                                            context.getString(
-                                                                                                R.string.toast_preset_updated_new,
-                                                                                                outcome.pack.packName,
-                                                                                                outcome.diff.totalAddedItems
-                                                                                            )
-                                                                                        } else {
-                                                                                            context.getString(
-                                                                                                R.string.toast_preset_refreshed,
-                                                                                                outcome.pack.packName,
-                                                                                                outcome.pack.remoteSources.size
+                                                                                    is TextDocumentResult.Content -> {
+                                                                                        container.repository.updateSavedPresetPackFromRemote(
+                                                                                            packId = savedPack.id,
+                                                                                            rawJson = fetched.text,
+                                                                                            etag = fetched.etag,
+                                                                                            markUnreviewed = true
+                                                                                        ).getOrThrow()
+                                                                                    }
+                                                                                }
+                                                                            }.fold(
+                                                                                onSuccess = { outcome ->
+                                                                                    when (outcome) {
+                                                                                        is PresetSyncOutcome.Unchanged -> {
+                                                                                            showToast(
+                                                                                                context.getString(
+                                                                                                    R.string.toast_preset_up_to_date,
+                                                                                                    savedPack.name
+                                                                                                )
                                                                                             )
                                                                                         }
-                                                                                        showToast(msg)
+                                                                                        is PresetSyncOutcome.Updated -> {
+                                                                                            val msg = if (outcome.diff.totalAddedItems > 0) {
+                                                                                                context.getString(
+                                                                                                    R.string.toast_preset_updated_new,
+                                                                                                    outcome.pack.packName,
+                                                                                                    outcome.diff.totalAddedItems
+                                                                                                )
+                                                                                            } else {
+                                                                                                context.getString(
+                                                                                                    R.string.toast_preset_refreshed,
+                                                                                                    outcome.pack.packName,
+                                                                                                    outcome.pack.remoteSources.size
+                                                                                                )
+                                                                                            }
+                                                                                            showToast(msg)
+                                                                                        }
                                                                                     }
+                                                                                },
+                                                                                onFailure = { err ->
+                                                                                    showToast(
+                                                                                        context.getString(
+                                                                                            R.string.toast_preset_refresh_failed,
+                                                                                            err.message ?: err.javaClass.simpleName
+                                                                                        ),
+                                                                                        Toast.LENGTH_LONG
+                                                                                    )
                                                                                 }
-                                                                            },
-                                                                            onFailure = { err ->
-                                                                                refreshingPackId = null
-                                                                                showToast(
-                                                                                    context.getString(
-                                                                                        R.string.toast_preset_refresh_failed,
-                                                                                        err.message ?: err.javaClass.simpleName
-                                                                                    ),
-                                                                                    Toast.LENGTH_LONG
-                                                                                )
-                                                                            }
-                                                                        )
+                                                                            )
+                                                                        } finally {
+                                                                            refreshingPackIds = refreshingPackIds - savedPack.id
+                                                                        }
                                                                     }
                                                                 }
                                                             )
@@ -1120,10 +1141,10 @@ fun HostsScreen(
                         selectedMacroIndices = emptySet(),
                         sourceUrl = builtInUrl
                     ).onSuccess { summary ->
-                        if (endpoints.isEmpty()) {
-                            pack.endpoints.firstOrNull()?.id?.takeIf { it.isNotBlank() }?.let {
-                                container.repository.setSelectedEndpointId(it)
-                            }
+                        if (endpoints.isEmpty() && summary.endpointsCount > 0) {
+                            val autoSelectId = pack.endpoints.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+                                ?: container.repository.endpoints.first().firstOrNull()?.id
+                            autoSelectId?.let { container.repository.setSelectedEndpointId(it) }
                         }
                         showToast(
                             context.getString(R.string.toast_added_selected_repos, summary.sourcesCount, pack.packName)
@@ -1178,12 +1199,14 @@ fun HostsScreen(
                         etag = activePending.etag
                     ).fold(
                         onSuccess = { s ->
-                            if (hadNoEndpoints) {
-                                epIdxs.minOrNull()?.let { firstIdx ->
+                            if (hadNoEndpoints && s.endpointsCount > 0) {
+                                val firstExplicitId = epIdxs.minOrNull()?.let { firstIdx ->
                                     activePending.pack.endpoints.getOrNull(firstIdx)?.id
                                         ?.takeIf { it.isNotBlank() }
-                                        ?.let { container.repository.setSelectedEndpointId(it) }
                                 }
+                                val autoSelectId = firstExplicitId
+                                    ?: container.repository.endpoints.first().firstOrNull()?.id
+                                autoSelectId?.let { container.repository.setSelectedEndpointId(it) }
                             }
                             showToast(
                                 context.getString(
@@ -1217,10 +1240,12 @@ fun HostsScreen(
                         etag = activePending.etag
                     ).fold(
                         onSuccess = { s ->
-                            if (hadNoEndpoints) {
-                                activePending.pack.endpoints.firstOrNull()?.id
+                            if (hadNoEndpoints && s.endpointsCount > 0) {
+                                val firstExplicitId = activePending.pack.endpoints.firstOrNull()?.id
                                     ?.takeIf { it.isNotBlank() }
-                                    ?.let { container.repository.setSelectedEndpointId(it) }
+                                val autoSelectId = firstExplicitId
+                                    ?: container.repository.endpoints.first().firstOrNull()?.id
+                                autoSelectId?.let { container.repository.setSelectedEndpointId(it) }
                             }
                             showToast(
                                 context.getString(
@@ -1344,13 +1369,17 @@ fun HostsScreen(
             discoveryEngine = container.lanDiscovery,
             onSelectHost = { found ->
                 scope.launch {
-                    val ep = EndpointEntity(
-                        id = "ep-${UUID.randomUUID()}",
-                        name = found.displayName,
-                        host = found.ip,
-                        port = found.port,
-                        lastRttMs = found.rttMs
-                    )
+                    val existing = container.endpointsState.value.firstOrNull {
+                        it.host.equals(found.ip, ignoreCase = true) && it.port == found.port
+                    }
+                    val ep = existing?.copy(lastRttMs = found.rttMs ?: existing.lastRttMs)
+                        ?: EndpointEntity(
+                            id = "ep-${UUID.randomUUID()}",
+                            name = found.displayName,
+                            host = found.ip,
+                            port = found.port,
+                            lastRttMs = found.rttMs
+                        )
                     container.repository.saveEndpoint(ep)
                     container.repository.setSelectedEndpointId(ep.id)
                 }

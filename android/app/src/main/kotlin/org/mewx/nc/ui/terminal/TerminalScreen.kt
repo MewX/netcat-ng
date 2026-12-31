@@ -64,10 +64,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.mewx.nc.AppContainer
 import org.mewx.nc.DEFAULT_TCP_PORT
 import org.mewx.nc.R
@@ -84,6 +87,7 @@ import org.mewx.nc.engine.ProxyProtocol
 import org.mewx.nc.engine.SessionState
 import org.mewx.nc.engine.TlsConfig
 import org.mewx.nc.engine.TransportProtocol
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.components.IpFamilySelectorRow
 import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
@@ -92,6 +96,7 @@ import org.mewx.nc.ui.components.ProxyConfigFields
 import org.mewx.nc.ui.components.TooltipIconButton
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -129,8 +134,18 @@ fun TerminalScreen(
     var viewFormat by remember { mutableStateOf(TerminalViewFormat.UTF8) }
     var sendAsHex by remember { mutableStateOf(false) }
     var lineEnding by remember { mutableStateOf(LineEnding.CRLF) }
-    var hostText by remember(endpoints) { mutableStateOf(endpoints.firstOrNull()?.host ?: "192.168.1.50") }
-    var portText by remember(endpoints) { mutableStateOf((endpoints.firstOrNull()?.port ?: DEFAULT_TCP_PORT).toString()) }
+    // Trap: do NOT key remember(endpoints) here — Room re-emissions (like RTT updates or adding
+    // another host) would wipe out a custom host/port the user is typing in Terminal!
+    var hostText by remember { mutableStateOf(endpoints.firstOrNull()?.host ?: "192.168.1.50") }
+    var portText by remember { mutableStateOf((endpoints.firstOrNull()?.port ?: DEFAULT_TCP_PORT).toString()) }
+    var userEditedTarget by remember { mutableStateOf(endpoints.isNotEmpty()) }
+    LaunchedEffect(endpoints) {
+        if (!userEditedTarget && endpoints.isNotEmpty()) {
+            hostText = endpoints.first().host
+            portText = endpoints.first().port.toString()
+            userEditedTarget = true
+        }
+    }
     var inputText by remember { mutableStateOf("") }
     var showAddMacroDialog by remember { mutableStateOf(false) }
     var showTerminalOptionsDialog by remember { mutableStateOf(false) }
@@ -151,11 +166,25 @@ fun TerminalScreen(
         if (uri != null) {
             scope.launch {
                 val logBody = session.formatExportLog(asHexDump = exportAsHexDump)
-                runCatching {
-                    context.contentResolver.openOutputStream(uri, "w")?.use { it.write(logBody.toByteArray()) }
-                }.onSuccess {
-                    Toast.makeText(context, context.getString(R.string.toast_log_exported), Toast.LENGTH_SHORT).show()
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = context.contentResolver.openOutputStream(uri, "w")
+                            ?: throw IOException("Unable to open destination file")
+                        out.use { it.write(logBody.toByteArray(Charsets.UTF_8)) }
+                    }
                 }
+                result.fold(
+                    onSuccess = {
+                        Toast.makeText(context, context.getString(R.string.toast_log_exported), Toast.LENGTH_SHORT).show()
+                    },
+                    onFailure = { err ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.toast_backup_failed, err.message.orEmpty()),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
             }
         }
     }
@@ -284,6 +313,7 @@ fun TerminalScreen(
                     items(endpoints.take(6), key = { it.id }) { ep ->
                         AssistChip(
                             onClick = {
+                                userEditedTarget = true
                                 hostText = ep.host
                                 portText = ep.port.toString()
                             },
@@ -297,20 +327,31 @@ fun TerminalScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = hostText,
-                    onValueChange = { hostText = it },
+                    onValueChange = {
+                        userEditedTarget = true
+                        hostText = it
+                    },
                     label = { Text(stringResource(R.string.label_host_ip)) },
                     singleLine = true,
-                    modifier = Modifier.weight(1.7f)
+                    modifier = Modifier
+                        .weight(1.7f)
+                        .testTag(NetcatTestTags.TERMINAL_HOST_INPUT)
                 )
                 OutlinedTextField(
                     value = portText,
-                    onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                    onValueChange = {
+                        userEditedTarget = true
+                        portText = it.filter(Char::isDigit).take(5)
+                    },
                     label = { Text(stringResource(R.string.label_port)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(0.9f)
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .testTag(NetcatTestTags.TERMINAL_PORT_INPUT)
                 )
                 Button(
+                    modifier = Modifier.testTag(NetcatTestTags.TERMINAL_CONNECT_BTN),
                     onClick = {
                         if (isActive) {
                             session.disconnect()
@@ -462,6 +503,7 @@ fun TerminalScreen(
                 }
                 item(key = "add-macro") {
                     AssistChip(
+                        modifier = Modifier.testTag(NetcatTestTags.TERMINAL_ADD_MACRO_BTN),
                         onClick = { showAddMacroDialog = true },
                         leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         label = { Text(stringResource(R.string.terminal_add_macro)) }
@@ -482,7 +524,9 @@ fun TerminalScreen(
                         )
                     },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(NetcatTestTags.TERMINAL_INPUT_FIELD)
                 )
                 FilledTonalButton(
                     onClick = {
@@ -497,7 +541,8 @@ fun TerminalScreen(
                     tooltip = stringResource(R.string.action_send),
                     icon = Icons.AutoMirrored.Rounded.Send,
                     tint = MaterialTheme.colorScheme.primary,
-                    enabled = inputText.isNotEmpty() && isActive,
+                    enabled = inputText.isNotEmpty() && snap.state == SessionState.CONNECTED,
+                    modifier = Modifier.testTag(NetcatTestTags.TERMINAL_SEND_BTN),
                     onClick = {
                         val text = inputText
                         scope.launch {
@@ -619,6 +664,7 @@ fun TerminalScreen(
         PasteNcCommandDialog(
             onDismiss = { showPasteNcDialog = false },
             onApply = { parsed, raw ->
+                userEditedTarget = true
                 parsed.host?.let { hostText = it }
                 portText = parsed.port.toString()
                 useUdp = (parsed.protocol == TransportProtocol.UDP)
@@ -627,9 +673,11 @@ fun TerminalScreen(
                 idleTimeoutSec = parsed.timeoutSec
                 tlsEnabled = parsed.tlsEnabled
                 tlsVerify = parsed.tlsVerify
-                parsed.proxyConfig?.let { pc ->
-                    proxyProtocol = pc.protocol
-                    proxyEndpointText = pc.formatEndpoint()
+                if (parsed.proxyConfig != null) {
+                    proxyProtocol = parsed.proxyConfig!!.protocol
+                    proxyEndpointText = parsed.proxyConfig!!.formatEndpoint()
+                } else {
+                    proxyEndpointText = ""
                 }
                 showPasteNcDialog = false
                 Toast.makeText(context, context.getString(R.string.toast_nc_cmd_applied, raw), Toast.LENGTH_SHORT).show()

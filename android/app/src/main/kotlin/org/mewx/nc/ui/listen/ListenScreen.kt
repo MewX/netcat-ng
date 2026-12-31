@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,7 @@ import org.mewx.nc.engine.SessionState
 import org.mewx.nc.engine.TcpReceiveConfig
 import org.mewx.nc.engine.TransportProtocol
 import org.mewx.nc.service.TransferForegroundService
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.components.IpFamilySelectorRow
 import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
@@ -111,6 +113,29 @@ fun ListenScreen(
     var showQrDialog by remember { mutableStateOf(false) }
     var listenJob by remember { mutableStateOf<Job?>(null) }
     var mdnsHandle by remember { mutableStateOf<Closeable?>(null) }
+    var previousCancelHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var activeCancelHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    fun restoreCancelHandler() {
+        val owned = activeCancelHandler
+        if (owned != null && TransferForegroundService.cancelHandler === owned) {
+            TransferForegroundService.cancelHandler = previousCancelHandler
+        }
+        activeCancelHandler = null
+        previousCancelHandler = null
+    }
+
+    fun stopFileReceive() {
+        listenJob?.cancel()
+        listenJob = null
+        runCatching { mdnsHandle?.close() }
+        mdnsHandle = null
+        if (listening) {
+            listening = false
+            TransferForegroundService.stop(context)
+        }
+        restoreCancelHandler()
+    }
 
     // Ephemeral TCP/UDP log server mode
     val logServer = remember { InteractiveSocketSession(container.networkBinder, maxEntries = 2_000) }
@@ -122,8 +147,9 @@ fun ListenScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            listenJob?.cancel()
-            runCatching { mdnsHandle?.close() }
+            // Trap: navigating away from ListenScreen while receiving MUST stop the foreground
+            // service and restore TransferCoordinator's cancelHandler so notifications never stick.
+            stopFileReceive()
             logServer.close()
         }
     }
@@ -200,7 +226,9 @@ fun ListenScreen(
                 supportingText = portError?.let { { Text(it) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(NetcatTestTags.LISTEN_PORT_INPUT)
             )
 
             IpFamilySelectorRow(
@@ -266,6 +294,7 @@ fun ListenScreen(
                             TooltipIconButton(
                                 tooltip = stringResource(R.string.action_copy_command),
                                 icon = Icons.Rounded.ContentCopy,
+                                modifier = Modifier.testTag(NetcatTestTags.LISTEN_COPY_CMD_BTN),
                                 iconModifier = Modifier.size(18.dp),
                                 onClick = {
                                     val cm = context.getSystemService(ClipboardManager::class.java)
@@ -276,6 +305,7 @@ fun ListenScreen(
                             TooltipIconButton(
                                 tooltip = stringResource(R.string.action_show_qr),
                                 icon = Icons.Rounded.QrCode2,
+                                modifier = Modifier.testTag(NetcatTestTags.LISTEN_QR_BTN),
                                 iconModifier = Modifier.size(18.dp),
                                 onClick = { showQrDialog = true }
                             )
@@ -312,12 +342,8 @@ fun ListenScreen(
                             enabled = portError == null && (listening || outputUri != null),
                             onClick = {
                                 if (listening) {
-                                    listenJob?.cancel()
-                                    runCatching { mdnsHandle?.close() }
-                                    mdnsHandle = null
-                                    listening = false
+                                    stopFileReceive()
                                     statusText = context.getString(R.string.listen_status_stopped)
-                                    TransferForegroundService.stop(context)
                                 } else {
                                     val targetUri = outputUri ?: return@Button
                                     val validPort = portNum ?: return@Button
@@ -327,55 +353,78 @@ fun ListenScreen(
                                     if (broadcastMdns) {
                                         mdnsHandle = container.lanDiscovery.advertiseNetcatListener(context, validPort)
                                     }
+                                    previousCancelHandler = TransferForegroundService.cancelHandler
+                                    val handler: () -> Unit = {
+                                        scope.launch {
+                                            stopFileReceive()
+                                            statusText = context.getString(R.string.listen_status_stopped)
+                                        }
+                                    }
+                                    activeCancelHandler = handler
+                                    TransferForegroundService.cancelHandler = handler
                                     TransferForegroundService.startOrUpdate(context, "Listening TCP :$validPort", "Waiting for incoming stream…")
                                     listenJob = scope.launch {
-                                        container.tcpReceiver.receiveSingleFile(
-                                            config = TcpReceiveConfig(port = validPort, ipFamily = ipFamily),
-                                            openOutputStream = {
-                                                context.contentResolver.openOutputStream(targetUri, "w")
-                                                    ?: throw IOException("Unable to open SAF output file")
-                                            }
-                                        ).collect { ev ->
-                                            when (ev) {
-                                                is ReceiveEvent.Listening -> statusText = "Listening on :${ev.boundPort}…"
-                                                is ReceiveEvent.PeerConnected -> statusText = "Connected from ${ev.remoteAddress}:${ev.remotePort}"
-                                                is ReceiveEvent.Receiving -> {
-                                                    statusText = "${HexCodec.formatBytesReadable(ev.bytesReceived)} • ${HexCodec.formatSpeedReadable(ev.bytesPerSec)}"
-                                                    TransferForegroundService.startOrUpdate(context, "Receiving $outputFileName", statusText)
+                                        try {
+                                            container.tcpReceiver.receiveSingleFile(
+                                                config = TcpReceiveConfig(port = validPort, ipFamily = ipFamily),
+                                                openOutputStream = {
+                                                    context.contentResolver.openOutputStream(targetUri, "w")
+                                                        ?: throw IOException("Unable to open SAF output file")
                                                 }
-                                                is ReceiveEvent.Completed -> {
-                                                    listening = false
-                                                    receivedSha = ev.sha256Hex
-                                                    statusText = "Saved ${HexCodec.formatBytesReadable(ev.bytesReceived)} from ${ev.remoteAddress}"
-                                                    runCatching { mdnsHandle?.close() }
-                                                    mdnsHandle = null
-                                                    TransferForegroundService.stop(context)
-                                                    container.repository.recordHistory(
-                                                        TransferHistoryEntity(
-                                                            direction = TransferDirection.RECEIVE_FILE.name,
-                                                            title = outputFileName,
-                                                            host = ev.remoteAddress,
-                                                            port = validPort,
-                                                            bytesTransferred = ev.bytesReceived,
-                                                            durationMs = ev.durationMs,
-                                                            sha256Hex = ev.sha256Hex,
-                                                            succeeded = true
+                                            ).collect { ev ->
+                                                when (ev) {
+                                                    is ReceiveEvent.Listening -> statusText = "Listening on :${ev.boundPort}…"
+                                                    is ReceiveEvent.PeerConnected -> statusText = "Connected from ${ev.remoteAddress}:${ev.remotePort}"
+                                                    is ReceiveEvent.Receiving -> {
+                                                        statusText = "${HexCodec.formatBytesReadable(ev.bytesReceived)} • ${HexCodec.formatSpeedReadable(ev.bytesPerSec)}"
+                                                        TransferForegroundService.startOrUpdate(context, "Receiving $outputFileName", statusText)
+                                                    }
+                                                    is ReceiveEvent.Completed -> {
+                                                        listening = false
+                                                        receivedSha = ev.sha256Hex
+                                                        statusText = "Saved ${HexCodec.formatBytesReadable(ev.bytesReceived)} from ${ev.remoteAddress}"
+                                                        runCatching { mdnsHandle?.close() }
+                                                        mdnsHandle = null
+                                                        TransferForegroundService.stop(context)
+                                                        restoreCancelHandler()
+                                                        container.repository.recordHistory(
+                                                            TransferHistoryEntity(
+                                                                direction = TransferDirection.RECEIVE_FILE.name,
+                                                                title = outputFileName,
+                                                                host = ev.remoteAddress,
+                                                                port = validPort,
+                                                                bytesTransferred = ev.bytesReceived,
+                                                                durationMs = ev.durationMs,
+                                                                sha256Hex = ev.sha256Hex,
+                                                                succeeded = true
+                                                            )
                                                         )
-                                                    )
-                                                }
-                                                is ReceiveEvent.Failed -> {
-                                                    listening = false
-                                                    statusText = "Error: ${ev.message}"
-                                                    runCatching { mdnsHandle?.close() }
-                                                    mdnsHandle = null
-                                                    TransferForegroundService.stop(context)
+                                                    }
+                                                    is ReceiveEvent.Failed -> {
+                                                        listening = false
+                                                        statusText = "Error: ${ev.message}"
+                                                        runCatching { mdnsHandle?.close() }
+                                                        mdnsHandle = null
+                                                        TransferForegroundService.stop(context)
+                                                        restoreCancelHandler()
+                                                    }
                                                 }
                                             }
+                                        } finally {
+                                            if (listening) {
+                                                listening = false
+                                                runCatching { mdnsHandle?.close() }
+                                                mdnsHandle = null
+                                                TransferForegroundService.stop(context)
+                                            }
+                                            restoreCancelHandler()
                                         }
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(NetcatTestTags.LISTEN_START_STOP_BTN),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = if (listening) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimaryContainer

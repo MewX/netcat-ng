@@ -21,7 +21,14 @@ internal sealed interface ReleaseNoteBlock {
  * inline code spans, and links cleanly on compact mobile sheets while stripping raw HTML noise.
  */
 object ReleaseNotesFormatter {
-    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    // Trap: match only real HTML tags & comments, NOT generic angle-bracket CLI placeholders like
+    // `<host>`, `<port>`, or `<payload.elf>` in netcat usage instructions!
+    private val HTML_COMMENT_REGEX = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+    private val HTML_TAG_REGEX = Regex(
+        "</?(?:a|abbr|b|blockquote|br|code|details|div|em|font|h[1-6]|hr|i|img|kbd|li|ol|p|pre|s|small|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?:\\s[^>]*)?/?>",
+        RegexOption.IGNORE_CASE
+    )
+    private val MD_LINKED_IMAGE_REGEX = Regex("\\[!\\[[^\\]]*\\]\\([^)]*\\)\\]\\([^)]*\\)")
     private val MD_IMAGE_REGEX = Regex("!\\[([^\\]]*)\\]\\([^)]*\\)")
     private val MD_LINK_REGEX = Regex("\\[([^\\]]+)\\]\\(([^)]+)\\)")
     private val TABLE_DIVIDER_REGEX = Regex("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)+\\|?$")
@@ -36,6 +43,8 @@ object ReleaseNotesFormatter {
             .replace("\r\n", "\n")
             .replace("\r", "\n")
             .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(HTML_COMMENT_REGEX, "")
+            .replace(MD_LINKED_IMAGE_REGEX, "")
             .replace(MD_IMAGE_REGEX, "")
             .replace(HTML_TAG_REGEX, "")
 
@@ -65,12 +74,13 @@ object ReleaseNotesFormatter {
 
             // Markdown table data/header row (`| col1 | col2 |`)
             if (trimmed.startsWith("|") && trimmed.count { it == '|' } >= 2) {
-                val cells = trimmed
+                val rawCells = trimmed
                     .trim('|')
                     .split('|')
                     .map { cleanLinks(it.trim()) }
-                    .filter { it.isNotEmpty() }
-                if (cells.isNotEmpty()) {
+                if (rawCells.any { it.isNotEmpty() }) {
+                    // Keep empty interior cells aligned instead of shifting columns left
+                    val cells = rawCells.map { it.ifEmpty { "—" } }
                     blocks += ReleaseNoteBlock.TableRow(cells = cells, isHeader = false)
                     inTable = true
                 }

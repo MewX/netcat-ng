@@ -35,12 +35,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.widget.Toast
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.mewx.nc.R
@@ -48,6 +51,7 @@ import org.mewx.nc.network.DiscoveredLanHost
 import org.mewx.nc.network.LanConnectionStatus
 import org.mewx.nc.network.LanDiscoveryEngine
 import org.mewx.nc.DEFAULT_TCP_PORT
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
 import org.mewx.nc.ui.theme.LocalNetcatExtendedColors
 import org.mewx.nc.ui.theme.MonoTelemetryStyle
@@ -128,6 +132,7 @@ fun LanDiscoveryBottomSheet(
                     )
                     Button(
                         enabled = !scanning && lanStatus.localIpv4 != null && (portText.toIntOrNull() in 1..65535),
+                        modifier = Modifier.testTag(NetcatTestTags.LAN_SCAN_BTN),
                         onClick = {
                             val ip = lanStatus.localIpv4 ?: return@Button
                             val port = portText.toIntOrNull() ?: return@Button
@@ -135,12 +140,24 @@ fun LanDiscoveryBottomSheet(
                             results = emptyList()
                             scanning = true
                             activeJob = scope.launch {
-                                discoveryEngine.scanSinglePortOnPrivateSlash24(ip, port).collect { p ->
-                                    scannedCount = p.scannedCount
-                                    totalCount = p.totalCount
-                                    progressFraction = if (p.totalCount > 0) p.scannedCount.toFloat() / p.totalCount else 0f
-                                    results = p.foundHosts
-                                    if (p.isFinished) scanning = false
+                                try {
+                                    discoveryEngine.scanSinglePortOnPrivateSlash24(ip, port).collect { p ->
+                                        scannedCount = p.scannedCount
+                                        totalCount = p.totalCount
+                                        progressFraction = if (p.totalCount > 0) p.scannedCount.toFloat() / p.totalCount else 0f
+                                        results = p.foundHosts
+                                        if (p.isFinished) scanning = false
+                                    }
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (t: Throwable) {
+                                    Toast.makeText(
+                                        context,
+                                        t.message ?: t.javaClass.simpleName,
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } finally {
+                                    scanning = false
                                 }
                             }
                         },
@@ -162,8 +179,20 @@ fun LanDiscoveryBottomSheet(
                             results = emptyList()
                             scanning = true
                             activeJob = scope.launch {
-                                discoveryEngine.discoverMdnsServices(context).collect { list ->
-                                    results = list
+                                try {
+                                    discoveryEngine.discoverMdnsServices(context).collect { list ->
+                                        results = list
+                                    }
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (t: Throwable) {
+                                    Toast.makeText(
+                                        context,
+                                        t.message ?: t.javaClass.simpleName,
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } finally {
+                                    scanning = false
                                 }
                             }
                         }
