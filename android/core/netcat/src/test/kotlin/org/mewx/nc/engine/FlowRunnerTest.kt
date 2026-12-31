@@ -309,4 +309,89 @@ class FlowRunnerTest {
         assertTrue("Target must remain busy in TargetConnectionGate during Flow Delay step", busyDuringDelay)
         assertFalse("Target busy reservation must clear after flow ends", gate.isTargetBusy("127.0.0.1", port2))
     }
+
+    @Test
+    fun ipv6BracketMismatchStillReusesHandedOffSocketAndMidFlowFailureHaltsAndReleasesGate() = runBlocking<Unit> {
+        // 1) IPv6 bracketed WaitForPort([::1]) -> SendStream(::1) must reuse the single connection (acceptedCount == 1)
+        if (TlsTestFixtures.ipv6LoopbackAvailable) {
+            val payload = "IPV6_HANDOFF".toByteArray()
+            val acceptedCount = java.util.concurrent.atomic.AtomicInteger(0)
+            val v6Server = ServerSocket(0, 4, InetAddress.getByName("::1"))
+            val v6Port = v6Server.localPort
+            val srvJob = async(Dispatchers.IO) {
+                v6Server.use { ss ->
+                    ss.accept().use { sock ->
+                        acceptedCount.incrementAndGet()
+                        sock.getInputStream().readBytes()
+                    }
+                }
+            }
+            val events = FlowRunner().runFlow(
+                listOf(
+                    FlowStepSpec.WaitForPort("Wait", "[::1]", v6Port, timeoutSec = 2, bindToWifiLan = false, ipFamily = IpAddressFamily.IPV6_ONLY),
+                    FlowStepSpec.SendStream(
+                        label = "Send",
+                        config = TcpSendConfig("::1", v6Port, bindToWifiLan = false, ipFamily = IpAddressFamily.IPV6_ONLY),
+                        totalBytes = payload.size.toLong(),
+                        openInputStream = { ByteArrayInputStream(payload) }
+                    )
+                )
+            ).toList()
+            assertEquals(1, acceptedCount.get())
+            assertArrayEquals(payload, srvJob.await())
+            assertTrue(events.any { it is FlowRunEvent.FlowCompleted })
+        }
+
+        // 2) Failure at stepIndex > 0 halts remaining steps and releases TargetConnectionGate
+        val gate = TargetConnectionGate()
+        val closedPort = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
+        var step2Executed = false
+        val failedEvents = FlowRunner(sender = RawTcpFileSender(targetGate = gate)).runFlow(
+            listOf(
+                FlowStepSpec.Delay("Step 0 Delay", 10L),
+                FlowStepSpec.SendStream(
+                    label = "Step 1 Closed",
+                    config = TcpSendConfig("127.0.0.1", closedPort, connectTimeoutMs = 300, bindToWifiLan = false),
+                    totalBytes = 4L,
+                    openInputStream = { ByteArrayInputStream("FAIL".toByteArray()) }
+                ),
+                FlowStepSpec.SendStream(
+                    label = "Step 2 Skipped",
+                    config = TcpSendConfig("127.0.0.1", closedPort, bindToWifiLan = false),
+                    totalBytes = 4L,
+                    openInputStream = {
+                        step2Executed = true
+                        ByteArrayInputStream("SKIP".toByteArray())
+                    }
+                )
+            )
+        ).toList()
+
+        val failed = failedEvents.filterIsInstance<FlowRunEvent.FlowFailed>().single()
+        assertEquals(1, failed.stepIndex)
+        assertFalse("Step after FlowFailed must never execute", step2Executed)
+        assertFalse("Gate reservation must clear after mid-flow failure", gate.isTargetBusy("127.0.0.1", closedPort))
+
+        // 3) UDP SendPacket silent peer timeout completes with empty reply
+        val silentUdp = java.net.DatagramSocket(0, InetAddress.getLoopbackAddress())
+        try {
+            val udpEvents = FlowRunner().runFlow(
+                listOf(
+                    FlowStepSpec.SendPacket(
+                        label = "UDP Silent",
+                        host = "127.0.0.1",
+                        port = silentUdp.localPort,
+                        protocol = TransportProtocol.UDP,
+                        payload = "PING".toByteArray(),
+                        waitForReplyMs = 80,
+                        bindToWifiLan = false
+                    )
+                )
+            ).toList()
+            val done = udpEvents.filterIsInstance<FlowRunEvent.FlowCompleted>().single()
+            assertEquals(0, done.results.single().replyBytes.size)
+        } finally {
+            silentUdp.close()
+        }
+    }
 }

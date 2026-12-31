@@ -16,6 +16,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 
 data class TcpReceiveConfig(
     val port: Int,
@@ -136,39 +137,48 @@ class TcpFileReceiver {
         val server = try {
             openServerSocket(config)
         } catch (t: Throwable) {
-            trySend(ReceiveEvent.Failed(t.message ?: "Unable to bind port ${config.port}", t))
+            send(ReceiveEvent.Failed(t.message ?: "Unable to bind port ${config.port}", t))
             close()
             return@channelFlow
         }
 
+        // Trap: Closing only ServerSocket in awaitClose leaves an already-connected client blocked
+        // forever inside inp.read(buf) when readIdleTimeoutMs == 0. Track and close both sockets.
+        val activeClientRef = AtomicReference<Socket?>(null)
+
         val job = launch(Dispatchers.IO) {
             try {
-                trySend(ReceiveEvent.Listening(server.localPort))
+                send(ReceiveEvent.Listening(server.localPort))
                 var connectionIndex = 0
+                var completedConnections = 0
                 while (isActive) {
                     val client = try {
                         server.accept()
                     } catch (te: SocketTimeoutException) {
-                        trySend(ReceiveEvent.Failed("Timed out waiting for incoming connection after ${config.acceptTimeoutMs} ms", te))
+                        send(ReceiveEvent.Failed("Timed out waiting for incoming connection after ${config.acceptTimeoutMs} ms", te))
                         break
                     }
                     connectionIndex++
                     try {
                         handleClientSocket(
                             socket = client,
+                            activeClientRef = activeClientRef,
                             config = config,
                             connectionIndex = connectionIndex,
                             openOutputStream = openOutputStreamForConnection,
-                            emitEvent = { trySend(it) }
+                            emitReliable = { send(it) },
+                            emitProgress = { trySend(it) }
                         )
+                        completedConnections++
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
-                        trySend(ReceiveEvent.Failed(t.message ?: "Receive failed", t))
+                        currentCoroutineContext().ensureActive()
+                        send(ReceiveEvent.Failed(t.message ?: "Receive failed", t))
                         if (!keepOpen) break
                     }
 
-                    if (!keepOpen || (maxConnections > 0 && connectionIndex >= maxConnections)) {
+                    if (!keepOpen || (maxConnections > 0 && completedConnections >= maxConnections)) {
                         break
                     }
                 }
@@ -176,15 +186,17 @@ class TcpFileReceiver {
                 throw ce
             } catch (t: Throwable) {
                 if (!server.isClosed) {
-                    trySend(ReceiveEvent.Failed(t.message ?: "Receive failed", t))
+                    send(ReceiveEvent.Failed(t.message ?: "Receive failed", t))
                 }
             } finally {
+                runCatching { activeClientRef.getAndSet(null)?.close() }
                 runCatching { server.close() }
                 close()
             }
         }
 
         awaitClose {
+            runCatching { activeClientRef.getAndSet(null)?.close() }
             runCatching { server.close() }
             job.cancel()
         }
@@ -192,61 +204,69 @@ class TcpFileReceiver {
 
     private suspend fun handleClientSocket(
         socket: Socket,
+        activeClientRef: AtomicReference<Socket?>,
         config: TcpReceiveConfig,
         connectionIndex: Int,
         openOutputStream: (connectionIndex: Int, remoteAddress: String) -> OutputStream,
-        emitEvent: (ReceiveEvent) -> Unit
+        emitReliable: suspend (ReceiveEvent) -> Unit,
+        emitProgress: (ReceiveEvent) -> Unit
     ) {
-        socket.use { active ->
-            if (config.readIdleTimeoutMs > 0) {
-                active.soTimeout = config.readIdleTimeoutMs
-            }
-            val remoteHost = active.inetAddress?.hostAddress ?: "unknown"
-            emitEvent(ReceiveEvent.PeerConnected(remoteHost, active.port))
-
-            val startNs = System.nanoTime()
-            var lastEmitNs = startNs
-            var bytesSinceEmit = 0L
-            var totalReceived = 0L
-            val digest = MessageDigest.getInstance("SHA-256")
-            val buf = ByteArray(config.bufferSizeBytes)
-
-            openOutputStream(connectionIndex, remoteHost).use { out ->
-                val inp = active.getInputStream()
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val n = inp.read(buf)
-                    if (n == -1) break
-                    if (n == 0) continue
-                    out.write(buf, 0, n)
-                    digest.update(buf, 0, n)
-                    totalReceived += n
-                    bytesSinceEmit += n
-
-                    val nowNs = System.nanoTime()
-                    val deltaNs = nowNs - lastEmitNs
-                    if (deltaNs >= 100_000_000L) {
-                        val bps = (bytesSinceEmit * 1_000_000_000L) / deltaNs.coerceAtLeast(1L)
-                        emitEvent(ReceiveEvent.Receiving(totalReceived, bps))
-                        lastEmitNs = nowNs
-                        bytesSinceEmit = 0L
-                    }
+        activeClientRef.set(socket)
+        try {
+            socket.use { active ->
+                if (config.readIdleTimeoutMs > 0) {
+                    active.soTimeout = config.readIdleTimeoutMs
                 }
-                out.flush()
-            }
+                val remoteHost = active.inetAddress?.hostAddress ?: "unknown"
+                emitReliable(ReceiveEvent.PeerConnected(remoteHost, active.port))
 
-            val reply = config.autoReplyBytes
-            if (reply != null && reply.isNotEmpty()) {
-                runCatching {
-                    val out = active.getOutputStream()
-                    out.write(reply)
+                val startNs = System.nanoTime()
+                var lastEmitNs = startNs
+                var bytesSinceEmit = 0L
+                var totalReceived = 0L
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buf = ByteArray(config.bufferSizeBytes)
+
+                openOutputStream(connectionIndex, remoteHost).use { out ->
+                    val inp = active.getInputStream()
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = inp.read(buf)
+                        if (n == -1) break
+                        if (n == 0) continue
+                        out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
+                        totalReceived += n
+                        bytesSinceEmit += n
+
+                        val nowNs = System.nanoTime()
+                        val deltaNs = nowNs - lastEmitNs
+                        if (deltaNs >= 100_000_000L) {
+                            val bps = (bytesSinceEmit * 1_000_000_000L) / deltaNs.coerceAtLeast(1L)
+                            emitProgress(ReceiveEvent.Receiving(totalReceived, bps))
+                            lastEmitNs = nowNs
+                            bytesSinceEmit = 0L
+                        }
+                    }
                     out.flush()
                 }
-            }
 
-            val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-            val shaHex = HexCodec.encode(digest.digest(), spaced = false)
-            emitEvent(ReceiveEvent.Completed(remoteHost, totalReceived, durationMs, shaHex, connectionIndex))
+                val reply = config.autoReplyBytes
+                if (reply != null && reply.isNotEmpty()) {
+                    runCatching {
+                        val out = active.getOutputStream()
+                        out.write(reply)
+                        out.flush()
+                    }
+                }
+
+                val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                val shaHex = HexCodec.encode(digest.digest(), spaced = false)
+                // Always deliver terminal Completed via suspending send() so collector backpressure cannot drop it.
+                emitReliable(ReceiveEvent.Completed(remoteHost, totalReceived, durationMs, shaHex, connectionIndex))
+            }
+        } finally {
+            activeClientRef.compareAndSet(socket, null)
         }
     }
 

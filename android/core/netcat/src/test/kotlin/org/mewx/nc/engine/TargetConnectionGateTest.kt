@@ -1,5 +1,6 @@
 package org.mewx.nc.engine
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,26 +21,28 @@ class TargetConnectionGateTest {
         val maxConcurrent = AtomicInteger(0)
         val events = mutableListOf<String>()
 
+        val transferEntered = CompletableDeferred<Unit>()
+        val releaseTransfer = CompletableDeferred<Unit>()
         val transferJob = async(Dispatchers.Default) {
             gate.withExclusiveTarget("192.168.1.50", 9021, settleAfterMs = 0L) {
                 val now = concurrent.incrementAndGet()
                 maxConcurrent.accumulateAndGet(now, ::maxOf)
                 synchronized(events) { events += "transfer-start" }
                 assertTrue(gate.isTargetBusy("192.168.1.50", 9021))
-                delay(120L)
+                transferEntered.complete(Unit)
+                releaseTransfer.await()
                 synchronized(events) { events += "transfer-end" }
                 concurrent.decrementAndGet()
             }
         }
 
-        // Wait until transfer owns the lock, then issue a probe + second transfer to the SAME host:port
-        delay(25L)
+        // Wait deterministically until transfer owns the lock, then launch contending probe & transfer
+        transferEntered.await()
         val probeJob = async(Dispatchers.Default) {
             gate.withProbePermit("192.168.1.50", 9021) {
                 val now = concurrent.incrementAndGet()
                 maxConcurrent.accumulateAndGet(now, ::maxOf)
                 synchronized(events) { events += "probe" }
-                delay(20L)
                 concurrent.decrementAndGet()
             }
         }
@@ -51,6 +54,9 @@ class TargetConnectionGateTest {
                 concurrent.decrementAndGet()
             }
         }
+        // Brief yield so contenders queue on the mutex before releasing the first holder
+        delay(20L)
+        releaseTransfer.complete(Unit)
 
         awaitAll(transferJob, probeJob, secondTransferJob)
 
@@ -121,5 +127,33 @@ class TargetConnectionGateTest {
         assertTrue(gate.wasRecentlyProbed("192.168.86.131", 9021, windowMs = 6_000L))
         fakeClock += 6_001L
         assertFalse(gate.wasRecentlyProbed("192.168.86.131", 9021, windowMs = 6_000L))
+    }
+
+    @Test
+    fun withTargetReservationReleasesOnExceptionAndSettleWindowIsMonotonic() = runBlocking<Unit> {
+        var fakeClock = 5_000L
+        val gate = TargetConnectionGate(nowMs = { fakeClock })
+
+        // Exception inside withTargetReservation must still release busy count
+        val thrown = runCatching {
+            gate.withTargetReservation(listOf("10.0.0.5" to 9021), settleAfterMs = 2_000L) {
+                assertTrue(gate.isTargetBusy("10.0.0.5", 9021))
+                error("boom")
+            }
+        }.exceptionOrNull()
+        assertEquals("boom", thrown?.message)
+        assertFalse(gate.isTargetBusy("10.0.0.5", 9021))
+        assertEquals(2_000L, gate.remainingSettleMs("10.0.0.5", 9021))
+
+        // Shorter markSettling must NOT shorten an existing longer settle window
+        gate.markSettling("10.0.0.5", 9021, durationMs = 10_000L)
+        gate.markSettling("10.0.0.5", 9021, durationMs = 1_000L)
+        assertEquals(10_000L, gate.remainingSettleMs("10.0.0.5", 9021))
+
+        // Non-positive settle/window values are safe no-ops
+        gate.markSettling("10.0.0.6", 9021, durationMs = 0L)
+        assertFalse(gate.isTargetBusyOrSettling("10.0.0.6", 9021))
+        gate.recordProbeClosed("10.0.0.6", 9021)
+        assertFalse(gate.wasRecentlyProbed("10.0.0.6", 9021, windowMs = 0L))
     }
 }

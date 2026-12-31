@@ -1,9 +1,13 @@
 package org.mewx.nc.engine
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -108,5 +112,96 @@ class RawUdpFileSenderTest {
         ).toList().filterIsInstance<TransferEvent.Completed>().single()
         assertArrayEquals(data, srvJob.await())
         assertEquals(HexCodec.sha256Hex(data), done.sha256Hex)
+    }
+
+    @Test
+    fun handlesZeroBytePayloadSilentReplyTimeoutTruncationAndMidReplyCancellation() = runBlocking<Unit> {
+        withTimeout(5_000L) {
+            // 1) 0-byte empty payload emits Completed with empty SHA-256
+            val silentServer = DatagramSocket(0, InetAddress.getLoopbackAddress())
+            try {
+                val emptyEvents = RawUdpFileSender().sendStream(
+                    config = UdpSendConfig(
+                        host = "127.0.0.1",
+                        port = silentServer.localPort,
+                        readReplyTimeoutMs = 100,
+                        bindToWifiLan = false
+                    ),
+                    totalBytes = 0L,
+                    openInputStream = { ByteArrayInputStream(ByteArray(0)) }
+                ).toList()
+                val emptyDone = emptyEvents.filterIsInstance<TransferEvent.Completed>().single()
+                assertEquals(0L, emptyDone.bytesSent)
+                assertEquals(HexCodec.sha256Hex(ByteArray(0)), emptyDone.sha256Hex)
+                assertEquals(0, emptyDone.replyBytes.size)
+            } finally {
+                silentServer.close()
+            }
+
+            // 2) Multi-datagram reply concatenation & truncation at maxReplyBytes
+            val multiReplyServer = DatagramSocket(0, InetAddress.getLoopbackAddress())
+            val multiJob = async(Dispatchers.IO) {
+                multiReplyServer.use { ds ->
+                    ds.soTimeout = 3_000
+                    val rx = DatagramPacket(ByteArray(128), 128)
+                    ds.receive(rx)
+                    val p1 = "AAAA".toByteArray()
+                    val p2 = "BBBBCC".toByteArray()
+                    ds.send(DatagramPacket(p1, p1.size, rx.address, rx.port))
+                    ds.send(DatagramPacket(p2, p2.size, rx.address, rx.port))
+                }
+            }
+            val truncDone = RawUdpFileSender().sendStream(
+                config = UdpSendConfig(
+                    host = "127.0.0.1",
+                    port = multiReplyServer.localPort,
+                    readReplyTimeoutMs = 500,
+                    maxReplyBytes = 6,
+                    bindToWifiLan = false
+                ),
+                openInputStream = { ByteArrayInputStream("PING".toByteArray()) }
+            ).toList().filterIsInstance<TransferEvent.Completed>().single()
+            multiJob.await()
+            assertEquals("AAAABB", truncDone.replyBytes.toString(Charsets.UTF_8))
+
+            // 3) Cancelling while blocked in socket.receive(rxPkt) unblocks promptly
+            val blackhole = DatagramSocket(0, InetAddress.getLoopbackAddress())
+            val waitingReply = CompletableDeferred<Unit>()
+            try {
+                val job = launch(Dispatchers.IO) {
+                    RawUdpFileSender().sendStream(
+                        config = UdpSendConfig(
+                            host = "127.0.0.1",
+                            port = blackhole.localPort,
+                            readReplyTimeoutMs = 10_000,
+                            bindToWifiLan = false
+                        ),
+                        openInputStream = { ByteArrayInputStream("WAIT".toByteArray()) }
+                    ).collect { ev ->
+                        if (ev is TransferEvent.WaitingReply) waitingReply.complete(Unit)
+                    }
+                }
+                waitingReply.await()
+                val startMs = System.currentTimeMillis()
+                job.cancelAndJoin()
+                val elapsedMs = System.currentTimeMillis() - startMs
+                assertTrue("Cancelling UDP reply wait must unblock immediately, took ${elapsedMs}ms", elapsedMs < 1_000L)
+            } finally {
+                blackhole.close()
+            }
+
+            // 4) Mid-stream InputStream IOException emits Failed
+            val failEvents = RawUdpFileSender().sendStream(
+                config = UdpSendConfig("127.0.0.1", 9021, bindToWifiLan = false),
+                openInputStream = {
+                    object : java.io.InputStream() {
+                        override fun read(): Int = throw java.io.IOException("Simulated UDP input failure")
+                        override fun read(b: ByteArray, off: Int, len: Int): Int =
+                            throw java.io.IOException("Simulated UDP input failure")
+                    }
+                }
+            ).toList()
+            assertTrue(failEvents.any { it is TransferEvent.Failed })
+        }
     }
 }

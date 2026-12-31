@@ -1,13 +1,17 @@
 package org.mewx.nc.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.net.DatagramPacket
@@ -167,8 +171,11 @@ class FlowRunner(
                                 handedOffSocket = null
                             }
                             val nextStream = steps.getOrNull(index + 1) as? FlowStepSpec.SendStream
+                            // Normalize bracketed IPv6 literals ([::1] vs ::1) so WaitForPort -> SendStream
+                            // still reuses the live socket without sending a throwaway probe.
                             val canReuseForNextStream = nextStream != null &&
-                                nextStream.config.host.equals(step.host, ignoreCase = true) &&
+                                NetcatAddresses.normalizeHostLiteral(nextStream.config.host)
+                                    .equals(NetcatAddresses.normalizeHostLiteral(step.host), ignoreCase = true) &&
                                 nextStream.config.port == step.port &&
                                 nextStream.config.bindToWifiLan == step.bindToWifiLan &&
                                 nextStream.config.ipFamily == step.ipFamily &&
@@ -234,7 +241,8 @@ class FlowRunner(
                                     )
                                     return@flow
                                 }
-                                delay(minOf(step.pollIntervalMs, (deadlineMs - System.currentTimeMillis()).coerceAtLeast(50L)))
+                                val pollMs = step.pollIntervalMs.coerceAtLeast(10L)
+                                delay(minOf(pollMs, (deadlineMs - System.currentTimeMillis()).coerceAtLeast(50L)))
                             }
                             val dur = ((System.nanoTime() - stepStartNs) / 1_000_000L).coerceAtLeast(1L)
                             val res = FlowStepResult(index, step.label, "Port open (${reachableRtt} ms)", dur)
@@ -245,7 +253,8 @@ class FlowRunner(
                         is FlowStepSpec.SendStream -> {
                             val reusedSocket = handedOffSocket?.let { (origin, sock) ->
                                 handedOffSocket = null
-                                if (origin.host.equals(step.config.host, ignoreCase = true) &&
+                                if (NetcatAddresses.normalizeHostLiteral(origin.host)
+                                        .equals(NetcatAddresses.normalizeHostLiteral(step.config.host), ignoreCase = true) &&
                                     origin.port == step.config.port &&
                                     !sock.isClosed
                                 ) {
@@ -403,11 +412,31 @@ class FlowRunner(
                                             ds.soTimeout = step.waitForReplyMs
                                             val rxBuf = ByteArray(8192)
                                             val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
-                                            try {
-                                                ds.receive(rxPkt)
-                                                replyBytes = rxPkt.data.copyOfRange(rxPkt.offset, rxPkt.offset + rxPkt.length)
-                                            } catch (_: SocketTimeoutException) {
-                                                // No reply received within window
+                                            coroutineScope {
+                                                val done = java.util.concurrent.atomic.AtomicBoolean(false)
+                                                // Trap: DatagramSocket.receive() ignores coroutine cancel; close ds immediately.
+                                                val watcher = launch(
+                                                    Dispatchers.IO,
+                                                    start = CoroutineStart.UNDISPATCHED
+                                                ) {
+                                                    try {
+                                                        awaitCancellation()
+                                                    } finally {
+                                                        if (!done.get()) runCatching { ds.close() }
+                                                    }
+                                                }
+                                                try {
+                                                    ds.receive(rxPkt)
+                                                    replyBytes = rxPkt.data.copyOfRange(rxPkt.offset, rxPkt.offset + rxPkt.length)
+                                                } catch (_: SocketTimeoutException) {
+                                                    // No reply received within window
+                                                } catch (ioe: java.io.IOException) {
+                                                    currentCoroutineContext().ensureActive()
+                                                    throw ioe
+                                                } finally {
+                                                    done.set(true)
+                                                    watcher.cancel()
+                                                }
                                             }
                                         }
                                     }

@@ -1,19 +1,25 @@
 package org.mewx.nc.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class UdpSendConfig(
     val host: String,
@@ -59,14 +65,20 @@ class RawUdpFileSender(
             val remoteAddr = NetcatAddresses.resolve(config.host, config.ipFamily)
             val ds = if (!config.sourceAddress.isNullOrBlank() || config.sourcePort > 0) {
                 val created = java.net.DatagramSocket(null)
-                runCatching { created.reuseAddress = true }
-                val localAddr = if (!config.sourceAddress.isNullOrBlank()) {
-                    NetcatAddresses.resolve(config.sourceAddress, config.ipFamily)
-                } else {
-                    null
+                try {
+                    runCatching { created.reuseAddress = true }
+                    val localAddr = if (!config.sourceAddress.isNullOrBlank()) {
+                        NetcatAddresses.resolve(config.sourceAddress, config.ipFamily)
+                    } else {
+                        null
+                    }
+                    created.bind(InetSocketAddress(localAddr, config.sourcePort))
+                    created
+                } catch (t: Throwable) {
+                    // Trap: Prevent FD leak when sourceAddress resolution or bind() fails.
+                    runCatching { created.close() }
+                    throw t
                 }
-                created.bind(InetSocketAddress(localAddr, config.sourcePort))
-                created
             } else {
                 socketProvider.createDatagramSocket(config.host, config.bindToWifiLan)
             }
@@ -117,17 +129,39 @@ class RawUdpFileSender(
                 val replyBytes = if (config.readReplyTimeoutMs > 0 && config.maxReplyBytes > 0) {
                     emit(TransferEvent.WaitingReply(sent))
                     val out = ByteArrayOutputStream()
-                    socket.soTimeout = config.readReplyTimeoutMs
                     val rxBuf = ByteArray(minOf(65_507, config.maxReplyBytes))
-                    try {
-                        while (out.size() < config.maxReplyBytes) {
-                            val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
-                            socket.receive(rxPkt)
-                            val copyLen = minOf(rxPkt.length, config.maxReplyBytes - out.size())
-                            if (copyLen > 0) out.write(rxPkt.data, rxPkt.offset, copyLen)
+                    val deadlineNs = System.nanoTime() + config.readReplyTimeoutMs.toLong() * 1_000_000L
+                    coroutineScope {
+                        val done = AtomicBoolean(false)
+                        // Trap: DatagramSocket.receive() blocks until soTimeout; close the socket
+                        // immediately on coroutine cancellation so Cancel never hangs.
+                        val cancelWatcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                if (!done.get()) runCatching { socket.close() }
+                            }
                         }
-                    } catch (_: SocketTimeoutException) {
-                        // Normal end of UDP reply window
+                        try {
+                            while (out.size() < config.maxReplyBytes) {
+                                currentCoroutineContext().ensureActive()
+                                val remainingMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).toInt()
+                                if (remainingMs <= 0) break
+                                socket.soTimeout = remainingMs
+                                val rxPkt = DatagramPacket(rxBuf, rxBuf.size)
+                                socket.receive(rxPkt)
+                                val copyLen = minOf(rxPkt.length, config.maxReplyBytes - out.size())
+                                if (copyLen > 0) out.write(rxPkt.data, rxPkt.offset, copyLen)
+                            }
+                        } catch (_: SocketTimeoutException) {
+                            // Normal end of UDP reply window
+                        } catch (ioe: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            throw ioe
+                        } finally {
+                            done.set(true)
+                            cancelWatcher.cancel()
+                        }
                     }
                     out.toByteArray()
                 } else {

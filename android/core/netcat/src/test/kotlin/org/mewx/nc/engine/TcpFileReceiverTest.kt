@@ -3,10 +3,12 @@ package org.mewx.nc.engine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -248,5 +250,84 @@ class TcpFileReceiverTest {
         val recvDone = recvJob.await().filterIsInstance<ReceiveEvent.Completed>().single()
         assertArrayEquals(payload, outBuf.toByteArray())
         assertEquals(sendDone.sha256Hex, recvDone.sha256Hex)
+    }
+
+    @Test
+    fun cancellationDuringActiveClientReadUnblocksPromptlyAndReleasesPort() = runBlocking<Unit> {
+        withTimeout(5_000L) {
+            val portReady = CompletableDeferred<Int>()
+            val peerConnected = CompletableDeferred<Unit>()
+            val recvJob = launch(Dispatchers.IO) {
+                TcpFileReceiver().receiveSingleFile(
+                    TcpReceiveConfig(
+                        port = 0,
+                        allowEphemeralZero = true,
+                        bindAddress = "127.0.0.1",
+                        readIdleTimeoutMs = 0 // Infinite read timeout — cancel MUST still unblock!
+                    )
+                ) { ByteArrayOutputStream() }.collect { ev ->
+                    if (ev is ReceiveEvent.Listening) portReady.complete(ev.boundPort)
+                    if (ev is ReceiveEvent.PeerConnected) peerConnected.complete(Unit)
+                }
+            }
+
+            val port = portReady.await()
+            Socket("127.0.0.1", port).use { silentClient ->
+                silentClient.getOutputStream().write("STALLED".toByteArray())
+                silentClient.getOutputStream().flush()
+                peerConnected.await()
+
+                val startMs = System.currentTimeMillis()
+                recvJob.cancelAndJoin()
+                val elapsedMs = System.currentTimeMillis() - startMs
+                assertTrue("Cancelling active client read must unblock immediately, took ${elapsedMs}ms", elapsedMs < 1_000L)
+            }
+            ServerSocket(port, 1, InetAddress.getLoopbackAddress()).use { rebound ->
+                assertEquals(port, rebound.localPort)
+            }
+        }
+    }
+
+    @Test
+    fun peerMidStreamResetEmitsFailedAndKeepOpenIsolatesFailedConnection() = runBlocking<Unit> {
+        withTimeout(5_000L) {
+            val portReady = CompletableDeferred<Int>()
+            val goodOut = ByteArrayOutputStream()
+            val recvJob = async(Dispatchers.IO) {
+                val collected = mutableListOf<ReceiveEvent>()
+                TcpFileReceiver().receiveMultipleFiles(
+                    config = TcpReceiveConfig(port = 0, allowEphemeralZero = true, bindAddress = "127.0.0.1"),
+                    maxConnections = 1 // Failed client #1 must NOT consume the 1 completed connection budget!
+                ) { idx, _ ->
+                    if (idx == 1) ByteArrayOutputStream() else goodOut
+                }.collect { ev ->
+                    collected += ev
+                    if (ev is ReceiveEvent.Listening) portReady.complete(ev.boundPort)
+                }
+                collected
+            }
+
+            val port = portReady.await()
+            // Client 1: sends partial bytes then aborts with TCP RST (SO_LINGER=0)
+            Socket("127.0.0.1", port).use { rstClient ->
+                rstClient.getOutputStream().write("TRUNCATED".toByteArray())
+                rstClient.getOutputStream().flush()
+                rstClient.setSoLinger(true, 0)
+            }
+
+            // Client 2: sends complete payload with clean EOF — must still succeed in -lk mode!
+            val validPayload = "COMPLETE_SECOND_CLIENT".toByteArray()
+            val sendDone = RawTcpFileSender().sendStream(
+                config = TcpSendConfig("127.0.0.1", port, bindToWifiLan = false),
+                totalBytes = validPayload.size.toLong(),
+                openInputStream = { ByteArrayInputStream(validPayload) }
+            ).toList().filterIsInstance<TransferEvent.Completed>().single()
+
+            val events = recvJob.await()
+            assertTrue("Expected Failed event for RST client #1", events.any { it is ReceiveEvent.Failed })
+            val completed = events.filterIsInstance<ReceiveEvent.Completed>().single()
+            assertEquals(sendDone.sha256Hex, completed.sha256Hex)
+            assertArrayEquals(validPayload, goodOut.toByteArray())
+        }
     }
 }

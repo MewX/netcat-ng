@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -393,6 +394,147 @@ class InteractiveSocketSessionTest {
         } finally {
             tcpCli.close()
             tcpSrv.close()
+        }
+    }
+
+    @Test
+    fun tcpDisconnectLandsCleanlyInDisconnectedWithoutErrorAndRapidReconnectDoesNotRace() = runBlocking<Unit> {
+        val srv = InteractiveSocketSession()
+        val cli = InteractiveSocketSession(maxEntries = 3)
+        try {
+            srv.startTcpServer(port = 0, autoReplyBytes = "OK".toByteArray(), allowEphemeralZero = true, bindAddress = "127.0.0.1")
+            val port = withTimeout(3_000) {
+                srv.snapshot.first { it.state == SessionState.LISTENING && it.boundPort > 0 }.boundPort
+            }
+
+            // 1) Connect then intentionally disconnect -> must remain DISCONNECTED (never ERROR: Socket closed)
+            cli.connectTcp("127.0.0.1", port, bindToWifiLan = false)
+            withTimeout(3_000) { cli.snapshot.first { it.state == SessionState.CONNECTED } }
+            cli.disconnect()
+            kotlinx.coroutines.delay(100L)
+            assertEquals(SessionState.DISCONNECTED, cli.snapshot.value.state)
+            assertTrue(
+                "Intentional disconnect must not append an Error entry",
+                cli.snapshot.value.entries.none { it.utf8Text.startsWith("Error:") }
+            )
+
+            // 2) Rapid back-to-back reconnect must leave the latest session healthy and usable
+            repeat(5) {
+                cli.connectTcp("127.0.0.1", port, bindToWifiLan = false)
+            }
+            withTimeout(3_000) { cli.snapshot.first { it.state == SessionState.CONNECTED } }
+            assertTrue(cli.sendText("FINAL", LineEnding.NONE).isSuccess)
+            withTimeout(3_000) {
+                cli.snapshot.first { s -> s.entries.any { it.direction == EntryDirection.RX && it.utf8Text == "OK" } }
+            }
+            assertEquals(SessionState.CONNECTED, cli.snapshot.value.state)
+            // Ring buffer bounded at maxEntries = 3, keeping the newest entries in FIFO order
+            assertEquals(3, cli.snapshot.value.entries.size)
+            assertEquals("OK", cli.snapshot.value.entries.last().utf8Text)
+        } finally {
+            cli.close()
+            srv.close()
+        }
+    }
+
+    @Test
+    fun clearLogPreservesSessionSummaryDeltasAndKeepOpenServerSurvivesEarlyPeerClose() = runBlocking<Unit> {
+        val summaries = mutableListOf<TerminalSessionSummary>()
+        val srv = InteractiveSocketSession()
+        val cli = InteractiveSocketSession(onSessionEnded = { summaries += it })
+        try {
+            srv.startTcpServer(
+                port = 0,
+                autoReplyBytes = "AUTO-REPLY".toByteArray(),
+                allowEphemeralZero = true,
+                bindAddress = "127.0.0.1",
+                keepOpen = true
+            )
+            val port = withTimeout(3_000) {
+                srv.snapshot.first { it.state == SessionState.LISTENING && it.boundPort > 0 }.boundPort
+            }
+
+            // Peer 1 writes and aborts with RST before reading auto-reply — -lk server must stay LISTENING!
+            java.net.Socket("127.0.0.1", port).use { rstPeer ->
+                rstPeer.getOutputStream().write("EARLY_RST".toByteArray())
+                rstPeer.getOutputStream().flush()
+                rstPeer.setSoLinger(true, 0)
+            }
+
+            // Peer 2 connects cleanly, exchanges data, clears log, then disconnects -> summary must keep real byte counts
+            cli.connectTcp("127.0.0.1", port, bindToWifiLan = false)
+            withTimeout(3_000) { cli.snapshot.first { it.state == SessionState.CONNECTED } }
+            assertTrue(cli.sendText("HELLO", LineEnding.NONE).isSuccess)
+            withTimeout(3_000) {
+                cli.snapshot.first { s -> s.entries.any { it.direction == EntryDirection.RX && it.utf8Text == "AUTO-REPLY" } }
+            }
+            cli.clearLog()
+            assertEquals(0L, cli.snapshot.value.txBytes)
+            cli.disconnect()
+
+            val summary = summaries.single()
+            assertEquals(5L, summary.txBytes)
+            assertEquals(10L, summary.rxBytes)
+            assertEquals(SessionState.LISTENING, srv.snapshot.value.state)
+        } finally {
+            cli.close()
+            srv.close()
+        }
+    }
+
+    @Test
+    fun connectTcpOverHttpConnectProxySucceeds() = runBlocking<Unit> {
+        val targetSrv = InteractiveSocketSession()
+        val cli = InteractiveSocketSession()
+        val proxyServer = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        try {
+            targetSrv.startTcpServer(port = 0, autoReplyBytes = "PROXY_PONG".toByteArray(), allowEphemeralZero = true, bindAddress = "127.0.0.1")
+            val targetPort = withTimeout(3_000) {
+                targetSrv.snapshot.first { it.state == SessionState.LISTENING && it.boundPort > 0 }.boundPort
+            }
+            val proxyPort = proxyServer.localPort
+            val proxyJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching {
+                    proxyServer.use { ss ->
+                        ss.accept().use { client ->
+                            val cIn = client.getInputStream()
+                            val cOut = client.getOutputStream()
+                            // Drain HTTP CONNECT headers until \r\n\r\n
+                            val headerBuf = StringBuilder()
+                            while (!headerBuf.endsWith("\r\n\r\n")) {
+                                val b = cIn.read()
+                                if (b == -1) return@use
+                                headerBuf.append(b.toChar())
+                            }
+                            java.net.Socket("127.0.0.1", targetPort).use { up ->
+                                cOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
+                                cOut.flush()
+                                val t1 = launch { runCatching { cIn.copyTo(up.getOutputStream()) } }
+                                val t2 = launch { runCatching { up.getInputStream().copyTo(cOut) } }
+                                t1.join()
+                                t2.join()
+                            }
+                        }
+                    }
+                }
+            }
+
+            cli.connectTcp(
+                host = "127.0.0.1",
+                port = targetPort,
+                bindToWifiLan = false,
+                proxyConfig = ProxyConfig(ProxyProtocol.HTTP_CONNECT, "127.0.0.1", proxyPort)
+            )
+            withTimeout(3_000) { cli.snapshot.first { it.state == SessionState.CONNECTED } }
+            assertTrue(cli.sendText("PING", LineEnding.NONE).isSuccess)
+            withTimeout(3_000) {
+                cli.snapshot.first { s -> s.entries.any { it.direction == EntryDirection.RX && it.utf8Text == "PROXY_PONG" } }
+            }
+            proxyJob.cancel()
+        } finally {
+            cli.close()
+            targetSrv.close()
+            runCatching { proxyServer.close() }
         }
     }
 }
