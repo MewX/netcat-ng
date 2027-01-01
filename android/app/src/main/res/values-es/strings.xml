@@ -455,4 +455,5 @@
     <string name="settings_reply_wait_none">0s (nc -q 0)</string>
     <string name="settings_auto_probe_title">Comprobar alcance automáticamente</string>
     <string name="settings_auto_probe_subtitle">Mantenlo desactivado para no enviar sondeos TCP de 0 bytes a receptores de una sola conexión</string>
+    <string name="settings_rate_google_play">Valorar en Google Play</string>
 </resources>

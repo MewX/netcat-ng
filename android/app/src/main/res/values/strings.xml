@@ -460,4 +460,5 @@
     <string name="settings_reply_wait_none">0s (nc -q 0)</string>
     <string name="settings_auto_probe_title">Auto-check Target Reachability</string>
     <string name="settings_auto_probe_subtitle">Keep off to avoid sending unsolicited 0-byte TCP probes to single-shot listeners</string>
+    <string name="settings_rate_google_play">Rate on Google Play</string>
 </resources>

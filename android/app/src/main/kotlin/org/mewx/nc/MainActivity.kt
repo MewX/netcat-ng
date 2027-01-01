@@ -136,6 +136,17 @@ private fun NetcatRootApp(
     val hasAutoUpdatablePresets = remember(savedPresetPacks) {
         savedPresetPacks.any { it.hasSourceUrl && it.autoUpdate }
     }
+    val canRateOnPlayStore = remember(container.playReviewGateway, context) {
+        container.playReviewGateway.isPlayDistribution &&
+            container.playReviewGateway.isInstalledFromPlayStore(context)
+    }
+
+    // Record initial install/upgrade timestamp once (used solely for local 48h Play Review grace period).
+    LaunchedEffect(loadedSettings != null, settings.firstInstallSeenMs) {
+        if (loadedSettings != null && settings.firstInstallSeenMs <= 0L) {
+            container.repository.ensureFirstInstallSeenMs(container.clockMs())
+        }
+    }
 
     // Silent app-level daily background refresh for URL-subscribed Preset Packs (ETag / 304).
     // Updates only saved preset blueprints and badges — NEVER touches existing Stream library items.
@@ -317,7 +328,9 @@ private fun NetcatRootApp(
                     },
                     onToggleAutoProbeTarget = { enabled ->
                         scope.launch { container.repository.setAutoProbeTargetOnResume(enabled) }
-                    }
+                    },
+                    showRateOnPlayStore = canRateOnPlayStore,
+                    onRateOnPlayStore = { container.playReviewGateway.openPlayStoreListing(context) }
                 )
             }
 
@@ -332,6 +345,7 @@ private fun NetcatRootApp(
                             container = container,
                             settings = settings,
                             listState = streamListState,
+                            hasExternalOverlay = showGlobalImportDialog || pendingGlobalImport != null || sharedUri != null,
                             onOpenSettings = { showSettings = true },
                             onImportPresetPack = {
                                 showGlobalImportDialog = true

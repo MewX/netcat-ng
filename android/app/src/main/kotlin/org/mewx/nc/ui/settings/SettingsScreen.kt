@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ import org.mewx.nc.data.prefs.AppThemeStyle
 import org.mewx.nc.data.prefs.DarkModePreference
 import org.mewx.nc.data.prefs.EnabledModules
 import org.mewx.nc.data.prefs.WorkspaceMode
+import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.components.NetcatBrandTopBar
 import org.mewx.nc.ui.components.NetcatConnectedButtonGroup
 import org.mewx.nc.ui.components.TooltipIconButton
@@ -70,7 +73,9 @@ fun SettingsScreen(
     onSelectDarkMode: (DarkModePreference) -> Unit,
     onUpdateStreamDefaults: (bindWifi: Boolean, halfClose: Boolean, replyMs: Int, waitPortSec: Int) -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
-    onToggleAutoProbeTarget: (Boolean) -> Unit = {}
+    onToggleAutoProbeTarget: (Boolean) -> Unit = {},
+    showRateOnPlayStore: Boolean = false,
+    onRateOnPlayStore: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -323,6 +328,22 @@ fun SettingsScreen(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.settings_report_bug),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (showRateOnPlayStore) {
+                    OutlinedButton(
+                        onClick = onRateOnPlayStore,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(NetcatTestTags.SETTINGS_RATE_PLAY_BTN)
+                    ) {
+                        Icon(Icons.Rounded.StarOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.settings_rate_google_play),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

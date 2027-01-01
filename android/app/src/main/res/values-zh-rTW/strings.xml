@@ -455,4 +455,5 @@
     <string name="settings_reply_wait_none">0秒 (nc -q 0)</string>
     <string name="settings_auto_probe_title">自動檢測目標可達性</string>
     <string name="settings_auto_probe_subtitle">建議保持關閉，避免進入頁面時向單次監聽器發送多餘的 0 位元組 TCP 探測連線</string>
+    <string name="settings_rate_google_play">在 Google Play 評分</string>
 </resources>

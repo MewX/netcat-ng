@@ -455,4 +455,5 @@
     <string name="settings_reply_wait_none">0с (nc -q 0)</string>
     <string name="settings_auto_probe_title">Автопроверка доступности цели</string>
     <string name="settings_auto_probe_subtitle">Держите выключенным, чтобы не слать лишние пустые TCP-подключения к одноразовым приёмникам</string>
+    <string name="settings_rate_google_play">Оценить в Google Play</string>
 </resources>

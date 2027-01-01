@@ -455,4 +455,5 @@
     <string name="settings_reply_wait_none">0s (nc -q 0)</string>
     <string name="settings_auto_probe_title">Vérifier la cible automatiquement</string>
     <string name="settings_auto_probe_subtitle">Laisser désactivé pour éviter les sondes TCP de 0 octet vers les écouteurs à usage unique</string>
+    <string name="settings_rate_google_play">Noter sur Google Play</string>
 </resources>

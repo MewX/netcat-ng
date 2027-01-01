@@ -455,4 +455,5 @@
     <string name="settings_reply_wait_none">0秒 (nc -q 0)</string>
     <string name="settings_auto_probe_title">ターゲット到達性を自動確認</string>
     <string name="settings_auto_probe_subtitle">単発リスナーへ不要な 0 バイト TCP 接続を送らないよう通常はオフを推奨します</string>
+    <string name="settings_rate_google_play">Google Play で評価</string>
 </resources>

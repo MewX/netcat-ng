@@ -455,4 +455,5 @@
     <string name="settings_reply_wait_none">0s (nc -q 0)</string>
     <string name="settings_auto_probe_title">Erreichbarkeit automatisch prüfen</string>
     <string name="settings_auto_probe_subtitle">Deaktiviert lassen, um keine ungefragten 0-Byte-TCP-Probes an Einmal-Listener zu senden</string>
+    <string name="settings_rate_google_play">Auf Google Play bewerten</string>
 </resources>

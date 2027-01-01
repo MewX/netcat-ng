@@ -7,11 +7,14 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -119,6 +122,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +133,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.mewx.nc.AppContainer
 import org.mewx.nc.DEFAULT_TCP_PORT
@@ -162,9 +167,13 @@ import org.mewx.nc.engine.ProxyProtocol
 import org.mewx.nc.engine.TlsConfig
 import org.mewx.nc.engine.TransportProtocol
 import org.mewx.nc.flavor.FlavorPresetCatalog
+import org.mewx.nc.flavor.findActivity
 import org.mewx.nc.ui.NetcatTestTags
 import org.mewx.nc.ui.components.EndpointEditorDialog
 import org.mewx.nc.ui.components.EndpointOctetBadge
+import org.mewx.nc.ui.components.FlowStatusSeal
+import org.mewx.nc.ui.components.FlowStepProgressRail
+import org.mewx.nc.ui.components.FlowTrackSlot
 import org.mewx.nc.ui.components.IpFamilySelectorRow
 import org.mewx.nc.ui.components.NetcatBrandLogo
 import org.mewx.nc.ui.components.NetcatBrandTopBar
@@ -187,7 +196,8 @@ fun StreamScreen(
     settings: AppSettingsState,
     onOpenSettings: () -> Unit,
     onImportPresetPack: () -> Unit,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    hasExternalOverlay: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -395,6 +405,73 @@ fun StreamScreen(
                 }
             }
         }
+    }
+
+    val hasBlockingUiOverlay = hasExternalOverlay ||
+        selectionMode ||
+        showDiscoverySheet ||
+        showTargetSwitcherSheet ||
+        showEndpointEditorDialog ||
+        showAddMenuSheet ||
+        showCommunityPresetSheet ||
+        showGithubPickerSheet ||
+        editingSimpleSource != null ||
+        showHttpsDialog ||
+        showFlowEditorSheet ||
+        showNcOptionsDialog ||
+        showPasteNcDialog ||
+        pendingClearCacheSource != null ||
+        pendingDeleteSourceIds != null
+    val hasBlockingUiOverlayState by rememberUpdatedState(hasBlockingUiOverlay)
+    val latestTransferState by rememberUpdatedState(activeTransfer)
+
+    // Strict, policy-compliant Play Store In-App Review trigger:
+    // - Fires ONLY on the `play` flavor when installed from Google Play (`com.android.vending`),
+    //   online, >= 48h after first launch, >= 2 successful Flows OR >= 5 successful single-file sends,
+    //   respecting 90-day cooldown and 2x lifetime cap.
+    // - Waits calmly after completion so Flow MD3e motion finishes first; cancels immediately if
+    //   the user re-triggers a Flow, starts any transfer, dismisses the card, or opens any sheet/dialog.
+    LaunchedEffect(activeTransfer.phase, activeTransfer.completionEventId, lifecycleOwner) {
+        if (activeTransfer.phase != TransferPhase.COMPLETED) return@LaunchedEffect
+        val completionId = activeTransfer.completionEventId
+        if (completionId <= 0L) return@LaunchedEffect
+        if (!container.playReviewGateway.isPlayDistribution) return@LaunchedEffect
+        if (!container.transferCoordinator.consumeReviewEvaluation(completionId)) return@LaunchedEffect
+
+        val settleDelay = container.reviewSettleDelayMs
+        if (settleDelay > 0L) {
+            delay(settleDelay)
+        }
+
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+        val liveTransfer = latestTransferState
+        if (liveTransfer.phase != TransferPhase.COMPLETED || liveTransfer.completionEventId != completionId) {
+            return@LaunchedEffect
+        }
+        if (hasBlockingUiOverlayState) return@LaunchedEffect
+        val activity = context.findActivity() ?: return@LaunchedEffect
+        if (activity.isFinishing || activity.isDestroyed) return@LaunchedEffect
+
+        val installedFromPlay = container.playReviewGateway.isInstalledFromPlayStore(context)
+        val online = container.hasInternetCheck(context)
+        val freshSettings = container.repository.settings.first()
+        val nowMs = container.clockMs()
+        val eligible = AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+            isPlayFlavor = container.playReviewGateway.isPlayDistribution,
+            installedFromPlayStore = installedFromPlay,
+            hasInternet = online,
+            successfulFlowRuns = freshSettings.successfulFlowRunsCount,
+            successfulFileSends = freshSettings.successfulFileSendsCount,
+            firstInstallSeenMs = freshSettings.firstInstallSeenMs,
+            lastPromptMs = freshSettings.reviewPromptLastShownMs,
+            promptCount = freshSettings.reviewPromptCount,
+            nowMs = nowMs
+        )
+        if (!eligible) return@LaunchedEffect
+        if (!container.transferCoordinator.tryClaimSessionReviewSlot()) return@LaunchedEffect
+
+        container.repository.recordReviewPromptAttempt(nowMs)
+        container.playReviewGateway.requestAndLaunchReview(activity)
     }
 
     LaunchedEffect(activeTransfer.phase) {
@@ -770,6 +847,12 @@ fun StreamScreen(
                     ActiveTransferHeroCard(
                         state = activeTransfer,
                         showReplyAsHex = showReplyAsHex,
+                        hasConsumedFlowAnimation = { eventId ->
+                            container.transferCoordinator.hasConsumedCompletionAnimation(eventId)
+                        },
+                        onConsumeFlowAnimation = { eventId ->
+                            container.transferCoordinator.consumeCompletionAnimation(eventId)
+                        },
                         onToggleReplyHex = { showReplyAsHex = !showReplyAsHex },
                         onCopySha = { sha ->
                             val cm = context.getSystemService(ClipboardManager::class.java)
@@ -807,12 +890,16 @@ fun StreamScreen(
                     }
                 }
                 items(flows, key = { "flow-${it.flow.id}" }) { fws ->
+                    val isJustCompletedFlow = activeTransfer.isFlowRun &&
+                        activeTransfer.phase == TransferPhase.COMPLETED &&
+                        activeTransfer.flowId == fws.flow.id
                     FlowCard(
                         flowWithSteps = fws,
                         sourcesById = sourcesById,
                         activeDownloads = activeDownloads,
                         hasActiveEndpoint = activeEndpoint != null,
                         isTransferActive = activeTransfer.isActive,
+                        justCompleted = isJustCompletedFlow,
                         onRun = {
                             val started = container.transferCoordinator.runFlow(
                                 flowWithSteps = fws,
@@ -2282,21 +2369,57 @@ private fun AddActionRow(
 private fun ActiveTransferHeroCard(
     state: ActiveTransferUiState,
     showReplyAsHex: Boolean,
+    hasConsumedFlowAnimation: (Long) -> Boolean,
+    onConsumeFlowAnimation: (Long) -> Boolean,
     onToggleReplyHex: () -> Unit,
     onCopySha: (String) -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val extended = LocalNetcatExtendedColors.current
+    val motionScheme = MaterialTheme.motionScheme
+    val view = LocalView.current
+
+    val isFlow = state.isFlowRun
+    val animateFreshFlowCompletion = remember(isFlow, state.phase, state.completionEventId) {
+        isFlow &&
+            state.phase == TransferPhase.COMPLETED &&
+            state.completionEventId > 0L &&
+            !hasConsumedFlowAnimation(state.completionEventId)
+    }
+
+    LaunchedEffect(animateFreshFlowCompletion, state.completionEventId) {
+        if (animateFreshFlowCompletion && onConsumeFlowAnimation(state.completionEventId)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            }
+        }
+    }
+
     val containerColor = when (state.phase) {
         TransferPhase.FAILED -> MaterialTheme.colorScheme.errorContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val borderColor = when (state.phase) {
+    val targetBorderColor = when (state.phase) {
         TransferPhase.FAILED -> MaterialTheme.colorScheme.error
         TransferPhase.COMPLETED -> extended.online
         else -> extended.brandGlow
     }
+    val borderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = motionScheme.defaultEffectsSpec(),
+        label = "hero-border-color"
+    )
+    val targetGlowColor = when {
+        state.phase == TransferPhase.FAILED -> containerColor
+        isFlow && state.phase == TransferPhase.COMPLETED -> extended.online.copy(alpha = 0.16f)
+        else -> extended.brandBlue.copy(alpha = 0.16f)
+    }
+    val glowColor by animateColorAsState(
+        targetValue = targetGlowColor,
+        animationSpec = motionScheme.defaultEffectsSpec(),
+        label = "hero-glow-color"
+    )
 
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -2310,7 +2433,7 @@ private fun ActiveTransferHeroCard(
             Modifier.background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        extended.brandBlue.copy(alpha = 0.16f),
+                        glowColor,
                         containerColor
                     )
                 )
@@ -2318,12 +2441,28 @@ private fun ActiveTransferHeroCard(
         } else {
             Modifier
         }
-        Column(modifier = heroBgModifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = heroBgModifier
+                .then(
+                    if (isFlow) Modifier.animateContentSize(animationSpec = motionScheme.defaultSpatialSpec())
+                    else Modifier
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isFlow) {
+                    FlowStatusSeal(
+                        phase = state.phase,
+                        completionEventId = state.completionEventId,
+                        animateFreshCompletion = animateFreshFlowCompletion
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -2373,7 +2512,26 @@ private fun ActiveTransferHeroCard(
                 }
             }
 
-            if (state.isActive) {
+            if (isFlow && state.flowTotalSteps > 0) {
+                FlowStepProgressRail(
+                    phase = state.phase,
+                    activeStepIndex = state.flowStepIndex,
+                    completedStepCount = state.completedStepCount,
+                    totalSteps = state.flowTotalSteps
+                )
+            }
+
+            if (isFlow && (state.phase == TransferPhase.RUNNING_FLOW || state.phase == TransferPhase.COMPLETED)) {
+                // Keep FlowTrackSlot at a fixed 10.dp height across RUNNING_FLOW -> COMPLETED
+                // without transient active-only rows below it so FlowCard's Run button below never
+                // shifts vertically underneath the user's thumb when a Flow finishes.
+                FlowTrackSlot(
+                    phase = state.phase,
+                    progressFraction = state.progressFraction,
+                    completionEventId = state.completionEventId,
+                    animateFreshCompletion = animateFreshFlowCompletion
+                )
+            } else if (!isFlow && state.isActive) {
                 if (state.progressFraction >= 0f) {
                     LinearWavyProgressIndicator(
                         progress = { state.progressFraction },
@@ -2456,7 +2614,7 @@ private fun ActiveTransferHeroCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FlowCard(
     flowWithSteps: FlowWithSteps,
@@ -2464,11 +2622,13 @@ private fun FlowCard(
     activeDownloads: Map<String, SourceDownloadProgress>,
     hasActiveEndpoint: Boolean,
     isTransferActive: Boolean,
+    justCompleted: Boolean = false,
     onRun: () -> Unit,
     onDownloadMissing: (List<BinarySourceEntity>) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val extended = LocalNetcatExtendedColors.current
     val connectLabel = stringResource(R.string.flow_step_connect)
     val missingStepLabel = stringResource(R.string.flow_missing_step)
     val orderedSteps = flowWithSteps.orderedSteps
@@ -2487,10 +2647,21 @@ private fun FlowCard(
         missingCount == 0 &&
         undownloadedSources.isEmpty()
 
+    val completedBorderColor by animateColorAsState(
+        targetValue = if (justCompleted) extended.online.copy(alpha = 0.45f) else androidx.compose.ui.graphics.Color.Transparent,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "flow-card-completed-border"
+    )
+
     Card(
         onClick = onEdit,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = if (justCompleted || completedBorderColor.alpha > 0.01f) {
+            BorderStroke(1.dp, completedBorderColor)
+        } else {
+            null
+        },
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -2565,6 +2736,7 @@ private fun FlowCard(
                                 enabled = canRun,
                                 onClick = onRun,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag(NetcatTestTags.streamFlowRunBtn(flowWithSteps.flow.id)),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
