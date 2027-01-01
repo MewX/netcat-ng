@@ -122,6 +122,7 @@ data class ActiveTransferUiState(
     val errorDetail: String? = null,
     val isFlowRun: Boolean = false,
     val flowId: String? = null,
+    val sourceId: String? = null,
     val completedStepCount: Int = 0,
     val completionEventId: Long = 0L
 ) {
@@ -699,7 +700,9 @@ class TransferCoordinator(
             statusLine = "Preparing source…",
             versionTag = source.activeVersionTag,
             fileName = source.resolvedFileName.takeIf { it.isNotBlank() },
-            progressFraction = -1f
+            progressFraction = -1f,
+            isFlowRun = false,
+            sourceId = source.id.takeIf { it != "share-temp" }
         )
 
         val launched = scope.launch(start = CoroutineStart.LAZY) {
@@ -892,6 +895,7 @@ class TransferCoordinator(
                                 replyPreviewHex = replyHex,
                                 isFlowRun = false,
                                 flowId = null,
+                                sourceId = activeSource.id.takeIf { it != "share-temp" },
                                 completionEventId = completionId
                             )
                         } else {

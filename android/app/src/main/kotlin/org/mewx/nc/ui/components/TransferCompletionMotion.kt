@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -366,6 +367,200 @@ fun FlowTrackSlot(
                         .height(4.dp)
                         .clip(CircleShape)
                         .background(extended.online.copy(alpha = 0.85f))
+                )
+            }
+            else -> Unit
+        }
+    }
+}
+
+/**
+ * Lightweight Material 3 Expressive status seal for single-file sends (modeled after Google Drive
+ * & Gmail single-action confirmations):
+ * - Smaller (`36.dp`) pure circular badge — no Cookie9Sided morph, no twist, no ripple ring.
+ * - Uses `fastSpatialSpec()` / `fastEffectsSpec()` (~220 ms) for a crisp, unobtrusive scale settle
+ *   (`0.90f -> 1f`) and immediate rounded checkmark path draw so rapid repeated sends stay snappy.
+ * - Strictly finite (zero infinite loops) and respects system reduced motion.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SingleFileStatusSeal(
+    phase: TransferPhase,
+    completionEventId: Long,
+    animateFreshCompletion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val extended = LocalNetcatExtendedColors.current
+    val motionScheme = MaterialTheme.motionScheme
+    val reducedMotion = remember(context) { isSystemReducedMotionEnabled(context) }
+
+    val checkFullPath = remember { Path() }
+    val checkTrimPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    val sealScale = remember { Animatable(1f) }
+    val checkProgress = remember {
+        Animatable(if (phase == TransferPhase.COMPLETED && (!animateFreshCompletion || reducedMotion)) 1f else 0f)
+    }
+
+    LaunchedEffect(phase, completionEventId, animateFreshCompletion, reducedMotion) {
+        when (phase) {
+            TransferPhase.COMPLETED -> {
+                if (!animateFreshCompletion || reducedMotion) {
+                    sealScale.snapTo(1f)
+                    checkProgress.snapTo(1f)
+                } else {
+                    sealScale.snapTo(0.90f)
+                    checkProgress.snapTo(0f)
+                    val fastSpatial = motionScheme.fastSpatialSpec<Float>()
+                    val fastEffects = motionScheme.fastEffectsSpec<Float>()
+                    launch { sealScale.animateTo(1f, animationSpec = fastSpatial) }
+                    launch { checkProgress.animateTo(1f, animationSpec = fastEffects) }
+                }
+            }
+            else -> {
+                sealScale.snapTo(1f)
+                checkProgress.snapTo(0f)
+            }
+        }
+    }
+
+    val containerColor by animateColorAsState(
+        targetValue = when (phase) {
+            TransferPhase.COMPLETED -> extended.onlineContainer
+            TransferPhase.FAILED -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.primaryContainer
+        },
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "single-file-seal-container"
+    )
+
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .testTag(NetcatTestTags.TRANSFER_HERO_FILE_STATUS_SEAL),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(36.dp)
+                .graphicsLayer {
+                    scaleX = sealScale.value
+                    scaleY = sealScale.value
+                }
+        ) {
+            drawCircle(color = containerColor)
+
+            if (phase == TransferPhase.COMPLETED && checkProgress.value > 0.005f) {
+                checkFullPath.rewind()
+                checkFullPath.moveTo(size.width * 0.28f, size.height * 0.52f)
+                checkFullPath.lineTo(size.width * 0.44f, size.height * 0.67f)
+                checkFullPath.lineTo(size.width * 0.72f, size.height * 0.36f)
+
+                pathMeasure.setPath(checkFullPath, forceClosed = false)
+                checkTrimPath.rewind()
+                pathMeasure.getSegment(
+                    startDistance = 0f,
+                    stopDistance = pathMeasure.length * checkProgress.value.coerceIn(0f, 1f),
+                    destination = checkTrimPath,
+                    startWithMoveTo = true
+                )
+                drawPath(
+                    path = checkTrimPath,
+                    color = extended.online,
+                    style = Stroke(
+                        width = 2.4.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
+        }
+
+        if (phase != TransferPhase.COMPLETED) {
+            Icon(
+                imageVector = if (phase == TransferPhase.FAILED) Icons.Rounded.WarningAmber else Icons.AutoMirrored.Rounded.Send,
+                contentDescription = null,
+                tint = if (phase == TransferPhase.FAILED) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Slim fixed-height (`8.dp`) progress track slot for single-file sends matching [FlowTrackSlot]:
+ * - While active: displays MD3 Expressive [LinearWavyProgressIndicator].
+ * - On fresh completion: briskly flattens wave amplitude to `0f` in emerald for 160 ms, then
+ *   unmounts the wavy indicator and settles in-place to a static `3.dp` emerald hairline with
+ *   ZERO vertical reflow underneath `BinarySourceCard` Send buttons.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SingleFileTrackSlot(
+    phase: TransferPhase,
+    isActive: Boolean,
+    progressFraction: Float,
+    completionEventId: Long,
+    animateFreshCompletion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val extended = LocalNetcatExtendedColors.current
+    val reducedMotion = remember(context) { isSystemReducedMotionEnabled(context) }
+
+    var flatteningWave by remember(completionEventId) {
+        mutableStateOf(phase == TransferPhase.COMPLETED && animateFreshCompletion && !reducedMotion)
+    }
+
+    LaunchedEffect(phase, completionEventId, animateFreshCompletion, reducedMotion) {
+        if (phase == TransferPhase.COMPLETED && animateFreshCompletion && !reducedMotion) {
+            flatteningWave = true
+            delay(160L)
+            flatteningWave = false
+        } else {
+            flatteningWave = false
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            isActive -> {
+                if (progressFraction >= 0f) {
+                    LinearWavyProgressIndicator(
+                        progress = { progressFraction.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+            phase == TransferPhase.COMPLETED && flatteningWave -> {
+                LinearWavyProgressIndicator(
+                    progress = { 1f },
+                    color = extended.online,
+                    trackColor = extended.onlineContainer,
+                    amplitude = { 0f },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            phase == TransferPhase.COMPLETED -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(extended.online.copy(alpha = 0.72f))
                 )
             }
             else -> Unit

@@ -15,6 +15,7 @@ object NetcatTestTags {
     const val TRANSFER_HERO_CANCEL = "transfer_hero_cancel"
     const val TRANSFER_HERO_DISMISS = "transfer_hero_dismiss"
     const val TRANSFER_HERO_STATUS_SEAL = "transfer_hero_status_seal"
+    const val TRANSFER_HERO_FILE_STATUS_SEAL = "transfer_hero_file_status_seal"
     const val TRANSFER_HERO_FLOW_STEPS_RAIL = "transfer_hero_flow_steps_rail"
     fun streamFlowRunBtn(flowId: String): String = "stream_flow_run_btn_$flowId"
     fun streamSourceSendBtn(sourceId: String): String = "stream_send_btn_$sourceId"
