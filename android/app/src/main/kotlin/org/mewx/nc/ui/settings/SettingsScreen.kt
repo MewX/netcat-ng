@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -94,14 +95,19 @@ fun SettingsScreen(
             )
         }
     ) { padding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val horizontalPad = ((maxWidth - 760.dp) / 2).coerceAtLeast(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = horizontalPad, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             SectionCard(title = stringResource(R.string.settings_section_mode)) {
                 listOf(
                     WorkspaceMode.SIMPLE to (R.string.mode_simple_title to R.string.mode_simple_desc),
@@ -352,6 +358,7 @@ fun SettingsScreen(
                 TextButton(onClick = { showLicensesDialog = true }) {
                     Text(stringResource(R.string.settings_open_source_licenses))
                 }
+            }
             }
         }
     }

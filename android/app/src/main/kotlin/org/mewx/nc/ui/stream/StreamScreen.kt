@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -174,6 +175,8 @@ import org.mewx.nc.ui.components.EndpointOctetBadge
 import org.mewx.nc.ui.components.FlowStatusSeal
 import org.mewx.nc.ui.components.FlowStepProgressRail
 import org.mewx.nc.ui.components.FlowTrackSlot
+import org.mewx.nc.ui.components.SingleFileStatusSeal
+import org.mewx.nc.ui.components.SingleFileTrackSlot
 import org.mewx.nc.ui.components.IpFamilySelectorRow
 import org.mewx.nc.ui.components.NetcatBrandLogo
 import org.mewx.nc.ui.components.NetcatBrandTopBar
@@ -429,14 +432,19 @@ fun StreamScreen(
     // - Fires ONLY on the `play` flavor when installed from Google Play (`com.android.vending`),
     //   online, >= 48h after first launch, >= 2 successful Flows OR >= 5 successful single-file sends,
     //   respecting 90-day cooldown and 2x lifetime cap.
-    // - Waits calmly after completion so Flow MD3e motion finishes first; cancels immediately if
-    //   the user re-triggers a Flow, starts any transfer, dismisses the card, or opens any sheet/dialog.
-    LaunchedEffect(activeTransfer.phase, activeTransfer.completionEventId, lifecycleOwner) {
-        if (activeTransfer.phase != TransferPhase.COMPLETED) return@LaunchedEffect
-        val completionId = activeTransfer.completionEventId
-        if (completionId <= 0L) return@LaunchedEffect
+    // - Waits calmly after completion so Flow / single-file MD3e motion finishes first; cancels
+    //   immediately if the user re-triggers a Flow, starts any transfer, dismisses the card, or
+    //   opens any sheet/dialog.
+    // - Captures immutable key snapshots (`reviewTransferPhase`, `reviewCompletionId`) so an
+    //   earlier PREPARING/STREAMING effect resuming after a sub-frame LAN send can NEVER read
+    //   the delegated `activeTransfer` state and prematurely steal `consumeReviewEvaluation`.
+    val reviewTransferPhase = activeTransfer.phase
+    val reviewCompletionId = activeTransfer.completionEventId
+    LaunchedEffect(reviewTransferPhase, reviewCompletionId, lifecycleOwner) {
+        if (reviewTransferPhase != TransferPhase.COMPLETED) return@LaunchedEffect
+        if (reviewCompletionId <= 0L) return@LaunchedEffect
         if (!container.playReviewGateway.isPlayDistribution) return@LaunchedEffect
-        if (!container.transferCoordinator.consumeReviewEvaluation(completionId)) return@LaunchedEffect
+        if (!container.transferCoordinator.consumeReviewEvaluation(reviewCompletionId)) return@LaunchedEffect
 
         val settleDelay = container.reviewSettleDelayMs
         if (settleDelay > 0L) {
@@ -445,7 +453,7 @@ fun StreamScreen(
 
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
         val liveTransfer = latestTransferState
-        if (liveTransfer.phase != TransferPhase.COMPLETED || liveTransfer.completionEventId != completionId) {
+        if (liveTransfer.phase != TransferPhase.COMPLETED || liveTransfer.completionEventId != reviewCompletionId) {
             return@LaunchedEffect
         }
         if (hasBlockingUiOverlayState) return@LaunchedEffect
@@ -474,8 +482,9 @@ fun StreamScreen(
         container.playReviewGateway.requestAndLaunchReview(activity)
     }
 
-    LaunchedEffect(activeTransfer.phase) {
-        when (activeTransfer.phase) {
+    val transferPhaseForProbe = activeTransfer.phase
+    LaunchedEffect(transferPhaseForProbe) {
+        when (transferPhaseForProbe) {
             TransferPhase.COMPLETED -> {
                 if (probeStatus !is TargetProbeStatus.Connected) {
                     val connected = TargetProbeStatus.Connected(activeEndpoint?.lastRttMs ?: 1L)
@@ -735,14 +744,18 @@ fun StreamScreen(
             }
         }
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(innerPadding)
         ) {
+            val horizontalPad = ((maxWidth - 760.dp) / 2).coerceAtLeast(16.dp)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = horizontalPad, end = horizontalPad, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // 1. Compact Target Zone (Inline first-run setup OR single sleek target pill)
             item(key = "target-zone") {
                 if (activeEndpoint == null) {
@@ -873,10 +886,18 @@ fun StreamScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(Icons.Rounded.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.stream_quick_flows), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = stringResource(R.string.stream_quick_flows),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         TextButton(onClick = {
                             editingFlow = null
@@ -885,7 +906,11 @@ fun StreamScreen(
                         }) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.stream_new_flow))
+                            Text(
+                                text = stringResource(R.string.stream_new_flow),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -987,13 +1012,22 @@ fun StreamScreen(
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text(stringResource(R.string.send_files_title), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = stringResource(R.string.send_files_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
                             Text(
                                 text = stringResource(R.string.stream_sources_saved_count, sources.size),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1092,12 +1126,16 @@ fun StreamScreen(
                 items(sources, key = { "src-${it.id}" }) { source ->
                     val downloadProgress = activeDownloads[source.id]
                     val isSelected = source.id in selectedSourceIds
+                    val isJustCompletedSource = !activeTransfer.isFlowRun &&
+                        activeTransfer.phase == TransferPhase.COMPLETED &&
+                        activeTransfer.sourceId == source.id
                     BinarySourceCard(
                         source = source,
                         downloadProgress = downloadProgress,
                         canSend = canStartDirectSend,
                         selectionMode = selectionMode,
                         selected = isSelected,
+                        justCompleted = isJustCompletedSource,
                         onToggleSelect = {
                             if (isSelected) selectedSourceIds.remove(source.id) else selectedSourceIds.add(source.id)
                         },
@@ -1238,6 +1276,7 @@ fun StreamScreen(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -2381,16 +2420,17 @@ private fun ActiveTransferHeroCard(
     val view = LocalView.current
 
     val isFlow = state.isFlowRun
-    val animateFreshFlowCompletion = remember(isFlow, state.phase, state.completionEventId) {
-        isFlow &&
-            state.phase == TransferPhase.COMPLETED &&
+    val animateFreshCompletion = remember(state.phase, state.completionEventId) {
+        state.phase == TransferPhase.COMPLETED &&
             state.completionEventId > 0L &&
             !hasConsumedFlowAnimation(state.completionEventId)
     }
 
-    LaunchedEffect(animateFreshFlowCompletion, state.completionEventId) {
-        if (animateFreshFlowCompletion && onConsumeFlowAnimation(state.completionEventId)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    LaunchedEffect(animateFreshCompletion, state.completionEventId, isFlow) {
+        if (animateFreshCompletion && onConsumeFlowAnimation(state.completionEventId)) {
+            // Reserve CONFIRM haptic strictly for multi-step Flow milestones so rapid repeated
+            // single-file sends stay calm and quiet.
+            if (isFlow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             }
         }
@@ -2405,19 +2445,21 @@ private fun ActiveTransferHeroCard(
         TransferPhase.COMPLETED -> extended.online
         else -> extended.brandGlow
     }
+    val effectsSpec = if (isFlow) motionScheme.defaultEffectsSpec<androidx.compose.ui.graphics.Color>() else motionScheme.fastEffectsSpec()
     val borderColor by animateColorAsState(
         targetValue = targetBorderColor,
-        animationSpec = motionScheme.defaultEffectsSpec(),
+        animationSpec = effectsSpec,
         label = "hero-border-color"
     )
     val targetGlowColor = when {
         state.phase == TransferPhase.FAILED -> containerColor
         isFlow && state.phase == TransferPhase.COMPLETED -> extended.online.copy(alpha = 0.16f)
+        !isFlow && state.phase == TransferPhase.COMPLETED -> extended.online.copy(alpha = 0.10f)
         else -> extended.brandBlue.copy(alpha = 0.16f)
     }
     val glowColor by animateColorAsState(
         targetValue = targetGlowColor,
-        animationSpec = motionScheme.defaultEffectsSpec(),
+        animationSpec = effectsSpec,
         label = "hero-glow-color"
     )
 
@@ -2459,9 +2501,16 @@ private fun ActiveTransferHeroCard(
                     FlowStatusSeal(
                         phase = state.phase,
                         completionEventId = state.completionEventId,
-                        animateFreshCompletion = animateFreshFlowCompletion
+                        animateFreshCompletion = animateFreshCompletion
                     )
                     Spacer(Modifier.width(12.dp))
+                } else {
+                    SingleFileStatusSeal(
+                        phase = state.phase,
+                        completionEventId = state.completionEventId,
+                        animateFreshCompletion = animateFreshCompletion
+                    )
+                    Spacer(Modifier.width(10.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2476,7 +2525,10 @@ private fun ActiveTransferHeroCard(
                             Text(
                                 text = ver,
                                 style = MonoTelemetryStyle.merge(MaterialTheme.typography.labelSmall),
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -2494,14 +2546,23 @@ private fun ActiveTransferHeroCard(
                     Text(
                         text = "${state.targetLabel} • ${state.statusLine}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (state.isActive) {
                     TextButton(
                         onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.testTag(NetcatTestTags.TRANSFER_HERO_CANCEL)
-                    ) { Text(stringResource(R.string.action_cancel)) }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 } else {
                     TooltipIconButton(
                         tooltip = stringResource(R.string.action_dismiss),
@@ -2529,28 +2590,39 @@ private fun ActiveTransferHeroCard(
                     phase = state.phase,
                     progressFraction = state.progressFraction,
                     completionEventId = state.completionEventId,
-                    animateFreshCompletion = animateFreshFlowCompletion
+                    animateFreshCompletion = animateFreshCompletion
                 )
-            } else if (!isFlow && state.isActive) {
-                if (state.progressFraction >= 0f) {
-                    LinearWavyProgressIndicator(
-                        progress = { state.progressFraction },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                if (state.speedLabel.isNotBlank() || state.bytesLabel.isNotBlank()) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            } else if (!isFlow && (state.isActive || state.phase == TransferPhase.COMPLETED)) {
+                SingleFileTrackSlot(
+                    phase = state.phase,
+                    isActive = state.isActive,
+                    progressFraction = state.progressFraction,
+                    completionEventId = state.completionEventId,
+                    animateFreshCompletion = animateFreshCompletion
+                )
+                if (state.isActive && (state.speedLabel.isNotBlank() || state.bytesLabel.isNotBlank())) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = state.speedLabel,
                             style = MonoTelemetryStyle.merge(MaterialTheme.typography.titleMedium),
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        Spacer(Modifier.weight(1f))
                         Text(
                             text = state.bytesLabel,
-                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall)
+                            style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -2565,7 +2637,12 @@ private fun ActiveTransferHeroCard(
                     Text(
                         text = "SHA-256: ${sha.take(16)}…${sha.takeLast(8)}",
                         style = MonoTelemetryStyle.merge(MaterialTheme.typography.bodySmall),
-                        color = extended.online
+                        color = extended.online,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
                     TooltipIconButton(
                         tooltip = stringResource(R.string.action_copy_sha),
@@ -2583,12 +2660,20 @@ private fun ActiveTransferHeroCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.stream_peer_reply), style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = stringResource(R.string.stream_peer_reply),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     TextButton(onClick = onToggleReplyHex) {
                         Text(
-                            stringResource(
+                            text = stringResource(
                                 if (showReplyAsHex) R.string.stream_view_utf8 else R.string.stream_view_hex
-                            )
+                            ),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -2943,7 +3028,7 @@ private data class FlowStepVisual(
     val contentColor: androidx.compose.ui.graphics.Color
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BinarySourceCard(
     source: BinarySourceEntity,
@@ -2951,6 +3036,7 @@ private fun BinarySourceCard(
     canSend: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
+    justCompleted: Boolean = false,
     onToggleSelect: () -> Unit,
     onEnterSelectionMode: () -> Unit,
     onDownload: () -> Unit,
@@ -2989,10 +3075,21 @@ private fun BinarySourceCard(
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
+    val completedBorderColor by animateColorAsState(
+        targetValue = if (!selectionMode && justCompleted) {
+            extended.online.copy(alpha = 0.35f)
+        } else {
+            androidx.compose.ui.graphics.Color.Transparent
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "source-card-completed-border"
+    )
     val cardBorder = when {
         selectionMode && selected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
         !selectionMode && lifecycleState == BinarySourceLifecycleState.READY_UPDATE_AVAILABLE ->
             BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+        !selectionMode && (justCompleted || completedBorderColor.alpha > 0.01f) ->
+            BorderStroke(1.dp, completedBorderColor)
         else -> null
     }
 
