@@ -1,5 +1,6 @@
 package org.mewx.nc.testing
 
+import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -17,7 +18,10 @@ import org.mewx.nc.data.db.NetcatDatabase
 import org.mewx.nc.data.prefs.AppPreferencesStore
 import org.mewx.nc.engine.TargetConnectionGate
 import org.mewx.nc.engine.testing.FakeRemoteSourceFetcher
+import org.mewx.nc.flavor.FlavorReviewPlatform
+import org.mewx.nc.flavor.PlayReviewGateway
 import org.mewx.nc.service.TransferForegroundService
+import org.mewx.nc.ui.stream.hasInternetCapability
 import java.io.File
 import java.nio.file.Files
 
@@ -30,7 +34,11 @@ import java.nio.file.Files
  * - clean teardown of [AppContainer], [NetcatDatabase], DataStore scope, and [TransferForegroundService.cancelHandler]
  */
 class TestAppRule(
-    private val runStartupDedup: Boolean = false
+    private val runStartupDedup: Boolean = false,
+    private val playReviewGateway: PlayReviewGateway = FlavorReviewPlatform,
+    private val hasInternetCheck: (Context) -> Boolean = ::hasInternetCapability,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val reviewSettleDelayMs: Long = AppContainer.DEFAULT_REVIEW_SETTLE_DELAY_MS
 ) : ExternalResource() {
 
     lateinit var app: NetcatApplication
@@ -84,6 +92,10 @@ class TestAppRule(
             repository = repository,
             targetGate = targetGate,
             remoteSourceFetcher = fakeFetcher,
+            playReviewGateway = playReviewGateway,
+            hasInternetCheck = hasInternetCheck,
+            clockMs = clockMs,
+            reviewSettleDelayMs = reviewSettleDelayMs,
             runStartupDedup = runStartupDedup
         )
         app.replaceContainerForTest(container)

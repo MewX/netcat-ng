@@ -15,6 +15,7 @@ class FlavorIsolationTest {
         assertEquals(builtIn.size, entries.size)
         if (BuildConfig.IS_FOSS_FLAVOR) {
             assertTrue(FlavorPresetCatalog.isCommunityEdition)
+            assertFalse("FOSS flavor must never advertise Play Store review distribution", FlavorReviewPlatform.isPlayDistribution)
             assertTrue("FOSS flavor should ship 3 built-in community preset packs", builtIn.size >= 3)
             assertTrue(
                 "Built-in FOSS packs should carry canonical HTTPS nc.mewx.org subscription URLs",
@@ -66,6 +67,7 @@ class FlavorIsolationTest {
             assertEquals("ps5-shadowmountplus", starterFlow.steps[3].sourceId)
         } else {
             assertFalse(FlavorPresetCatalog.isCommunityEdition)
+            assertTrue("Play flavor must expose Play Store review distribution", FlavorReviewPlatform.isPlayDistribution)
             assertTrue("Play flavor must ship strictly empty default catalog", builtIn.isEmpty())
         }
     }

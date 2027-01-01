@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import org.mewx.nc.data.MultiplePayloadAssetsException
 import org.mewx.nc.data.NetcatRepository
 import org.mewx.nc.data.PresetSyncOutcome
@@ -118,7 +119,11 @@ data class ActiveTransferUiState(
     val replyPreviewHex: String? = null,
     val flowStepIndex: Int = 0,
     val flowTotalSteps: Int = 0,
-    val errorDetail: String? = null
+    val errorDetail: String? = null,
+    val isFlowRun: Boolean = false,
+    val flowId: String? = null,
+    val completedStepCount: Int = 0,
+    val completionEventId: Long = 0L
 ) {
     val isActive: Boolean
         get() = phase == TransferPhase.PREPARING ||
@@ -145,6 +150,10 @@ class TransferCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val transferMutex = Mutex()
     private val transferInFlight = AtomicBoolean(false)
+    private val completionSeq = AtomicLong(0L)
+    private val lastAnimatedCompletionId = AtomicLong(0L)
+    private val lastReviewEvaluatedCompletionId = AtomicLong(0L)
+    private val sessionReviewSlotClaimed = AtomicBoolean(false)
 
     private val versionManager = RemoteSourceVersionManager(
         storageRootDir = storageRootDir,
@@ -184,6 +193,39 @@ class TransferCoordinator(
             _state.value = ActiveTransferUiState()
         }
     }
+
+    fun hasConsumedCompletionAnimation(eventId: Long): Boolean =
+        eventId > 0L && eventId <= lastAnimatedCompletionId.get()
+
+    /**
+     * Atomically claims one-shot Flow completion motion/haptic playback for [eventId].
+     * Prevents re-playing the animation when switching tabs or rotating the screen.
+     */
+    fun consumeCompletionAnimation(eventId: Long): Boolean {
+        if (eventId <= 0L) return false
+        while (true) {
+            val prev = lastAnimatedCompletionId.get()
+            if (eventId <= prev) return false
+            if (lastAnimatedCompletionId.compareAndSet(prev, eventId)) return true
+        }
+    }
+
+    /**
+     * Atomically claims one-shot Play Review eligibility evaluation for [eventId].
+     */
+    fun consumeReviewEvaluation(eventId: Long): Boolean {
+        if (eventId <= 0L) return false
+        while (true) {
+            val prev = lastReviewEvaluatedCompletionId.get()
+            if (eventId <= prev) return false
+            if (lastReviewEvaluatedCompletionId.compareAndSet(prev, eventId)) return true
+        }
+    }
+
+    /**
+     * Ensures at most one Play Review flow is ever launched within a single app process session.
+     */
+    fun tryClaimSessionReviewSlot(): Boolean = sessionReviewSlotClaimed.compareAndSet(false, true)
 
     fun cancelActive() {
         // Trap: set cancel flag and transition state to "Cancelled" BEFORE releasing the
@@ -835,6 +877,8 @@ class TransferCoordinator(
                                     versionTag = sentVersion
                                 )
                             )
+                            repository.incrementSuccessfulFileSends()
+                            val completionId = completionSeq.incrementAndGet()
                             terminalState = _state.value.copy(
                                 phase = TransferPhase.COMPLETED,
                                 statusLine = "Sent ${HexCodec.formatBytesReadable(done.bytesSent)} in ${done.durationMs} ms",
@@ -845,7 +889,10 @@ class TransferCoordinator(
                                 versionTag = sentVersion,
                                 fileName = sentFileName,
                                 replyPreviewUtf8 = replyUtf8,
-                                replyPreviewHex = replyHex
+                                replyPreviewHex = replyHex,
+                                isFlowRun = false,
+                                flowId = null,
+                                completionEventId = completionId
                             )
                         } else {
                             terminalState = _state.value.copy(
@@ -963,7 +1010,11 @@ class TransferCoordinator(
             targetLabel = "${ordered.size} steps",
             statusLine = "Preparing flow…",
             flowStepIndex = 0,
-            flowTotalSteps = ordered.size
+            flowTotalSteps = ordered.size,
+            isFlowRun = true,
+            flowId = flowWithSteps.flow.id,
+            completedStepCount = 0,
+            completionEventId = 0L
         )
 
         val launched = scope.launch(start = CoroutineStart.LAZY) {
@@ -1047,6 +1098,7 @@ class TransferCoordinator(
 
                         val flowStartNs = System.nanoTime()
                         var flowBytesSent = 0L
+                        var completedSteps = 0
                         flowRunner.runFlow(specs).collect { ev ->
                             when (ev) {
                                 is FlowRunEvent.StepStarted -> {
@@ -1074,10 +1126,13 @@ class TransferCoordinator(
                                 }
                                 is FlowRunEvent.StepCompleted -> {
                                     flowBytesSent += ev.result.bytesTransferred
+                                    completedSteps++
+                                    val doneCount = completedSteps
                                     updateOwnedState(selfJob, cancelledByUser) {
                                         it.copy(
                                             sha256Hex = ev.result.sha256Hex ?: it.sha256Hex,
-                                            bytesLabel = if (flowBytesSent > 0L) HexCodec.formatBytesReadable(flowBytesSent) else it.bytesLabel
+                                            bytesLabel = if (flowBytesSent > 0L) HexCodec.formatBytesReadable(flowBytesSent) else it.bytesLabel,
+                                            completedStepCount = doneCount
                                         )
                                     }
                                 }
@@ -1098,12 +1153,18 @@ class TransferCoordinator(
                                             succeeded = true
                                         )
                                     )
+                                    repository.incrementSuccessfulFlowRuns()
+                                    val completionId = completionSeq.incrementAndGet()
                                     terminalState = _state.value.copy(
                                         phase = TransferPhase.COMPLETED,
                                         statusLine = "Completed ${ev.results.size} steps in ${ev.totalDurationMs} ms$statusSuffix",
                                         progressFraction = 1f,
                                         bytesLabel = bytesTxt,
-                                        sha256Hex = lastSha
+                                        sha256Hex = lastSha,
+                                        isFlowRun = true,
+                                        flowId = flowWithSteps.flow.id,
+                                        completedStepCount = ev.results.size,
+                                        completionEventId = completionId
                                     )
                                 }
                                 is FlowRunEvent.FlowFailed -> {

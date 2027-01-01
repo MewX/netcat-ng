@@ -168,6 +168,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
+    // Strictly isolated to the `play` flavor so `foss` stays 100% pure open-source (zero Play SDKs).
+    "playImplementation"(libs.google.play.review)
+    "playImplementation"(libs.google.play.review.ktx)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

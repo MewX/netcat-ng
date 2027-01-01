@@ -12,6 +12,7 @@ datastore = "1.3.0"
 coroutines = "1.11.0"
 serializationJson = "1.13.0"
 zxingCore = "3.6.0"
+playReview = "2.0.2"
 junit4 = "4.13.2"
 androidxTestCore = "1.7.0"
 androidxJunit = "1.3.0"
@@ -52,6 +53,8 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+google-play-review = { group = "com.google.android.play", name = "review", version.ref = "playReview" }
+google-play-review-ktx = { group = "com.google.android.play", name = "review-ktx", version.ref = "playReview" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit4" }

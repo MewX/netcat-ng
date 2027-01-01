@@ -1,6 +1,7 @@
 package org.mewx.nc
 
 import android.app.Application
+import android.content.Context
 import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,10 +34,13 @@ import org.mewx.nc.engine.RemoteSourceFetcher
 import org.mewx.nc.engine.SessionMode
 import org.mewx.nc.engine.TargetConnectionGate
 import org.mewx.nc.engine.TcpFileReceiver
+import org.mewx.nc.flavor.FlavorReviewPlatform
+import org.mewx.nc.flavor.PlayReviewGateway
 import org.mewx.nc.network.LanDiscoveryEngine
 import org.mewx.nc.network.LocalNetworkBinder
 import org.mewx.nc.ui.components.TargetProbeStatus
 import org.mewx.nc.ui.stream.TransferCoordinator
+import org.mewx.nc.ui.stream.hasInternetCapability
 import java.io.File
 
 data class CachedTargetProbe(
@@ -55,6 +59,10 @@ class AppContainer(
     ),
     val targetGate: TargetConnectionGate = TargetConnectionGate(),
     val remoteSourceFetcher: RemoteSourceFetcher = DefaultRemoteSourceFetcher(),
+    val playReviewGateway: PlayReviewGateway = FlavorReviewPlatform,
+    val hasInternetCheck: (Context) -> Boolean = ::hasInternetCapability,
+    val clockMs: () -> Long = System::currentTimeMillis,
+    val reviewSettleDelayMs: Long = DEFAULT_REVIEW_SETTLE_DELAY_MS,
     runStartupDedup: Boolean = true
 ) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -116,6 +124,7 @@ class AppContainer(
 
     companion object {
         const val PROBE_CACHE_TTL_MS: Long = 10_000L
+        const val DEFAULT_REVIEW_SETTLE_DELAY_MS: Long = 1_200L
 
         fun endpointProbeKey(endpoint: EndpointEntity): String =
             "${endpoint.id}|${endpoint.host}|${endpoint.port}|${endpoint.bindToWifiLan}"
