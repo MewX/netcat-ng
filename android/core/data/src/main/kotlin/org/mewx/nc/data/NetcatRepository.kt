@@ -95,6 +95,10 @@ class NetcatRepository(
     suspend fun setAutoCheckUpdatesDaily(enabled: Boolean) = prefs.setAutoCheckUpdatesDaily(enabled)
     suspend fun setLastAutoUpdateCheckMs(timestampMs: Long) = prefs.setLastAutoUpdateCheckMs(timestampMs)
     suspend fun setLastPresetAutoSyncMs(timestampMs: Long) = prefs.setLastPresetAutoSyncMs(timestampMs)
+    suspend fun ensureFirstInstallSeenMs(nowMs: Long) = prefs.ensureFirstInstallSeenMs(nowMs)
+    suspend fun incrementSuccessfulFlowRuns() = prefs.incrementSuccessfulFlowRuns()
+    suspend fun incrementSuccessfulFileSends() = prefs.incrementSuccessfulFileSends()
+    suspend fun recordReviewPromptAttempt(nowMs: Long) = prefs.recordReviewPromptAttempt(nowMs)
 
     // Endpoints
     suspend fun saveEndpoint(endpoint: EndpointEntity) = db.endpointDao().upsert(endpoint)

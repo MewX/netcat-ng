@@ -158,4 +158,250 @@ class AppPreferencesStoreRegressionTest {
             )
         )
     }
+
+    @Test
+    fun reviewTrackingPersistsIdempotentInstallTimeCountersAndAttemptTimestamp() = runBlocking {
+        val file = File(tmp.newFolder("review-prefs"), "prefs.preferences_pb")
+        val (store, scope) = openIsolatedStore(file)
+        try {
+            val initial = store.settings.first()
+            assertEquals(0L, initial.firstInstallSeenMs)
+            assertEquals(0, initial.successfulFlowRunsCount)
+            assertEquals(0, initial.successfulFileSendsCount)
+            assertEquals(0L, initial.reviewPromptLastShownMs)
+            assertEquals(0, initial.reviewPromptCount)
+
+            // Invalid <= 0 timestamps are ignored
+            store.ensureFirstInstallSeenMs(0L)
+            store.ensureFirstInstallSeenMs(-100L)
+            assertEquals(0L, store.settings.first().firstInstallSeenMs)
+
+            // First valid timestamp wins; subsequent calls never overwrite it
+            val t0 = 1_700_000_000_000L
+            store.ensureFirstInstallSeenMs(t0)
+            store.ensureFirstInstallSeenMs(t0 + 999_999L)
+            assertEquals(t0, store.settings.first().firstInstallSeenMs)
+
+            store.incrementSuccessfulFlowRuns()
+            store.incrementSuccessfulFlowRuns()
+            store.incrementSuccessfulFileSends()
+            val afterCounts = store.settings.first()
+            assertEquals(2, afterCounts.successfulFlowRunsCount)
+            assertEquals(1, afterCounts.successfulFileSendsCount)
+
+            val tPrompt = t0 + AppPreferencesStore.REVIEW_MIN_INSTALL_AGE_MS + 1_000L
+            store.recordReviewPromptAttempt(tPrompt)
+            val afterPrompt = store.settings.first()
+            assertEquals(1, afterPrompt.reviewPromptCount)
+            assertEquals(tPrompt, afterPrompt.reviewPromptLastShownMs)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun playReviewPolicyEnforcesEveryStrictEligibilityBoundaryFailClosed() {
+        val tInstall = 1_700_000_000_000L
+        val tEligible = tInstall + AppPreferencesStore.REVIEW_MIN_INSTALL_AGE_MS
+
+        // 1. Positive baselines: Flow threshold (>= 2) OR single-file threshold (>= 5)
+        assertTrue(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 2,
+                successfulFileSends = 0,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible
+            )
+        )
+        assertTrue(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 0,
+                successfulFileSends = 5,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible
+            )
+        )
+
+        // 2. Non-Play flavor (FOSS) must NEVER trigger
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = false,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 10,
+                successfulFileSends = 20,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible
+            )
+        )
+
+        // 3. Sideloaded APK (not installed from com.android.vending) must NEVER trigger
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = false,
+                hasInternet = true,
+                successfulFlowRuns = 10,
+                successfulFileSends = 20,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible
+            )
+        )
+
+        // 4. Offline LAN must NEVER trigger
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = false,
+                successfulFlowRuns = 10,
+                successfulFileSends = 20,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible
+            )
+        )
+
+        // 5. Just below BOTH usage thresholds (1 flow & 4 files) must NEVER trigger
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 1,
+                successfulFileSends = 4,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible
+            )
+        )
+
+        // 6. Uninitialized install time, 1ms short of 48h, or backward install clock must NEVER trigger
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 5,
+                successfulFileSends = 10,
+                firstInstallSeenMs = 0L,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible
+            )
+        )
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 5,
+                successfulFileSends = 10,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tEligible - 1L
+            )
+        )
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 5,
+                successfulFileSends = 10,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = 0,
+                nowMs = tInstall - 5_000L
+            )
+        )
+
+        // 7. 90-day cooldown: 1ms before expiry -> false; backward clock skew -> false; at 90d -> true
+        val tFirstPrompt = tEligible
+        val tCooldownBoundary = tFirstPrompt + AppPreferencesStore.REVIEW_COOLDOWN_MS
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 5,
+                successfulFileSends = 10,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = tFirstPrompt,
+                promptCount = 1,
+                nowMs = tCooldownBoundary - 1L
+            )
+        )
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 5,
+                successfulFileSends = 10,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = tFirstPrompt,
+                promptCount = 1,
+                nowMs = tFirstPrompt - 1_000L
+            )
+        )
+        assertTrue(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 5,
+                successfulFileSends = 10,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = tFirstPrompt,
+                promptCount = 1,
+                nowMs = tCooldownBoundary
+            )
+        )
+
+        // 8. Lifetime cap (2 prompts) & negative corruption must NEVER trigger even after a year
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 100,
+                successfulFileSends = 100,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = tFirstPrompt,
+                promptCount = AppPreferencesStore.REVIEW_MAX_LIFETIME_PROMPTS,
+                nowMs = tFirstPrompt + 365L * 24L * 60L * 60L * 1000L
+            )
+        )
+        assertFalse(
+            AppPreferencesStore.shouldTriggerPlayReviewPrompt(
+                isPlayFlavor = true,
+                installedFromPlayStore = true,
+                hasInternet = true,
+                successfulFlowRuns = 100,
+                successfulFileSends = 100,
+                firstInstallSeenMs = tInstall,
+                lastPromptMs = 0L,
+                promptCount = -1,
+                nowMs = tEligible
+            )
+        )
+    }
 }
