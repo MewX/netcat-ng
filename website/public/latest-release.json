@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "tag": "v1.0.2",
-  "versionName": "1.0.2",
-  "versionCode": 3,
-  "publishedAt": "2026-12-28T10:11:00Z",
-  "releaseUrl": "https://github.com/MewX/netcat-ng/releases/tag/v1.0.2",
+  "tag": "v1.0.3",
+  "versionName": "1.0.3",
+  "versionCode": 4,
+  "publishedAt": "2027-01-01T22:56:45Z",
+  "releaseUrl": "https://github.com/MewX/netcat-ng/releases/tag/v1.0.3",
   "playStoreUrl": "https://play.google.com/store/apps/details?id=org.mewx.nc",
   "fossApk": {
-    "fileName": "netcat-ng-foss-release.v1.0.2.3.apk",
-    "downloadUrl": "https://github.com/MewX/netcat-ng/releases/download/v1.0.2/netcat-ng-foss-release.v1.0.2.3.apk",
-    "sizeBytes": 2326059,
-    "sha256": "7c7fdb94dea0a3a1813c4bd622fd8b3d27f8d59bc8c2bd7ff7330e00e23a878e"
+    "fileName": "netcat-ng-foss-release.v1.0.3.4.apk",
+    "downloadUrl": "https://github.com/MewX/netcat-ng/releases/download/v1.0.3/netcat-ng-foss-release.v1.0.3.4.apk",
+    "sizeBytes": 2375723,
+    "sha256": "264855982358a4773356156a7abee49f87e19867cdf91bc6e54b52b6477ffd7f"
   }
 }
