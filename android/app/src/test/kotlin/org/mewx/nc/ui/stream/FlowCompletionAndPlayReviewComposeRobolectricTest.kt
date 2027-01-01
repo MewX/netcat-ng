@@ -58,14 +58,11 @@ private class FakePlayReviewGateway(
     override var isPlayDistribution: Boolean = true,
     var installedFromPlay: Boolean = true
 ) : PlayReviewGateway {
-    val installCheckCount = AtomicInteger(0)
     val reviewLaunchCount = AtomicInteger(0)
     val storeOpenCount = AtomicInteger(0)
 
-    override fun isInstalledFromPlayStore(context: Context): Boolean {
-        installCheckCount.incrementAndGet()
-        return isPlayDistribution && installedFromPlay
-    }
+    override fun isInstalledFromPlayStore(context: Context): Boolean =
+        isPlayDistribution && installedFromPlay
 
     override suspend fun requestAndLaunchReview(activity: Activity): Boolean {
         reviewLaunchCount.incrementAndGet()
@@ -252,6 +249,10 @@ class FlowCompletionAndPlayReviewComposeRobolectricTest {
             composeRule.onNodeWithTag(NetcatTestTags.TRANSFER_HERO_STATUS_SEAL).assertIsDisplayed()
             composeRule.onNodeWithTag(NetcatTestTags.TRANSFER_HERO_FLOW_STEPS_RAIL).assertIsDisplayed()
             assertTrue(
+                "Flow run must not render single-file seal",
+                composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_FILE_STATUS_SEAL).fetchSemanticsNodes().isEmpty()
+            )
+            assertTrue(
                 "One-shot Flow completion animation must be marked consumed so returning to Stream never replays it",
                 container.transferCoordinator.hasConsumedCompletionAnimation(1L)
             )
@@ -285,58 +286,85 @@ class FlowCompletionAndPlayReviewComposeRobolectricTest {
     }
 
     @Test
-    fun singleFileSendKeepsCleanUiWithoutFlowOnlyMd3eSealOrStepRail() {
+    fun singleFileSendRendersLightweightSealWithoutFlowOnlyVisualsAndAllowsImmediateResend() {
+        val (server, accepted) = startMultiAcceptSink(expectedConnections = 2)
         val container = buildContainer(settleDelayMs = 40L)
         fakeGateway.installedFromPlay = false
-        LoopbackTestServers.SingleShotTcpReceiver().use { server ->
-            try {
-                val (_, src) = seedFlowFixture(server.port)
-                runBlocking {
-                    withTimeout(3_000) {
-                        container.endpointsState.first { it.any { e -> e.id == "ep-flow" } }
-                        container.binarySourcesState.first { it.any { s -> s.id == src.id } }
-                    }
+        try {
+            val (_, src) = seedFlowFixture(server.localPort)
+            runBlocking {
+                withTimeout(3_000) {
+                    container.endpointsState.first { it.any { e -> e.id == "ep-flow" } }
+                    container.binarySourcesState.first { it.any { s -> s.id == src.id } }
                 }
-
-                composeRule.setContent {
-                    NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
-                        StreamScreen(
-                            container = container,
-                            settings = AppSettingsState(
-                                onboardingCompleted = true,
-                                selectedEndpointId = "ep-flow",
-                                autoCheckUpdatesDaily = false
-                            ),
-                            onOpenSettings = {},
-                            onImportPresetPack = {}
-                        )
-                    }
-                }
-
-                composeRule.waitUntil(5_000) {
-                    composeRule.onAllNodesWithTag(NetcatTestTags.streamSourceSendBtn(src.id)).fetchSemanticsNodes().isNotEmpty()
-                }
-                composeRule.onNodeWithTag(NetcatTestTags.streamSourceSendBtn(src.id)).performClick()
-                composeRule.waitUntil(5_000) {
-                    container.transferCoordinator.state.value.phase == TransferPhase.COMPLETED
-                }
-                composeRule.waitForIdle()
-
-                composeRule.onNodeWithTag(NetcatTestTags.TRANSFER_HERO_CARD).assertIsDisplayed()
-                assertTrue(
-                    "Single-file send must NOT render Flow-only MD3e status seal",
-                    composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_STATUS_SEAL).fetchSemanticsNodes().isEmpty()
-                )
-                assertTrue(
-                    "Single-file send must NOT render Flow-only step progress rail",
-                    composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_FLOW_STEPS_RAIL).fetchSemanticsNodes().isEmpty()
-                )
-                val persisted = runBlocking { env.repository.settings.first() }
-                assertEquals(1, persisted.successfulFileSendsCount)
-                assertEquals(0, persisted.successfulFlowRunsCount)
-            } finally {
-                runBlocking { container.closeAndJoinForTest() }
             }
+
+            composeRule.setContent {
+                NetcatNgTheme(darkModePreference = DarkModePreference.LIGHT, themeStyle = AppThemeStyle.DEEP_COBALT) {
+                    StreamScreen(
+                        container = container,
+                        settings = AppSettingsState(
+                            onboardingCompleted = true,
+                            selectedEndpointId = "ep-flow",
+                            autoCheckUpdatesDaily = false
+                        ),
+                        onOpenSettings = {},
+                        onImportPresetPack = {}
+                    )
+                }
+            }
+
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag(NetcatTestTags.streamSourceSendBtn(src.id)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Send #1 -> lightweight single-file circular seal appears; Flow-only visuals remain absent
+            composeRule.onNodeWithTag(NetcatTestTags.streamSourceSendBtn(src.id)).assertIsEnabled().performClick()
+            composeRule.waitUntil(5_000) {
+                container.transferCoordinator.state.value.phase == TransferPhase.COMPLETED &&
+                    container.transferCoordinator.state.value.completionEventId == 1L
+            }
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag(NetcatTestTags.TRANSFER_HERO_CARD).assertIsDisplayed()
+            composeRule.onNodeWithTag(NetcatTestTags.TRANSFER_HERO_FILE_STATUS_SEAL).assertIsDisplayed()
+            assertEquals(src.id, container.transferCoordinator.state.value.sourceId)
+            assertTrue(
+                "One-shot single-file completion animation must be marked consumed to prevent replay on tab switch",
+                container.transferCoordinator.hasConsumedCompletionAnimation(1L)
+            )
+            assertFalse(container.transferCoordinator.consumeCompletionAnimation(1L))
+            assertTrue(
+                "Single-file send must NOT render Flow-only MD3e Cookie9Sided seal",
+                composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_STATUS_SEAL).fetchSemanticsNodes().isEmpty()
+            )
+            assertTrue(
+                "Single-file send must NOT render Flow-only step progress rail",
+                composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_FLOW_STEPS_RAIL).fetchSemanticsNodes().isEmpty()
+            )
+
+            // Send button MUST remain immediately enabled & clickable right after single-file completion!
+            composeRule.onNodeWithTag(NetcatTestTags.streamSourceSendBtn(src.id))
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .performClick()
+            composeRule.waitUntil(5_000) {
+                container.transferCoordinator.state.value.phase == TransferPhase.COMPLETED &&
+                    container.transferCoordinator.state.value.completionEventId == 2L
+            }
+            composeRule.waitForIdle()
+
+            assertEquals(2, accepted.get())
+            val persisted = runBlocking { env.repository.settings.first() }
+            assertEquals(2, persisted.successfulFileSendsCount)
+            assertEquals(0, persisted.successfulFlowRunsCount)
+
+            composeRule.onNodeWithTag(NetcatTestTags.TRANSFER_HERO_DISMISS).performClick()
+            composeRule.waitForIdle()
+            assertEquals(TransferPhase.IDLE, container.transferCoordinator.state.value.phase)
+        } finally {
+            runCatching { server.close() }
+            runBlocking { container.closeAndJoinForTest() }
         }
     }
 
@@ -478,14 +506,9 @@ class FlowCompletionAndPlayReviewComposeRobolectricTest {
                         container.transferCoordinator.state.value.completionEventId == 1L &&
                         composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_DISMISS).fetchSemanticsNodes().isNotEmpty()
                 }
-                // Wait for real-clock settleDelayMs + DataStore read while pumping MainLooper.
-                val deadlineMs = System.currentTimeMillis() + 3_000L
-                while (fakeGateway.reviewLaunchCount.get() < 1 && System.currentTimeMillis() < deadlineMs) {
-                    runBlocking { delay(50L) }
-                    composeRule.waitForIdle()
-                }
-                assertEquals(1, fakeGateway.reviewLaunchCount.get())
+                composeRule.waitUntil(3_000) { fakeGateway.reviewLaunchCount.get() == 1 }
                 val persisted = runBlocking { env.repository.settings.first() }
+                assertEquals(1, fakeGateway.reviewLaunchCount.get())
                 assertEquals(5, persisted.successfulFileSendsCount)
                 assertEquals(1, persisted.reviewPromptCount)
             } finally {
@@ -627,20 +650,28 @@ class FlowCompletionAndPlayReviewComposeRobolectricTest {
 
             // Subcase A: Dismiss banner mid-settle window -> cancels pending review!
             composeRule.onNodeWithTag(NetcatTestTags.streamFlowRunBtn("fl-md3e")).performClick()
-            composeRule.waitUntil(5_000) { container.transferCoordinator.state.value.completionEventId == 1L }
+            composeRule.waitUntil(5_000) {
+                container.transferCoordinator.state.value.completionEventId == 1L &&
+                    composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_DISMISS).fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag(NetcatTestTags.TRANSFER_HERO_DISMISS).performClick()
             composeRule.waitForIdle()
-            // Wait past the full 1200ms settle window and drain MainLooper to prove cancellation
-            runBlocking { delay(1_350L) }
+            // Advance Compose virtual clock past the full 1200ms settle window to prove cancellation
+            composeRule.mainClock.advanceTimeBy(1_500L)
+            runBlocking { delay(50L) }
             composeRule.waitForIdle()
             assertEquals("Dismissing hero card must cancel pending Play Review", 0, fakeGateway.reviewLaunchCount.get())
 
             // Subcase B: Open + Add bottom sheet mid-settle window -> blocks review!
             composeRule.onNodeWithTag(NetcatTestTags.streamFlowRunBtn("fl-md3e")).performClick()
-            composeRule.waitUntil(5_000) { container.transferCoordinator.state.value.completionEventId == 2L }
+            composeRule.waitUntil(5_000) {
+                container.transferCoordinator.state.value.completionEventId == 2L &&
+                    composeRule.onAllNodesWithTag(NetcatTestTags.TRANSFER_HERO_DISMISS).fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag(NetcatTestTags.STREAM_ADD_FAB).performClick()
             composeRule.waitForIdle()
-            runBlocking { delay(1_350L) }
+            composeRule.mainClock.advanceTimeBy(1_500L)
+            runBlocking { delay(50L) }
             composeRule.waitForIdle()
             assertEquals("Open bottom sheet must suppress Play Review", 0, fakeGateway.reviewLaunchCount.get())
             assertEquals(0, runBlocking { env.repository.settings.first().reviewPromptCount })
@@ -707,15 +738,16 @@ class FlowCompletionAndPlayReviewComposeRobolectricTest {
                 container.transferCoordinator.state.value.phase == TransferPhase.RUNNING_FLOW &&
                     container.transferCoordinator.state.value.flowId == "fl-slow"
             }
-            // Wait well past fl-fast's real 1200ms settle window while fl-slow is active -> MUST NOT interrupt!
-            runBlocking { delay(1_350L) }
-            composeRule.mainClock.advanceTimeByFrame()
+            // Advance virtual clock well past fl-fast's 1200ms settle window while fl-slow is active -> MUST NOT interrupt!
+            composeRule.mainClock.advanceTimeBy(1_500L)
+            runBlocking { delay(50L) }
             assertEquals("Re-triggering a Flow must cancel pending Play Review", 0, fakeGateway.reviewLaunchCount.get())
 
             // Cancelling fl-slow must also NOT trigger a review
             container.transferCoordinator.cancelActive()
             composeRule.waitUntil(3_000) { container.transferCoordinator.state.value.phase == TransferPhase.FAILED }
-            runBlocking { delay(1_350L) }
+            composeRule.mainClock.advanceTimeBy(1_500L)
+            runBlocking { delay(50L) }
             composeRule.waitForIdle()
             assertEquals("Cancelled Flow must never trigger Play Review", 0, fakeGateway.reviewLaunchCount.get())
             assertEquals(0, runBlocking { env.repository.settings.first().reviewPromptCount })
